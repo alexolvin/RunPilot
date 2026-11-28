@@ -1,0 +1,373 @@
+diff --git a/compress-failure-investigation.md b/compress-failure-investigation.md
+new file mode 100644
+index 0000000..e98976a
+--- /dev/null
++++ b/compress-failure-investigation.md
+@@ -0,0 +1,191 @@
++# Почему `/compress` в моей сессии крутился «чрезвычайно долго» и упал
++
++Дата: 2026-11-28. Исследование по фактам, собранным сегодня: конфиги, живой зонд гейта и vLLM,
++декомпиляция Qwen Code 0.27.2. Честное разделение: **подтверждено** / **вывод**.
++
++## 0. Что произошло (из описания владельца)
++
++- Сессия Qwen Code (не через RunPilot) подключена к vLLM через маленький гейт `8004↔8005`.
++- Контекст долго висел на **85–86%**.
++- Владелец остановил сессию и вручную запустил `/compress`.
++- Команда работала **чрезвычайно долго** и **закончилась ошибкой**. Контекст не уменьшился.
++
++Задача: где причина — в настройках Qwen Code, в промежуточном прокси или в vLLM.
++
++---
++
++## 1. Топология (подтверждено)
++
++| Факт | Источник |
++|---|---|
++| Моя сессия: `node …/qwen --openai-base-url http://100.126.222.23:8004/v1`, PID 231949 | `ps`, `/proc/<pid>/cmdline` |
++| `:8004` = **`vllm-gate`** (OpenAI-совместимый гейт, отдаёт именованные модели и маршрутизирует каждую в свой бэкенд) | `curl :8004/v1/models` → `owned_by: "vllm-gate"`, список `botboss, moxmate, nextlife, openclaw, other, propertyboss, qwencoder` |
++| Моя модель = **`qwencoder`** (из `settings.json: model.name`) | `~/.qwen/settings.json` |
++| Бэкенд `qwencoder` = **`qwen3.8-27b`**, **thinking-модель** (стримит `reasoning`), vLLM **0.30.0, tp2** | чанк ответа: `"model":"qwen3.8-27b"`, `delta.reasoning`, `"system_fingerprint":"vllm-0.30.0-tp2-bb206054"` |
++| `:8005` на хосте гейта **мёртв** (`/health` → 000), значит маппинг `8004↔8005` внутренний для гейта; бэкенд `qwencoder` не на `:8005` этого хоста | `curl :8005/health` |
++| ssh на хост гейта закрыт (`publickey denied`) — маршрут гейта и логи vLLM с этой машины не видны | `ssh 100.126.222.23` |
++
++---
++
++## 2. Разбор по трём кандидатам
++
++### 2.1. Промежуточный прокси (гейт `vllm-gate`) — **не причина** (подтверждено)
++
++Живые пробы через `:8004`, модель `qwencoder`:
++
++| Проба | Результат |
++|---|---|
++| Стриминг, небольшой вывод | `TTFB=0.71с`, 23 чанка SSE, `finish_reason:stop`, `data:[DONE]` |
++| Не-стриминг, ~7 194 входных токена | `TTFB=4.10с`, `HTTP 200`, `finish_reason:stop` |
++
++Вывод: гейт **корректно стримит** (не читает ответ целиком и не буферизует), короткий запрос отвечает
++за доли секунды. «Долго» — **не из-за буферизации гейта**. Таймаут гейта на очень длинном запросе я
++**не исключил полностью** (маршрут гейта без ssh не вижу), но данные против этого: SSE проходит насквозь.
++
++### 2.2. vLLM (бэкенд `qwen3.8-27b`, tp2) — **способствует «долго», но это характеристика, а не сбой**
++
++- Здоров: `/health` 200, принимает запросы, стримит.
++- `qwen3.8-27b` на tp2 — **медленный prefill больших входов**. Экстраполяция по линеарности префила:
++  7 194 токена → 4.1 с ⇒ **~223 000 токенов → ~2 минуты только на prefill**, не считая reasoning.
++- Это **thinking-модель**: перед резюме она «думает» (эмитит `reasoning`).
++- Реальный `--max-model-len` bэкенда я **не подтвердил** (тестировал лишь до ~7K токенов). Но по
++  поведению выводится: обычные ходы доходили до 85% (≈223K) без мгновенного 400, значит
++  `max_model_len ≥ ~223K` — вход 223K **принимался**, а не отбрасывался сразу. (Если бы лимит был
++  128K, ходы ложились бы на ~50%, а не на 85%.)
++
++### 2.3. Настройки Qwen Code (моя сессия) — **здесь корень** (подтверждено)
++
++Ключевые факты из `~/.qwen/settings.json` и декомпиляции Qwen Code 0.27.2:
++
++1. **Эффективное контекстное окно `qwencoder` = 262144** (input), 32768 (output).
++   Подтверждено вызовом реальной функции: `tokenLimit("qwencoder") → input=262144 output=32768`.
++   У провайдера `qwencoder` в `settings.json` **нет** явного `contextWindowSize` — окно вычисляется
++   по auto-паттерну (алиас содержит `qwen`). Для справки: тот же `qwen3.8-27b` Qwen Code думает, что
++   **1 000 000** токенов — т.е. одно и то же ядро модели Qwen Code «видит» с двумя разными окнами
++   (262144 для алиаса `qwencoder` и 1M для `qwen3.8-27b`).
++   **85–86% от 262144 = ≈ 223 000–225 000 входных токенов.**
++
++2. **Сжатие не отключает reasoning для моей схемы авторизации.** Конфиг запроса сжатия:
++   ```
++   config:{...generationConfig,
++     authType==="anthropic" ? {thinkingConfig:{thinkingBudget:COMPACT_MAX_OUTPUT_TOKENS-1}}
++     : authType==="gemini"||"vertex-ai" ? {thinkingConfig:{includeThoughts:false}}
++     : {},                       // ← ВСЁ ОСТАЛЬНОЕ (в т.ч. openai = мой случай): reasoning НЕ выключается
++     maxOutputTokens:COMPACT_MAX_OUTPUT_TOKENS}
++   , stream:true, maxAttempts:1, promptCacheSharing:true}
++   ```
++   Мой `authType = openai` (`security.auth.selectedType: "openai"`, провайдер `wireApi: chat-completions`)
++   → ветка `{}` → **reasoning при сжатии остаётся включённым**. На thinking-модели это значит: модель
++   «думает» над всем входом 223K и только потом пишет резюме.
++
++3. **Потолок вывода сжатия = `COMPACT_MAX_OUTPUT_TOKENS = 20000`.** Reasoning-токены расходуют этот же
++   бюджет, а затем отбрасываются (`stripAnalysisBlock`). Если «размышление» съедало львиную долю 20K,
++   само резюме оказывалось обрезанным/пустым → статус `COMPRESSION_FAILED_EMPTY_SUMMARY` /
++   `…_OUTPUT_TOKEN_COUNT` / `…_INFLATED_TOKEN_COUNT`.
++
++4. **Без повтора: `maxAttempts:1`.** Один медленный/упавший проход = ошибка, не ретрай.
++   Код возврата при падении самого запроса — `compressionStatus:7` (ветка `compression side-query failed`).
++   В этом случае резюме не получено → **контекст не уменьшается → снова 85–86%**.
++
++---
++
++## 3. Механизм (почему именно так)
++
++1. Контекст дорастает до ~223K (85% от окна 262144). Сжатие в один запрос = вход ~223K токенов.
++2. `qwencoder` → thinking-модель `qwen3.8-27b`; reasoning для сжатия **не отключён** (openai-wire).
++3. Запрос: prefill 223K (~2 мин) → модель размышляет (reasoning, до 20K output) → резюме.
++   «Чрезвычайно долго» = префик + reasoning.
++4. Запрос либо **абортируется/ошибается** (status 7, side-query failed), либо резюме обрезается
++   reasoning-бюджетом и не проходит валидацию (EMPTY/OUTPUT/INFLATED). `maxAttempts:1` → не повторяется.
++5. Контекст не сжался → остаётся на 85–86% → «висело».
++
++---
++
++## 4. Что подтверждено, а что — вывод (честно)
++
++**Подтверждено (был фактический доступ/вывод):**
++- Окно `qwencoder` = 262144, output 32768 (вызов `tokenLimit()`).
++- Гейт стримит корректно и быстро; 7K вход → 4.1с, HTTP 200.
++- Бэкенд = `qwen3.8-27b` (thinking), vLLM 0.30.0 tp2, `:8005` мёртв на хосте гейта.
++- Конфиг сжатия: openai-wire не отключает reasoning; `maxOutputTokens=20000`; `maxAttempts:1`;
++  `stream:true`; `promptCacheSharing:true`.
++- Набор статусов ошибок сжатия: `INFLATED_TOKEN_COUNT`, `TOKEN_COUNT_ERROR`, `EMPTY_SUMMARY`, `NOOP`,
++  `status:7` = падение самого запроса.
++
++**Вывод (не читал напрямую, т.к. debug-лог той сессии не сохранён и 223K-запуск на общий бэкенд
++не стал делать, чтобы не задеть соседей `botboss/nextlife/openclaw`):**
++- Конкретный статус, в который упала та `/compress` (status 7 vs EMPTY/OUTPUT/INFLATED).
++- Точный `--max-model-len` vLLM-бэкенда `qwencoder`.
++- Точный таймаут/аборт, сработавший на длинном запросе.
++
++Почему это именно настройки, а не гейт/vLLM: гейт проверен прямым стримом; vLLM здоров и принимает
++вход (не мгновенный 400); а решающий фактор — 262144-окно, давшее вход ~223K, и включённый reasoning
++на thinking-модели при сжатии. Это то, что управляется моей настройкой.
++
++---
++
++## 5. Как подтвердить остаток (команды владельцу)
++
++На хосте vLLM/гейта (`100.126.222.23`), где есть ssh:
++```
++# реальный max-model-len бэкенда qwencoder
++# (vLLM печатает его при старте; либо:)
++ps -ef | grep -i 'vllm\|api_server' | grep -oE 'max-model-len=[0-9]+' | head
++# или из метрик/логов vLLM:
++journalctl -u <vllm-unit> | grep -i 'max.model.len\|max_model_len' | tail
++```
++
++Захватить саму ошибку сжатия в следующий раз (в моей сессии, с debug):
++```
++# перезапустить сессию с debug-логом, довести контекст до ~85% и выполнить /compress
++qwen --debug --openai-base-url http://100.126.222.23:8004/v1 --model qwencoder
++# в логе искать: [chat-compression] compression side-query failed / compressionStatus / COMPRESSION_FAILED_*
++```
++
++Повторить «долго → ошибка» в изоляции (один большой вход через гейт, без reasoning-шума соседей):
++```
++curl -sN -m 600 -w 'TTFB=%{time_starttransfer}s TOTAL=%{time_total}s HTTP=%{http_code}\n' \
++  -H "Authorization: Bearer <KEY>" -H 'Content-Type: application/json' \
++  -d '{"model":"qwencoder","stream":true,"max_tokens":2000,
++       "messages":[{"role":"user","content":"<≈220000 токенов истории>"}]}' \
++  http://100.126.222.23:8004/v1/chat/completions
++```
++
++---
++
++## 6. Исправления (по силе эффекта)
++
++1. **Задайте `qwencoder` явно и меньше окно** в `~/.qwen/settings.json` (в ветке `qwencoder`):
++   ```json
++   "generationConfig": { "contextWindowSize": 131072 }
++   ```
++   Тогда 85% = ~111K, сжатие легче и раньше; контекст не доходит до 223K. Самая действенная настройка.
++   (Выбор 128K/192K — за вами; 128K — разумный минимум для «не уходить в 200K+».)
++
++2. **Сжимайте раньше** — на ~60–70%, не давая дорасти до 85%. Меньше вход → быстрее префик,
++   меньше reasoning, ниже шанс срыва.
++
++3. **Привяжите окно к реальному `max_model_len`** bэкенда (см. п.5). Так % в UI и триггер сжатия будут
++   опираться на реальный лимит, а не на догадку 262144 (или 1M для `qwen3.8-27b`).
++
++4. **Reasoning при сжатии** (корневая механическая причина «долго + срыв») в 0.27.2 для openai-wire
++   **не отключается настройкой** — это ветка кода Qwen Code (`authType` → только anthropic/gemini/vertex
++   глушат thinking). Практически это закрывается п.1 (меньше окно ⇒ меньше вход ⇒ меньше reasoning).
++   Если хотите отключить reasoning именно для сжатия — это правка Qwen Code (можно оформить
++   `/bug`), не настройка.
++
++---
++
++## Прилож: ключевые замеры (дословно)
++
++```
++tokenLimit("qwencoder")        input=262144  output=32768
++tokenLimit("qwen3.8-27b")      input=1000000 output=65536
++COMPACT_MAX_OUTPUT_TOKENS      = 2e4 = 20000
++:8004 /v1/models (Bearer)      owned_by=vllm-gate, [botboss,moxmate,nextlife,openclaw,other,propertyboss,qwencoder]
++:8004 stream  max_tokens=200   TTFB=0.71s  23 чанка  finish_reason=stop  data:[DONE]
++:8004 nonstream 7194 prompt   TTFB=4.10s  HTTP 200  finish_reason=stop
++:8004 /health                  200 (0.003s)
++:8005 /health                  000 (не отвечает)
++stream-чанк бэкенда            "model":"qwen3.8-27b" … "reasoning" … "system_fingerprint":"vllm-0.30.0-tp2-bb206054"
++```
+diff --git a/internal/api/commands.go b/internal/api/commands.go
+index a0d9bac..e4cd256 100644
+--- a/internal/api/commands.go
++++ b/internal/api/commands.go
+@@ -180,13 +180,26 @@ func (s *Server) CmdCompress(ctx context.Context, sid string) (command.Outcome,
+ 	if err != nil {
+ 		return command.Outcome{Code: "DISPATCH", Text: err.Error()}, nil
+ 	}
+-	if reply.Result == proto.ResPaneGone {
++	// Реальный код узла: только SENT значит «сжатие вставлено». Отказ
++	// (APPROVE_NO_EFFECT: панель не IDLE / ввод не пуст / нет compress_text)
++	// и смена панели (PANE_CHANGED) не должны маскироваться как успех —
++	// иначе сессия ставится в очередь, диспатчится заново и падает
++	// (ALREADY_BUSY / PANE_CHANGED / «ввод пуст»), как будто сломалось сжатие.
++	switch reply.Result {
++	case proto.ResSent:
++		if e := s.sched.Enqueue(sid, model.QueueEntry{SID: sid}, false); e != nil {
++			return command.Outcome{Code: "ENQUEUE", Text: e.Error()}, nil
++		}
++		return command.Outcome{Code: "OK", Text: "сжатие запущено"}, nil
++	case proto.ResApproveNoEffect:
++		return command.Outcome{Code: "COMPRESS_NO_EFFECT", Text: "сжатие не выполнено: " + reply.Detail}, nil
++	case proto.ResPaneChanged:
++		return command.Outcome{Code: "PANE_CHANGED", Text: "панель изменилась: " + reply.Detail}, nil
++	case proto.ResPaneGone:
+ 		return command.Outcome{Code: "PANE_GONE", Text: "панель исчезла"}, nil
++	default:
++		return command.Outcome{Code: reply.Result, Text: "неизвестный результат сжатия"}, nil
+ 	}
+-	if e := s.sched.Enqueue(sid, model.QueueEntry{SID: sid}, false); e != nil {
+-		return command.Outcome{Code: "ENQUEUE", Text: e.Error()}, nil
+-	}
+-	return command.Outcome{Code: "OK", Text: "сжатие запущено"}, nil
+ }
+ 
+ // CmdClose — закрытие сессии (5.4): owned-сессия → kill tmux-сессии на узле,
+diff --git a/internal/api/compress_test.go b/internal/api/compress_test.go
+new file mode 100644
+index 0000000..137c2f0
+--- /dev/null
++++ b/internal/api/compress_test.go
+@@ -0,0 +1,134 @@
++package api
++
++// CmdCompress обязан трактовать реальный код узла, а не всегда «сжатие
++// запущено» + Enqueue. Узел отвечает APPROVE_NO_EFFECT (панель не IDLE / ввод
++// не пуст / нет compress_text) и PANE_CHANGED — координатор не может
++// маскировать отказ как успех и заново ставить сессию в очередь: иначе
++// диспатчер гонит её на занятую/чужую панель и она падает (ALREADY_BUSY /
++// PANE_CHANGED / «ввод пуст») — именно так «компрессия заканчивается ошибкой».
++import (
++	"context"
++	"io"
++	"log/slog"
++	"net/http"
++	"net/http/httptest"
++	"path/filepath"
++	"testing"
++	"time"
++
++	"runpilot/internal/clock"
++	"runpilot/internal/config"
++	"runpilot/internal/model"
++	"runpilot/internal/proto"
++	"runpilot/internal/scheduler"
++	"runpilot/internal/store"
++)
++
++// resultConn — фейковый узел: на каждую команду отвечает заданным Result.
++type resultConn struct {
++	hub    *Hub
++	result string
++	detail string
++}
++
++func (c *resultConn) WriteJSON(v any) error {
++	if m, ok := v.(proto.Msg); ok && m.CmdID != "" {
++		go c.hub.DeliverReply(proto.Msg{CmdID: m.CmdID, Result: c.result, Detail: c.detail})
++	}
++	return nil
++}
++
++func (c *resultConn) WriteControl(int, []byte, time.Time) error { return nil }
++
++// compressHarness — координатор + планировщик + один узел, отвечающий result.
++// Панель sids с state; сессия создана через /api/v1/run. Возвращает srv, store,
++// sid и запись очереди (func) — чтобы тест проверил факт постановки.
++func compressHarness(t *testing.T, paneState, result, detail string) (*Server, *store.Store, string) {
++	t.Helper()
++	st, err := store.Open(filepath.Join(t.TempDir(), "runpilot.db"))
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(func() { _ = st.Close() })
++	cfg := config.Defaults()
++	clk := clock.NewReal()
++	hub := NewHub(clk)
++	srv := NewServer(cfg, st, hub, clk, slog.New(slog.NewTextHandler(io.Discard, nil)))
++	sch := scheduler.New(scheduler.Options{
++		Cfg: cfg, Store: st, Clk: clk,
++		Servers: &apiFakeServers{}, Panes: hubPaneSource{h: hub},
++		Dispatch: func(context.Context, model.PaneKey, proto.Msg) (proto.Msg, error) {
++			return proto.Msg{}, nil
++		},
++		ResumeText: "continue", NoAsyncDispatch: true,
++	})
++	srv.SetScheduler(sch)
++	ts := httptest.NewServer(srv.Handler())
++	t.Cleanup(ts.Close)
++
++	host := "n-compress"
++	status, m := doJSON(t, "POST", ts.URL+"/api/v1/run",
++		map[string]any{"name": "compressjob", "host": host, "host_ip": "127.0.0.1", "profile": "qwen"})
++	if status != http.StatusCreated {
++		t.Fatalf("run: %d %v", status, m)
++	}
++	sid := m["sid"]
++
++	hub.Register(&NodeInfo{Host: host, HostIP: "127.0.0.1", RUNPILOTVersion: "v", Conn: &resultConn{hub: hub, result: result, detail: detail}})
++	paneID := "%55"
++	hub.SetPane(host, proto.Pane{PaneID: paneID, SID: sid, State: paneState, Hash: 1})
++	// Планировщик видит панель в том же состоянии (как после цикла KindPanes).
++	sch.PaneUpdate(model.PaneKeyOf(host, paneID), sid, model.PaneState(paneState), 1, clk.Now())
++	return srv, st, sid
++}
++
++// TestCmdCompressRefusalNotSwallowed — узел отказал (панель BUSY): координатор
++// возвращает COMPRESS_NO_EFFECT, а НЕ OK, и сессию в очередь НЕ ставит.
++func TestCmdCompressRefusalNotSwallowed(t *testing.T) {
++	srv, st, sid := compressHarness(t, "BUSY", proto.ResApproveNoEffect, "панель не IDLE или ввод не пуст")
++	out, err := srv.CmdCompress(context.Background(), sid)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if out.Code == "OK" {
++		t.Fatalf("отказ узла маскируется как успех: %s (%s)", out.Code, out.Text)
++	}
++	if out.Code != "COMPRESS_NO_EFFECT" {
++		t.Fatalf("code = %s (%s), хочу COMPRESS_NO_EFFECT", out.Code, out.Text)
++	}
++	if _, err := st.QueueGet(sid); err == nil {
++		t.Fatal("отказавшееся сжатие поставило сессию в очередь")
++	}
++}
++
++// TestCmdCompressPaneChanged — панель перешла другой сессии: PANE_CHANGED,
++// без постановки в очередь.
++func TestCmdCompressPaneChanged(t *testing.T) {
++	srv, st, sid := compressHarness(t, "BUSY", proto.ResPaneChanged, "pane/sid mismatch")
++	out, err := srv.CmdCompress(context.Background(), sid)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if out.Code != "PANE_CHANGED" {
++		t.Fatalf("code = %s (%s), хочу PANE_CHANGED", out.Code, out.Text)
++	}
++	if _, err := st.QueueGet(sid); err == nil {
++		t.Fatal("PANE_CHANGED поставило сессию в очередь")
++	}
++}
++
++// TestCmdCompressSentEnqueues — узел вставил сжатие (SENT): сессия
++// возвращается в очередь (BUSY-панель допустима для предварительной постановки).
++func TestCmdCompressSentEnqueues(t *testing.T) {
++	srv, st, sid := compressHarness(t, "BUSY", proto.ResSent, "compress")
++	out, err := srv.CmdCompress(context.Background(), sid)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if out.Code != "OK" {
++		t.Fatalf("code = %s (%s), хочу OK", out.Code, out.Text)
++	}
++	if _, err := st.QueueGet(sid); err != nil {
++		t.Fatalf("успешное сжатие не поставило сессию в очередь: %v", err)
++	}
++}
