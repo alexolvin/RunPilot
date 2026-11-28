@@ -1,0 +1,26 @@
+== servers(upstreams) ==
+3p14
+vzu5
+== sessions by state ==
+GONE|2
+IDLE|4
+== sessions detail ==
+VQWEXPF7YH|IDLE|3p14-aaa||3p14
+CHPCCGN73S|IDLE|3p14-aaa||3p14
+C6C1DDV93T|GONE|3p14-aaa|user|3p14
+api:moxhome|IDLE|||
+api:deploycheck|IDLE|||
+XM43ZGWAYW|GONE|3p14-aaa|user|
+== active leases ==
+0
+== api_client ==
+moxhome|4|1|1
+== node_token ==
+vzu5-big||2026-10-22T01:31:39.084639293Z|
+vzu5-claw||2026-09-30T10:34:04.154513297Z|
+selftest||2026-09-29T18:30:20.700528554Z|2026-09-29T17:45:00Z
+vzu5-big|botagent|2026-10-25T20:42:20.842356167Z|
+== meta ==
+last_alive_at|2026-11-28T03:41:21.599304857Z
+mode|NORMAL
+__probe|2026-09-29T14:35:39.286457818Z

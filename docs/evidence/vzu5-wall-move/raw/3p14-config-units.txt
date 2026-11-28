@@ -1,0 +1,89 @@
+=== 3p14 runpilot.service ===
+[Unit]
+Description=RunPilot coordinator
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Type=simple
+KillMode=process
+EnvironmentFile=%h/.config/runpilot/env
+ExecStart=%h/.local/bin/runpilot serve
+StandardError=append:%h/runpilot-coord.log
+StandardOutput=append:%h/runpilot-coord.log
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+=== 3p14 runpilot-socks.service ===
+[Unit]
+Description=SOCKS5 tunnel to vzu5-claw (Czech exit)
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/ssh -N -D 127.0.0.1:1080 -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o StrictHostKeyChecking=accept-new user@vzu5-claw
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+=== 3p14 config.yaml ===
+browser:
+    chrome_path: /opt/google/chrome/chrome
+    proxy: socks5://127.0.0.1:1080
+client:
+    coordinator: http://100.124.155.106:8788
+    token_env: RUNPILOT_TOKEN
+coordinator:
+    allow_cidrs:
+        - 127.0.0.0/8
+        - 100.64.0.0/10
+    api_port: 8788
+    bind: 100.124.155.106
+    db_path: ~/.local/share/runpilot/runpilot.db
+    gateway_port: 8787
+    gateway_url: http://100.124.155.106:8787
+    token_env: RUNPILOT_TOKEN
+node:
+    gpu: nvidia
+    gpu_server: 3p14
+    host: 3p14-aaa
+    project_roots_default:
+        - ~
+        - /mdisk/myhub/test
+    tmux_sockets:
+        - default
+web:
+    bind: 127.0.0.1
+    port: 8790
+    public_url: https://3p14-aaa.tail46a65f.ts.net
+=== 3p14 env names ===
+RUNPILOT_VLLM_KEY=<set>
+RUNPILOT_TOKEN=<set>
+=== 3p14 binary go version -m ===
+/home/user/.local/bin/runpilot: go1.26.7 (Red Hat 1.26.7-1.el9_8)
+	build	vcs=git
+	build	vcs.revision=f53354d27f8e13cc9b859820e80c190dd1814c71
+	build	vcs.time=2026-10-25T13:39:43Z
+	build	vcs.modified=false
+=== 3p14 state ===
+active
+active
+enabled
+enabled
+=== 3p14 data dir top ===
+51M	/home/user/.local/share/runpilot/backups
+250M	/home/user/.local/share/runpilot/browser
+4.1M	/home/user/.local/share/runpilot/coordinator.log
+11M	/home/user/.local/share/runpilot/coordinator.log.1
+11M	/home/user/.local/share/runpilot/coordinator.log.2
+36M	/home/user/.local/share/runpilot/dist
+20K	/home/user/.local/share/runpilot/node
+11M	/home/user/.local/share/runpilot/runpilot.db
+32K	/home/user/.local/share/runpilot/runpilot.db-shm
+4.0M	/home/user/.local/share/runpilot/runpilot.db-wal
+-rw-------.  1 user user 11247616 Nov 28 05:47 runpilot.db
+-rw-------.  1 user user    32768 Nov 28 06:41 runpilot.db-shm
+-rw-------.  1 user user  4120032 Nov 28 06:41 runpilot.db-wal

@@ -1,0 +1,94 @@
+=== vzu5-wall hostname/ip ===
+vzu5-wall
+100.95.195.40
+=== vzu5-wall runpilot-node.service ===
+[Unit]
+Description=RunPilot node
+After=network.target
+
+[Service]
+Type=simple
+KillMode=process
+ExecStart=%h/.local/bin/runpilot node --config %h/.config/runpilot/config.yaml
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=-%h/.config/runpilot/secrets.env
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=default.target
+=== vzu5-wall node config.yaml ===
+client:
+  coordinator: http://100.124.155.106:8788
+  token_env: RUNPILOT_NODE_TOKEN
+node:
+  host: vzu5-wall
+=== vzu5-wall env file names ===
+total 16
+drwxrwxr-x.  2 user user   84 Nov  4 04:28 .
+drwxrwxr-x. 22 user user 4096 Nov 28 00:34 ..
+-rw-------.  1 user user  108 Nov  4 04:28 config.yaml
+-rw-------.  1 user user  107 Sep 30 23:26 config.yaml.bak-20261007T231835Z
+-rw-------.  1 user user   53 Sep 30 23:26 secrets.env
+=== vzu5-wall binary go version -m ===
+/home/user/.local/bin/runpilot: go1.26.7 (Red Hat 1.26.7-1.el9_8)
+	build	vcs=git
+	build	vcs.revision=b6bf68216ab1e711ce3ce4a2337efd9ebfaf2149
+	build	vcs.time=2026-10-22T16:18:06Z
+	build	vcs.modified=false
+=== vzu5-wall node state ===
+active
+enabled
+=== vzu5-wall go/chrome ===
+go version go1.27.2 linux/amd64
+lrwxrwxrwx. 1 root root 52 Nov 12 00:00 /usr/bin/chromium-browser -> ../../usr/lib64/chromium-browser/chromium-browser.sh
+lrwxrwxrwx. 1 root root 31 Nov  4 03:45 /usr/bin/google-chrome -> /etc/alternatives/google-chrome
+=== vzu5-wall tailscale serve ===
+https://vzu5-wall.tail46a65f.ts.net:8443 (tailnet only)
+|-- / proxy http://127.0.0.1:23000
+
+=== vzu5-big nodes (via 3p14 jump) ===
+--botagent-config--
+client:
+  coordinator: http://100.124.155.106:8788
+  token_env: RUNPILOT_NODE_TOKEN
+node:
+  host: ""
+  gpu: nvidia
+  gpu_server: vzu5
+  project_roots_default:
+    - "~"
+    - "/srv/botboss"
+profiles:
+  qwen:
+    command: /home/botagent/.local/bin/qwen
+--all vzu5-big node configs--
+== admin ==
+client:
+  coordinator: http://100.124.155.106:8788
+  token_env: RUNPILOT_NODE_TOKEN
+node:
+  host: ""
+profiles:
+  qwen:
+    command: /home/admin/.local/bin/qwen
+== botagent ==
+client:
+  coordinator: http://100.124.155.106:8788
+  token_env: RUNPILOT_NODE_TOKEN
+node:
+  host: ""
+  gpu: nvidia
+  gpu_server: vzu5
+  project_roots_default:
+    - "~"
+    - "/srv/botboss"
+profiles:
+  qwen:
+    command: /home/botagent/.local/bin/qwen
+=== MoxHome config (masked) ===
+13:  # E4.1: base_url/model — единственный источник. BLOCKER-1 снят (2026-09-14):
+18:  profiles:
+20:      base_url: http://100.124.155.106:8787/v1
+33:      base_url: http://100.124.155.106:8787/v1
+46:      base_url: http://100.124.155.106:8787/v1
