@@ -133,6 +133,7 @@ function SettingsForm(props) {
               ${dirtySet.has(f.path) ? html`<span class="badge" style=${{ '--tone': 'var(--color-warning)' }}>●</span>` : null}
             </div>
           </div>`)}
+        ${g === 'Уведомления' ? html`<${NotifyTestButton} />` : null}
       </div>`
     ) : html`<${SectionEmpty} text=${T.settings.noResults} />`}
     <div style=${{ display: 'flex', gap: 'var(--space-2)', marginTop: 'var(--space-4)' }}>
@@ -141,6 +142,31 @@ function SettingsForm(props) {
       ${dirty.length ? html`<span class="dialog-err">${T.settings.dirty}: ${dirty.length}</span>` : null}
       ${msg ? html`<p class="dialog-err">${msg}</p>` : null}
     </div>`;
+}
+
+// NotifyTestButton — «Отправить проверочное сообщение» (v0.3.0 Этап 1):
+// POST /api/v1/settings/notify-test. Бот не поднят → 503 (текст ошибки).
+function NotifyTestButton() {
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const send = () => {
+    setBusy(true); setMsg('');
+    post('/api/v1/settings/notify-test', {})
+      .then((r) => {
+        if (r.ok) { setMsg('Отправлено в форум (тема General).'); actions.addToast({ kind: 'info', text: 'Тест-сообщение отправлено' }); }
+        else setMsg((r.data && r.data.detail) || 'ошибка ' + r.status);
+      })
+      .catch(() => setMsg('network'))
+      .finally(() => setBusy(false));
+  };
+  return html`<div class="field" style=${{ display: 'grid', gridTemplateColumns: '220px 1fr', gap: 'var(--space-3)', alignItems: 'center' }}>
+    <label style=${{ margin: 0 }}><div style=${{ fontWeight: 500 }}>Проверочное сообщение</div>
+      <div class="field-err" style=${{ color: 'var(--color-text-muted)' }}>notify → форум</div></label>
+    <div style=${{ display: 'flex', gap: 'var(--space-2)', alignItems: 'center' }}>
+      <${Button} variant="secondary" label="Отправить" loading=${busy} onClick=${send} />
+      ${msg ? html`<span class="dialog-err">${msg}</span>` : null}
+    </div>
+  </div>`;
 }
 
 function RevisionsTab() {
