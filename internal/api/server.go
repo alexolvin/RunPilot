@@ -81,6 +81,10 @@ type Server struct {
 	// (тесты). Чтение в handleNodeWS/handleJobCreate/handleJobFinish/embedded.
 	execRootsPusher *ExecRootsPusher
 
+	// notifyTestFn — «Отправить проверочное сообщение» (v0.3.0 Этап 1): вызов
+	// Forum.TestMessage. Ставится из serve.go; nil (тесты/нет бота) → 503.
+	notifyTestFn func(context.Context) error
+
 	// gw — шлюз: при GONE отменяет идущие запросы sid и снимает аренду
 	// ТОЛЬКО после inflight(sid)=0. Ставится из serve.go; nil (тесты) →
 	// аренда снимается сразу (releaseOnGone).
@@ -280,6 +284,10 @@ func (s *Server) SetStatusPusher(p *StatusPusher) { s.pusher = p }
 
 // SetExecRootsPusher — пуш EXEC-корней (KindExecRoots) координатор → узел.
 func (s *Server) SetExecRootsPusher(p *ExecRootsPusher) { s.execRootsPusher = p }
+
+// SetNotifyTest — «Отправить проверочное сообщение» (v0.3.0 Этап 1): функция
+// Forum.TestMessage. Ставится из serve.go, когда бот поднят.
+func (s *Server) SetNotifyTest(fn func(context.Context) error) { s.notifyTestFn = fn }
 
 // SetGateway — шлюз для снятия аренды при GONE (отмена идущих запросов +
 // аренда после inflight(sid)=0). Вызывается из serve.go.
@@ -508,6 +516,8 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/v1/settings/revert", s.handleSettingsRevert)
 	mux.HandleFunc("GET /api/v1/settings/export", s.handleSettingsExport)
 	mux.HandleFunc("POST /api/v1/settings/import", s.handleSettingsImport)
+	// v0.3.0 Этап 1: «Настройки → Уведомления → Отправить проверочное сообщение».
+	mux.HandleFunc("POST /api/v1/settings/notify-test", s.handleNotifyTest)
 	// v2 (раздел 12): командная строка — общий разбор веб/Telegram.
 	mux.HandleFunc("POST /api/v1/command", s.handleCommand)
 	mux.HandleFunc("GET /api/v1/command/complete", s.handleCommandComplete)

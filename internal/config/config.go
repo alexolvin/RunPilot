@@ -346,6 +346,24 @@ type Telegram struct {
 	MinTurnSec  int      `yaml:"min_turn_sec"`
 	CoalesceSec int      `yaml:"coalesce_sec"`
 	Kinds       []string `yaml:"kinds"`
+	// v0.3.0: цели-форумы {chat_id, thread_id}. thread_id 0/1 → поле
+	// message_thread_id НЕ отправляется (тема 1 = General). Пустой список —
+	// цели из ChatIDs (thread_id=0). Заменяет ChatIDs при заполненности.
+	Targets []Target `yaml:"targets"`
+	// AllowedUserIDs — user_id, которым разрешены кнопки-действия; от других —
+	// answerCallbackQuery с отказом + событие в аудит.
+	AllowedUserIDs []int64 `yaml:"allowed_user_ids"`
+	// QueueWaitWarnSec — запрос в очереди старше этого (сек) → уведомление.
+	QueueWaitWarnSec int `yaml:"queue_wait_warn_sec"`
+	// ExternalHoldWarnSec — внешний клиент держит сервер дольше этого (сек) →
+	// уведомление.
+	ExternalHoldWarnSec int `yaml:"external_hold_warn_sec"`
+}
+
+// Target — цель уведомления: чат (супергруппа-форум) и её тема.
+type Target struct {
+	ChatID   int64 `yaml:"chat_id"`
+	ThreadID int64 `yaml:"thread_id"`
 }
 
 // Alerts — рабочие ключи оповещений (v2 раздел 4.2).
@@ -585,6 +603,10 @@ func (c *Config) Validate() error {
 		"notify.alerts.queue_wait_min":   c.Notify.Alerts.QueueWaitMin,
 		"notify.alerts.wait_ui_sec":      c.Notify.Alerts.WaitUISec,
 		"notify.alerts.prompt_remind_min": c.Notify.Alerts.PromptRemindMin,
+		// v0.3.0: Telegram-форум (Этап 1). Списки (targets/allowed_user_ids) —
+		// как chat_ids/kinds, через list-механизм; сюда только int-ключи.
+		"notify.telegram.queue_wait_warn_sec":    c.Notify.Telegram.QueueWaitWarnSec,
+		"notify.telegram.external_hold_warn_sec": c.Notify.Telegram.ExternalHoldWarnSec,
 		"retention.audit_days":           c.Retention.AuditDays,
 		"retention.notifications_days":   c.Retention.NotificationsDays,
 		"retention.external_days":        c.Retention.ExternalDays,

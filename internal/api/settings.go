@@ -81,6 +81,21 @@ func (s *Server) handleSettingsSchema(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(config.Schema())
 }
 
+// handleNotifyTest — POST /api/v1/settings/notify-test: «Отправить
+// проверочное сообщение» (v0.3.0 Этап 1). Бот не поднят (токен пуст) → 503.
+func (s *Server) handleNotifyTest(w http.ResponseWriter, r *http.Request) {
+	if s.notifyTestFn == nil {
+		httpError(w, http.StatusServiceUnavailable, "NO_BOT", "Telegram-бот не поднят (токен не задан)")
+		return
+	}
+	if err := s.notifyTestFn(r.Context()); err != nil {
+		httpError(w, http.StatusBadGateway, "TG_ERROR", err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte(`{"ok":true}`))
+}
+
 // handlePatchSettings — PATCH /api/v1/settings {path: value, ...}.
 func (s *Server) handlePatchSettings(w http.ResponseWriter, r *http.Request) {
 	body, err := io.ReadAll(r.Body)

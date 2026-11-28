@@ -27,6 +27,7 @@ import (
 	"runpilot/internal/logx"
 	"runpilot/internal/model"
 	"runpilot/internal/monitor"
+	"runpilot/internal/notify"
 	"runpilot/internal/scheduler"
 	"runpilot/internal/store"
 	"runpilot/internal/web"
@@ -378,6 +379,12 @@ func newServeCmd() *cobra.Command {
 			go hub.StartPinger(ctx, log) // Э6: ping координатор→узел
 			go srv.TermIdleReaper(ctx)   // 13.4: закрытие терминалов по бездействию
 			go srv.RetentionLoop(ctx)    // retention.*: очистка хранилища (раздел 14)
+			// v0.3.0 Этап 1: Telegram-форум (канал уведомлений). Токен в
+			// env → поднимается; иначе деградирует до логирования (как раньше).
+			if forum, ok := notify.NewForum(cfg.Notify.Telegram, st, srv.Executor(), log); ok {
+				srv.SetNotifyTest(forum.TestMessage) // Настройки → Уведомления → тест
+				go forum.Run(ctx)
+			}
 			// v2 2.5: встроённый узел (embedded_node=true) — сессии хоста
 			// координатора видны без отдельного runpilot-node (внутренний транспорт).
 			if cfg.Coordinator.EmbeddedNode {

@@ -1,0 +1,176 @@
+package notify
+
+// Код в этом файле: тесты Telegram-форума (v0.3.0 Этап 1): отправка в тему с
+// omit message_thread_id (0/1), маппинг событий→виды, кнопки (allowed vs
+// отказ+аудит), разбор целей (Targets / ChatIDs).
+import (
+	"context"
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	"runpilot/internal/command"
+	"runpilot/internal/config"
+	"runpilot/internal/model"
+	"runpilot/internal/store"
+)
+
+// fakeExec — command.Executor для теста: встраивает nil-интерфейс (методы не
+// вызываются — handleCallback идёт по ветке Parse→Run, но /status не команда).
+type fakeExec struct{ command.Executor }
+
+func newTestForum(t *testing.T, body *map[string]any, bodyMu *sync.Mutex) (*Forum, *httptest.Server) {
+	t.Helper()
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var b map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&b)
+		bodyMu.Lock()
+		*body = b
+		bodyMu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/getUpdates" {
+			_, _ = w.Write([]byte(`{"ok":true,"result":[]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"ok":true,"result":{"message_id":42}}`))
+	}))
+	t.Cleanup(ts.Close)
+	st, err := store.Open(filepath.Join(t.TempDir(), "db"))
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	f := &Forum{
+		token:    "test-token",
+		base:     ts.URL,
+		targets:  []config.Target{{ChatID: -1004292530645, ThreadID: 1}},
+		allowed:  map[int64]bool{187636719: true},
+		kinds:    map[string]bool{"PROMPT": true, "NODE_OFFLINE": true, "SERVER_DOWN": true, "CRIT": true},
+		coalesce: 0,
+		st:       st,
+		exec:     fakeExec{},
+		log:      slog.New(slog.DiscardHandler),
+		client:   ts.Client(),
+		lastMsg:  map[string]int{},
+	}
+	return f, ts
+}
+
+// TestForum_ThreadIDOmittedForGeneral — тема 1 (General) и thread_id 0 → поле
+// message_thread_id НЕ отправляется; thread_id≠0/1 → отправляется.
+func TestForum_ThreadIDOmittedForGeneral(t *testing.T) {
+	var body map[string]any
+	var mu sync.Mutex
+	// General: thread_id=1 → omit.
+	f, _ := newTestForum(t, &body, &mu)
+	if _, err := f.sendAll(context.Background(), "привет"); err != nil {
+		t.Fatalf("sendAll: %v", err)
+	}
+	mu.Lock()
+	_, hasThread := body["message_thread_id"]
+	mu.Unlock()
+	if hasThread {
+		t.Errorf("thread_id=1: message_thread_id должен быть omit, body=%v", body)
+	}
+	// Не-General: thread_id=5 → present (меняем цели на месте, без копии lock).
+	f.targets = []config.Target{{ChatID: 1, ThreadID: 5}}
+	if _, err := f.sendAll(context.Background(), "x"); err != nil {
+		t.Fatalf("sendAll(5): %v", err)
+	}
+	mu.Lock()
+	_, hasThread = body["message_thread_id"]
+	mu.Unlock()
+	if !hasThread {
+		t.Errorf("thread_id=5: message_thread_id должен быть отправлен, body=%v", body)
+	}
+}
+
+func TestForum_EventMapping(t *testing.T) {
+	cases := []struct {
+		ev   model.Event
+		kind string
+		ok   bool
+	}{
+		{model.Event{Kind: model.KindNodeState, Payload: []byte(`{"state":"DOWN","host":"n1"}`)}, "NODE_OFFLINE", true},
+		{model.Event{Kind: model.KindServerState, Payload: []byte(`{"state":"DOWN","server":"vzu5"}`)}, "SERVER_DOWN", true},
+		{model.Event{Kind: model.KindHold, Payload: []byte(`{"reason":"APPROVAL_TIMEOUT"}`)}, "PROMPT", true},
+		{model.Event{Kind: model.KindServerState, Payload: []byte(`{"state":"UP","server":"vzu5"}`)}, "", false},
+		{model.Event{Kind: model.KindNotify, Payload: []byte(`{"action":"crash","detail":"oom"}`)}, "CRIT", true},
+	}
+	for _, c := range cases {
+		kind, _, ok := mapEvent(c.ev)
+		if ok != c.ok || (ok && kind != c.kind) {
+			t.Errorf("mapEvent(%s): got kind=%q ok=%v, want kind=%q ok=%v", c.ev.Kind, kind, ok, c.kind, c.ok)
+		}
+	}
+}
+
+func TestForum_Targets(t *testing.T) {
+	if got := telegramTargets(config.Telegram{Targets: []config.Target{{ChatID: 1, ThreadID: 5}}}); len(got) != 1 || got[0].ThreadID != 5 {
+		t.Errorf("Targets: %v", got)
+	}
+	if got := telegramTargets(config.Telegram{ChatIDs: []string{"123", "0"}}); len(got) != 1 || got[0].ChatID != 123 {
+		t.Errorf("ChatIDs fallback: %v", got)
+	}
+}
+
+func TestForum_CallbackAllowedAndRefused(t *testing.T) {
+	var body map[string]any
+	var mu sync.Mutex
+	f, _ := newTestForum(t, &body, &mu)
+	// audit — события (EventRecord асинхронный: writeCh). Ретраим до фиксации.
+	audit := func(wantAction string) []map[string]any {
+		var out []map[string]any
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			evs, _ := f.st.EventList(0, 10)
+			out = nil
+			for _, e := range evs {
+				var m map[string]any
+				if _ = json.Unmarshal(e.Payload, &m); m != nil {
+					out = append(out, m)
+				}
+			}
+			if wantAction == "" {
+				return out
+			}
+			for _, m := range out {
+				if m["action"] == wantAction {
+					return out
+				}
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		return out
+	}
+	// allowed → callback_ok, без refused.
+	f.handleCallback(context.Background(), &tgCallbackQuery{ID: "cb1", From: tgUser{ID: 187636719}, Data: "status"})
+	var ok, ref bool
+	for _, m := range audit("callback_ok") {
+		if m["action"] == "callback_ok" {
+			ok = true
+		}
+		if m["action"] == "callback_refused" {
+			ref = true
+		}
+	}
+	if !ok || ref {
+		t.Errorf("allowed user: callback_ok=%v callback_refused=%v (want true/false)", ok, ref)
+	}
+	// чужой → callback_refused.
+	f.handleCallback(context.Background(), &tgCallbackQuery{ID: "cb2", From: tgUser{ID: 999}, Data: "status"})
+	ref = false
+	for _, m := range audit("callback_refused") {
+		if m["action"] == "callback_refused" {
+			ref = true
+		}
+	}
+	if !ref {
+		t.Error("foreign user: callback_refused не записан")
+	}
+}

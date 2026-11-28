@@ -18,6 +18,10 @@ type apiExecutor struct{ s *Server }
 // newExecutor — Executor для command.Run.
 func (s *Server) newExecutor() *apiExecutor { return &apiExecutor{s: s} }
 
+// Executor — публичный доступ к command.Executor координатора (кнопки
+// Telegram-форума, v0.3.0 Этап 1): те же команды, что выполняет веб.
+func (s *Server) Executor() command.Executor { return s.newExecutor() }
+
 // outErr — результат-ошибка (ошибка-значение, не error).
 func outErr(code, text string) command.Outcome {
 	return command.Outcome{Code: code, Text: text}

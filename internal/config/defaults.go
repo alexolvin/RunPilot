@@ -132,6 +132,10 @@ func Defaults() *Config {
 					"server_fault", "oom", "emergency", "bind_alert",
 					"db_error", "external_process", "node_update",
 				},
+				Targets:             nil,
+				AllowedUserIDs:      nil,
+				QueueWaitWarnSec:    600,
+				ExternalHoldWarnSec: 900,
 			},
 			Alerts: Alerts{
 				QueueWaitMin:    10,
