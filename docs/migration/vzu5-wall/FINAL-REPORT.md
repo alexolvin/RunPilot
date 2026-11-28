@@ -104,10 +104,20 @@ tailscale serve) и A6 (токен Telegram-бота). Переименован�
 
 ## Коммиты + тег
 
-- Коммит миграции: evidence + docs (HANDOFF.md, inventory.md, FINAL-REPORT.md).
-- Релиз: `make release BUMP=minor` → тег **v0.2.0** (semver; бинарник 2026.12.46).
-- Push: `git push origin main && git push origin v0.2.0`.
+- Коммит миграции: **8d906b6** (main) — evidence + docs (HANDOFF.md,
+  inventory.md, FINAL-REPORT.md + evidence п.1–6).
+- Тег **v0.2.0** → `8d906b6` (= main = локальный HEAD).
+- Push: `git push origin main && git push origin v0.2.0` — **за владельцем**
+  (ssh-ключ vzu5-wall не в GitHub → `git ls-remote` = Permission denied). После
+  пуша `git ls-remote origin` покажет main = 8d906b6 = v0.2.0.
 
-Примечание: рабочие изменения по compress-failure (`internal/api/commands.go`,
-`compress-failure-investigation.md`, `internal/api/compress_test.go`) — **НЕ
-включены** в коммит миграции (не относятся к переносу).
+### Этап 5 (item 6) — подтверждено сырыми выводами (2026-11-28)
+- **Репо 3p14:** `/mdisk/myhub/RunPilot` → **`RunPilot.moved-to-vzu5-wall`** +
+  `MOVED.md` (файлы не удалены; ничего в рантайме на этот путь не ссылается).
+- **QWEN.md:** в репо **нет** — handoff-роль выполняет `docs/HANDOFF.md`
+  (обновлён: топология vzu5-wall + vzu5-big ssh напрямую).
+- **compress-failure** (`internal/api/commands.go`, `compress-failure-
+  investigation.md`, `internal/api/compress_test.go`) — **НЕ в коммите**,
+  остался в рабочем дереве.
+
+Сырые выводы Этапа 5: `docs/evidence/vzu5-wall-move/stage5-item6-etap5.txt`.

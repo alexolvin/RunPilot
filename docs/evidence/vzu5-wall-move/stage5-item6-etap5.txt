@@ -1,0 +1,54 @@
+================================================================
+Item 6 — Этап 5: подтвердить сырыми выводами (репо 3p14, QWEN.md, git)
+Дата: 2026-11-28 19:43 UTC
+================================================================
+
+--- (a) /mdisk/myhub/RunPilot на 3p14 → RunPilot.moved-to-vzu5-wall + MOVED.md ---
+До:  drwxr-xr-x. 17 user user /mdisk/myhub/RunPilot   (Oct 25)
+Ничего на 3p14 не ссылается на этот путь в рантайме:
+    grep -rl "/mdisk/myhub/RunPilot" ~/.config/runpilot/ ~/.config/systemd/user/ → пусто
+    crontab -l | grep mdisk/myhub/RunPilot → пусто
+    (узел работает с ~/.local/bin/runpilot, не с /mdisk-репо)
+После:
+    /mdisk/myhub/RunPilot → No such file or directory
+    /mdisk/myhub/RunPilot.moved-to-vzu5-wall (drwxr-xr-x. 17)  ✓
+    MOVED.md создан:
+        RunPilot: ядро перенесено с 3p14-aaa на vzu5-wall (100.95.195.40), 2026-11-28.
+        Эта копия исходников на 3p14 заморожена — рабочая копия теперь на
+        vzu5-wall (/home/user/myhub/RunPilot). 3p14 остаётся узлом + vLLM.
+        Не удалять — оставить для отката. Перенос: docs/migration/vzu5-wall/.
+Вывод: (a) PASS — репо 3p14 переименовано, MOVED.md на месте, файлы не удалены.
+
+--- (b) QWEN.md ---
+QWEN.md / AGENTS.md / .qwen/QWEN.md в репо НЕ СУЩЕСТВУЕТ (ls: No such file or
+directory; glob **/{QWEN.md,AGENTS.md,.qwen.md} — пусто).
+Авторитетный handoff-документ проекта — docs/HANDOFF.md — ОБНОВЛЁН этой сессией:
+    топология vzu5-wall (координатор на vzu5-wall, 3p14=vLLM+узел, vzu5-big),
+    vzu5-big ssh напрямую (admin/botagent@100.126.222.23, без прыжка через 3p14).
+Плюс docs/migration/vzu5-wall/inventory.md + FINAL-REPORT.md (тоже обновлены).
+Вывод: (b) — QWEN.md в этом репо нет; его роль выполняет HANDOFF.md (обновлён).
+
+--- (c) git: main = локальный HEAD = тег v0.2.0 ---
+Коммит Этапа 5 (migration docs/evidence) создан, тег v0.2.0 переставлен на HEAD:
+    HEAD (main) = 8d906b6c514913cb9a8d3e461d3932388b20267e
+    тег v0.2.0  = 8d906b6c514913cb9a8d3e461d3932388b20267e
+    совпадает с HEAD: ДА
+    commit msg: "evidence: этап 5 (закр. п.1–5) — веб A3, LLM vzu5 (MODEL_PROBLEM),
+                 SSH-прямо, A1/A2/A8; финальная сверка + тег v0.2.0"
+git ls-remote origin →  **BLOCKED на владельца**:
+    "git@github.com: Permission denied (publickey)."
+    ssh-ключ vzu5-wall НЕ зарегистрирован в GitHub. Локально main = HEAD = v0.2.0
+    готово; владелец выполняет:
+        git push origin main && git push origin v0.2.0
+    (и регистрирует ключ vzu5-wall в GitHub, либо пушит со своей машины).
+    После пуша git ls-remote покажет main = 8d906b6 = v0.2.0.
+Вывод: (c) локально PASS (main=HEAD=v0.2.0); подтверждение с REMOTE — за владельцем.
+
+--- (d) compress-failure НЕ коммичен (в рабочем дереве) ---
+git status --short (после коммита Этапа 5):
+    M  internal/api/commands.go
+    ?? compress-failure-investigation.md
+    ?? internal/api/compress_test.go
+Всё в рабочем дереве, НЕ в коммите. В коммит Этапа 5 вошли ТОЛЬКО migration
+docs/evidence (9 файлов: HANDOFF, inventory, FINAL-REPORT, 6 evidence).
+Вывод: (d) PASS — compress-failure отдельно, в рабочем дереве, не закоммичен.
