@@ -133,7 +133,7 @@ function SettingsForm(props) {
               ${dirtySet.has(f.path) ? html`<span class="badge" style=${{ '--tone': 'var(--color-warning)' }}>●</span>` : null}
             </div>
           </div>`)}
-        ${g === 'Уведомления' ? html`<${NotifyTestButton} />` : null}
+        ${g === T.settings.notifyGroup ? html`<${NotifyTestButton} />` : null}
       </div>`
     ) : html`<${SectionEmpty} text=${T.settings.noResults} />`}
     <div style=${{ display: 'flex', gap: 'var(--space-2)', marginTop: 'var(--space-4)' }}>
@@ -153,17 +153,17 @@ function NotifyTestButton() {
     setBusy(true); setMsg('');
     post('/api/v1/settings/notify-test', {})
       .then((r) => {
-        if (r.ok) { setMsg('Отправлено в форум (тема General).'); actions.addToast({ kind: 'info', text: 'Тест-сообщение отправлено' }); }
-        else setMsg((r.data && r.data.detail) || 'ошибка ' + r.status);
+        if (r.ok) { setMsg(T.settings.notifyTestSent); actions.addToast({ kind: 'info', text: T.settings.notifyTestToast }); }
+        else setMsg((r.data && r.data.detail) || (T.settings.notifyTestErr + r.status));
       })
       .catch(() => setMsg('network'))
       .finally(() => setBusy(false));
   };
   return html`<div class="field" style=${{ display: 'grid', gridTemplateColumns: '220px 1fr', gap: 'var(--space-3)', alignItems: 'center' }}>
-    <label style=${{ margin: 0 }}><div style=${{ fontWeight: 500 }}>Проверочное сообщение</div>
-      <div class="field-err" style=${{ color: 'var(--color-text-muted)' }}>notify → форум</div></label>
+    <label style=${{ margin: 0 }}><div style=${{ fontWeight: 500 }}>${T.settings.notifyTestTitle}</div>
+      <div class="field-err" style=${{ color: 'var(--color-text-muted)' }}>${T.settings.notifyTestHint}</div></label>
     <div style=${{ display: 'flex', gap: 'var(--space-2)', alignItems: 'center' }}>
-      <${Button} variant="secondary" label="Отправить" loading=${busy} onClick=${send} />
+      <${Button} variant="secondary" label=${T.settings.notifyTestSend} loading=${busy} onClick=${send} />
       ${msg ? html`<span class="dialog-err">${msg}</span>` : null}
     </div>
   </div>`;
@@ -238,7 +238,7 @@ function ImportExportTab() {
       ${exported ? html`<pre class="code-block" style=${{ maxHeight: '300px', overflow: 'auto' }}>${exported}</pre>` : null}
     </${Section}>
     <${Section} title=${T.settings.import}>
-      <textarea class="composer-input" style=${{ minHeight: '120px', fontFamily: 'var(--font-mono)' }}
+      <textarea class="import-textarea" style=${{ minHeight: '120px', fontFamily: 'var(--font-mono)' }}
         placeholder=${T.settings.importPh} value=${importText}
         onInput=${(e) => setImportText(e.target.value)} />
       <div style=${{ display: 'flex', gap: 'var(--space-2)', marginTop: 'var(--space-2)' }}>

@@ -78,15 +78,8 @@ const (
 	status2xxLo = 200
 	status2xxHi = 300
 
-	// Терминал в браузере (13.4 ТЗ).
-	// ptyOpenTimeout — ожидание pty_open→reply при открытии терминала.
-	ptyOpenTimeout = 10 * time.Second
-
 	// browserStartTimeout — запуск Xvfb + Chrome (первый раз, холодный профиль).
 	browserStartTimeout = 90 * time.Second
-	// termReaperTick — период проверки бездействия терминалов (не порог ТЗ:
-	// кратно меньше типового terminal_idle_min).
-	termReaperTick = 10 * time.Second
 
 	// defFlapsSince — окно flaps по умолчанию (10 мин).
 	defFlapsSince = 10 * time.Minute

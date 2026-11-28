@@ -45,7 +45,11 @@ func (s *Store) LoadWorkingSettings() (map[string]json.RawMessage, error) {
 }
 
 // LoadWorkingInto загружает рабочие настройки из БД в рабочую часть cfg.
-// Если таблица пуста — cfg не изменяется (defaults).
+// Если таблица пуста — cfg не изменяется (defaults). Устаревшие ключи, которых
+// нет в текущей схеме (config.WorkingLeafPaths), пропускаются без ошибки: после
+// отката к старой ревизии в setting могут остаться ключи, удалённые из схемы
+// (v0.3.0 Этап 2 — web.terminal_*), и старт/перечитывание не должны падать на
+// несовместимом с конфигурацией ключе.
 func (s *Store) LoadWorkingInto(cfg *config.Config) error {
 	snap, err := s.LoadWorkingSettings()
 	if err != nil {
@@ -54,7 +58,20 @@ func (s *Store) LoadWorkingInto(cfg *config.Config) error {
 	if len(snap) == 0 {
 		return nil
 	}
-	return cfg.ApplyWorking(snap)
+	valid := make(map[string]bool, len(snap))
+	for _, p := range config.WorkingLeafPaths() {
+		valid[p] = true
+	}
+	clean := make(map[string]json.RawMessage, len(snap))
+	for p, v := range snap {
+		if valid[p] {
+			clean[p] = v
+		}
+	}
+	if len(clean) == 0 {
+		return nil
+	}
+	return cfg.ApplyWorking(clean)
 }
 
 // SaveWorkingSettings сохраняет полный рабочий снимок snap и создаёт

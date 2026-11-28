@@ -14,7 +14,6 @@ import { PageView } from './views/pages.js';
 import { NewSessionDialog } from './components/new-session-dialog.js';
 import { ServerWizard } from './views/servers.js';
 import { NodeEnroll } from './views/nodes.js';
-import { TerminalPage } from './components/terminal.js';
 import { BrowserViewPage } from './components/browser-view.js';
 import { Toasts } from './components/toasts.js';
 
@@ -53,7 +52,6 @@ export function App() {
     </div>
     ${BottomTabs()}
     ${DialogHost()}
-    ${TerminalPage()}
     ${BrowserViewPage()}
     ${Toasts()}
   </div>`;

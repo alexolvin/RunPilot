@@ -541,43 +541,6 @@ func TestTE_O2(t *testing.T) {
 	}
 }
 
-// TestTE_O9 — слишком длинный текст задания (больше web.paste_max_kb):
-// композер получает 413 с фактическим размером и лимитом.
-func TestTE_O9(t *testing.T) {
-	st, srv, clk := extTestServer(t)
-	srv.cfg.Web.PasteMaxKB = 1 // 1 КБ — маленький лимит для теста
-	now := clk.Now()
-	const sid = "TEO9SID00001"
-	if err := st.CreateSession(store.SessionRecord{
-		SID: sid, Name: "t9", Host: "n", HostIP: "127.0.0.1",
-		TmuxSession: "t", PaneID: "%1", Profile: "qwen",
-		State: model.SessionIdle, StateChangedAt: now, Class: model.ClassNormal,
-		ConstraintKind: "none", CreatedAt: now,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	ts := httptest.NewServer(srv.Handler())
-	defer ts.Close()
-
-	long := strings.Repeat("x", 2048) // 2 КБ > 1 КБ
-	body, _ := json.Marshal(map[string]any{"text": long, "enqueue": false})
-	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/sessions/"+sid+"/paste",
-		strings.NewReader(string(body)))
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusRequestEntityTooLarge {
-		t.Fatalf("статус: %d, хочу 413: %s", resp.StatusCode, raw)
-	}
-	if !strings.Contains(string(raw), `"code":"PASTE_TOO_LONG"`) || !strings.Contains(string(raw), `"bytes":2048`) {
-		t.Fatalf("тело 413 без фактического размера: %s", raw)
-	}
-}
-
 // TestTE_N9 — на узле нет tmux/qwen или мало места на диске: node_health →
 // проблемы узла (для него неактивны функции с причиной) + [WARN]; идущие
 // сессии продолжают. Здоровый узел — без проблем.

@@ -170,10 +170,6 @@ func newServeCmd() *cobra.Command {
 			if webFS, err := runpilotweb.FS(); err == nil {
 				webSrv.SetStaticFS(webFS)
 			}
-			// Терминал в браузере (13.4 ТЗ): /web/ws/term/{sid} → мост координатора.
-			webSrv.SetTerminalHandler(func(w http.ResponseWriter, r *http.Request, sid, actor string) {
-				srv.TerminalWS(w, r, sid, actor)
-			})
 			// Живой просмотр вкладки (ТЗ Relay §8): /web/ws/browser/view?tab=.
 			webSrv.SetBrowserViewHandler(srv.BrowserViewWS)
 
@@ -377,7 +373,6 @@ func newServeCmd() *cobra.Command {
 				time.Duration(cfg.Coordinator.HeartbeatSec)*time.Second, log)
 			go mon.Run(ctx)              // Э6: health + /metrics + ext
 			go hub.StartPinger(ctx, log) // Э6: ping координатор→узел
-			go srv.TermIdleReaper(ctx)   // 13.4: закрытие терминалов по бездействию
 			go srv.RetentionLoop(ctx)    // retention.*: очистка хранилища (раздел 14)
 			// v0.3.0 Этап 1: Telegram-форум (канал уведомлений). Токен в
 			// env → поднимается; иначе деградирует до логирования (как раньше).

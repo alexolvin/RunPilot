@@ -123,13 +123,6 @@ const (
 	// dimsFields — число полей «ширина высота» из display-message (screen).
 	dimsFields = 2
 
-	// ptyReadBuf — буфер чтения вывода PTY-терминала (13.4 ТЗ): 4 KiB —
-	// достаточно для одного «кванта» tmux-отрисовки без потерь.
-	ptyReadBuf = 4096
-	// ptyKillGrace — SIGTERM tmux attach до SIGKILL при закрытии терминала
-	// (13.4): tmux штатно детачится по SIGTERM, SIGKILL — страховка.
-	ptyKillGrace = 2 * time.Second
-
 	// binVersionTimeout — таймаут <bin> version (W12: сверка версии при self-update).
 	binVersionTimeout = binVersionTimeoutSec * time.Second
 

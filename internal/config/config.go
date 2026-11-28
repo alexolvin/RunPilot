@@ -176,8 +176,6 @@ type Web struct {
 	SSEReplay             int `yaml:"sse_replay"`
 	SSEClientsMax         int `yaml:"sse_clients_max"`
 	ScreensPerClientMax   int `yaml:"screens_per_client_max"`
-	TerminalsPerNodeMax   int `yaml:"terminals_per_node_max"`
-	TerminalIdleMin       int `yaml:"terminal_idle_min"`
 	UndoSec               int `yaml:"undo_sec"`
 	PageSize              int `yaml:"page_size"`
 	IdempotencyTTLSec     int `yaml:"idempotency_ttl_sec"`
@@ -585,8 +583,6 @@ func (c *Config) Validate() error {
 		"web.sse_replay":                 c.Web.SSEReplay,
 		"web.sse_clients_max":            c.Web.SSEClientsMax,
 		"web.screens_per_client_max":     c.Web.ScreensPerClientMax,
-		"web.terminals_per_node_max":     c.Web.TerminalsPerNodeMax,
-		"web.terminal_idle_min":          c.Web.TerminalIdleMin,
 		"web.undo_sec":                   c.Web.UndoSec,
 		"web.page_size":                  c.Web.PageSize,
 		"web.idempotency_ttl_sec":        c.Web.IdempotencyTTLSec,

@@ -54,9 +54,6 @@ const (
 	ResNotIdle  = "NOT_IDLE"
 	ResManaged  = "MANAGED"
 
-	// Терминал (13.4 ТЗ): PTY открыт (tmux attach запущен).
-	ResPtyOpened = "PTY_OPENED"
-
 	// read_report_file (ТЗ Relay §6.2): файл вне каталога / не .md / сверх лимита.
 	ResPathForbidden = "PATH_FORBIDDEN"
 	ResExtForbidden  = "EXT_FORBIDDEN"
@@ -109,12 +106,6 @@ const (
 	KindExecRoots   Kind = "exec_roots" // EXEC-корни (PID+время старта+sid) узлу
 	KindAdopt       Kind = "adopt"
 
-	// Терминал в браузере (13.4 ТЗ, v2). pty_open/pty_close — команды
-	// координатора; pty_exit — узел сообщает о завершении tmux attach.
-	KindPtyOpen  Kind = "pty_open"
-	KindPtyClose Kind = "pty_close"
-	KindPtyExit  Kind = "pty_exit"
-
 	// Связь с оркестратором (ТЗ Relay, раздел 2). turn_report — разобранный
 	// последний ход; read_report_file — содержимое .md-файла сессии.
 	KindTurnReport     Kind = "turn_report"
@@ -136,7 +127,6 @@ var AllKinds = map[Kind]bool{
 	KindKillProcess: true, KindListDirs: true, KindCheckSettings: true,
 	KindUpdate: true, KindUninstall: true,
 	KindConfig: true, KindExecRoots: true, KindAdopt: true,
-	KindPtyOpen: true, KindPtyClose: true, KindPtyExit: true,
 	KindTurnReport: true, KindReadReportFile: true, KindDialogAnswer: true,
 }
 
@@ -288,37 +278,10 @@ type Msg struct {
 	// >128 — сигнал; узел парсит опцию панели). SID — из @runpilot_sid.
 	ExitCode int `json:"exit_code,omitempty"`
 
-	// pty_open / pty_close / pty_exit (13.4 ТЗ): Chan — номер PTY-канала
-	// (двоичные кадры несут его в заголовке); TmuxSession — имя tmux-сессии,
-	// к которой узел подключает tmux attach.
-	Chan        int    `json:"chan,omitempty"`
+	// TmuxSession — имя tmux-сессии (spawn/kill/approve: сверка панели);
+	// Socket — сокет tmux узла. (ПТЯ-канал убран в v0.3.0 Этап 2.)
 	TmuxSession string `json:"tmux_session,omitempty"`
 	Socket      string `json:"socket,omitempty"`
-}
-
-// EncodeFrame — двоичный кадр PTY-канала: номер канала (ptyChanLen байт,
-// big-endian) + данные (13.4 ТЗ, раздел 15.5: «двоичный кадр — номер канала +
-// данные PTY»).
-func EncodeFrame(chan_ int, data []byte) []byte {
-	out := make([]byte, ptyChanLen+len(data))
-	for i := 0; i < ptyChanLen; i++ {
-		out[i] = byte(chan_ >> (bitsPerByte * (ptyChanLen - 1 - i)))
-	}
-	copy(out[ptyChanLen:], data)
-	return out
-}
-
-// DecodeFrame разбирает двоичный кадр: (номер канала, данные). Если данных
-// меньше заголовка — (0, nil).
-func DecodeFrame(frame []byte) (int, []byte) {
-	if len(frame) < ptyChanLen {
-		return 0, nil
-	}
-	var chan_ int
-	for i := 0; i < ptyChanLen; i++ {
-		chan_ = chan_<<bitsPerByte | int(frame[i])
-	}
-	return chan_, frame[ptyChanLen:]
 }
 
 // Pane — состояние управляемой панели (node → coordinator).

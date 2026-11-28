@@ -138,14 +138,6 @@ type Server struct {
 	undoExpiry  time.Time
 	undoKind    string
 
-	// Терминал в браузере (13.4 ТЗ): открытые PTY-мосты (chan → сессия),
-	// лимит terminals_per_node_max и таймер бездействия terminal_idle_min.
-	termMu      sync.Mutex
-	terminals   map[int]*terminalSession
-	termSeq     int
-	termMaxPerNode int
-	termIdle    time.Duration
-
 	// resolveHost — hostname → IPv4 tailscale-IP (enroll auto_install): при
 	// выключенном MagicDNS / хосте вне /etc/hosts ssh не резолвит имя. Дефолт
 	// resolveTailnetHost (tailscale status); в тестах — nil или заглушка.
@@ -238,10 +230,6 @@ func NewServer(cfg *config.Config, st *store.Store, hub *Hub, clk clock.Clock, l
 		idemCache:      map[string]idemRec{},
 		idemMaxAge:     idemCacheTTL,
 		warnedVer:      map[string]bool{},
-		// Терминал (13.4 ТЗ): лимиты из web.* (0 — без ограничения).
-		terminals:      map[int]*terminalSession{},
-		termMaxPerNode: cfg.Web.TerminalsPerNodeMax,
-		termIdle:       time.Duration(cfg.Web.TerminalIdleMin) * time.Minute,
 		// enroll auto_install: hostname → tailscale-IP (MagicDNS может быть выкл).
 		resolveHost: resolveTailnetHost,
 	}
@@ -521,12 +509,11 @@ func (s *Server) Routes() http.Handler {
 	// v2 (раздел 12): командная строка — общий разбор веб/Telegram.
 	mux.HandleFunc("POST /api/v1/command", s.handleCommand)
 	mux.HandleFunc("GET /api/v1/command/complete", s.handleCommandComplete)
-	mux.HandleFunc("POST /api/v1/sessions/{t}/paste", s.handlePaste)
-	mux.HandleFunc("POST /api/v1/sessions/{t}/approve", s.handleApprove)
-	mux.HandleFunc("POST /api/v1/sessions/{t}/compress", s.handleCompress)
-	// Раздел постановки в очередь: буфер «команды для запуска» + остановка (Esc).
-	mux.HandleFunc("POST /api/v1/sessions/{t}/launch-command", s.handleLaunchCommand)
-	mux.HandleFunc("POST /api/v1/sessions/{t}/stop", s.handleStop)
+	// v0.3.0 Этап 2: ввод и кепресс-кнопки из веба убраны (PASTE/APPROVE/
+	// COMPRESS/launch-command/stop). Те же действия доступны из Telegram-форума
+	// (этап 1) через тот же command.Executor. Оставлены: очередь (приоритет,
+	// переупорядочение, снятие аренды), спавн без промпта, закрытие/завершение,
+	// захват внешних кодеров.
 	// v2 (8.3 X1, 5.4): приём открытых tmux-панелей («вне runpilot») и удаление
 	// GONE-сессий.
 	mux.HandleFunc("POST /api/v1/unmanaged/{host}/{pane_id}/adopt", s.handleAdopt)
@@ -1034,7 +1021,6 @@ func (s *Server) handleNodeWS(w http.ResponseWriter, r *http.Request) {
 		Host: host, OsUser: hello.OsUser, HostIP: hello.HostIP,
 		RUNPILOTVersion: hello.RUNPILOTVersion, TmuxVersion: hello.TmuxVersion,
 		OS: hello.OS, Sockets: hello.Sockets, Conn: lc,
-		PtySend: func(c int, d []byte) error { return lc.writeBinary(proto.EncodeFrame(c, d)) },
 	})
 	// Миграция старых сессий (os_user пуст) на идентичность узла host:os_user.
 	if err := s.store.MigrateSessionOsUser(host, hello.OsUser); err != nil {
@@ -1050,8 +1036,6 @@ func (s *Server) handleNodeWS(w http.ResponseWriter, r *http.Request) {
 		if s.sched != nil {
 			s.sched.NodeLost(nodeID)
 		}
-		// 13.4: узел отключился — закрыть его терминалы (PTY ушёл с ним).
-		s.closePtyByHost(nodeID)
 		// Строки external_process узла → GONE (убираются из live-списка).
 		_ = s.store.ExternalDeleteByNode(nodeID, s.clk.Now())
 	}()
@@ -1096,11 +1080,8 @@ func (s *Server) handleNodeWS(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return
 		}
-		// Двоичный кадр = вывод PTY терминала с номером канала (13.4 ТЗ):
-		// в браузер (мост терминала).
+		// Двоичные кадры (вывод PTY) не используются — терминал убран (v0.3.0).
 		if msgType == websocket.BinaryMessage {
-			chan_, ptyData := proto.DecodeFrame(data)
-			s.applyPtyData(chan_, ptyData)
 			continue
 		}
 		var m proto.Msg
@@ -1136,9 +1117,6 @@ func (s *Server) handleNodeWS(w http.ResponseWriter, r *http.Request) {
 		case proto.KindExternal:
 			// 8.2: внешние кодеры вне tmux/runpilot.
 			s.applyExternals(nodeID, m.Externals)
-		case proto.KindPtyExit:
-			// 13.4: tmux attach завершился (сессия убита) — закрыть браузер.
-			s.closePty(m.Chan)
 		case proto.KindAgentExit, proto.KindNodeHealth, proto.KindUpdateStatus,
 			proto.KindExecRootDead:
 			s.onNodeInbound(nodeID, m)
@@ -1313,9 +1291,6 @@ func (s *Server) ApplyNodeMsg(nodeID string, m proto.Msg) {
 		s.hub.SetGPU(m.Server, nodeID, m.Cards)
 	case proto.KindExternal:
 		s.applyExternals(nodeID, m.Externals)
-	case proto.KindPtyExit:
-		// 13.4: tmux attach завершился (сессия убита) — закрыть браузер.
-		s.closePty(m.Chan)
 	case proto.KindAgentExit, proto.KindNodeHealth, proto.KindUpdateStatus,
 		proto.KindExecRootDead:
 		s.onNodeInbound(nodeID, m)
@@ -1334,12 +1309,6 @@ func (s *Server) onPaneGone(nodeID, paneID, sid string) {
 	if s.sched != nil && sid != "" {
 		s.sched.PaneGone(key, sid)
 	}
-}
-
-// ApplyPtyData — вывод PTY с узла (13.4) тем же путём, что и WS-транспорт:
-// встроенный узел шлёт кадры напрямую (нет бинарного WS). В браузер-мост.
-func (s *Server) ApplyPtyData(chan_ int, data []byte) {
-	s.applyPtyData(chan_, data)
 }
 
 // NodeSeen — узел зарегистрирован (встроенный узел, v2 2.5): уведомить

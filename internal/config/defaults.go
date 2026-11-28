@@ -106,8 +106,6 @@ func Defaults() *Config {
 			SSEReplay:             200,
 			SSEClientsMax:         20,
 			ScreensPerClientMax:   10,
-			TerminalsPerNodeMax:   5,
-			TerminalIdleMin:       30,
 			UndoSec:               10,
 			PageSize:              50,
 			IdempotencyTTLSec:     300,

@@ -54,13 +54,6 @@ func (c *lockedNodeConn) WriteJSON(v any) error {
 	return c.Conn.WriteJSON(v)
 }
 
-// writeBinary — двоичный кадр PTY (13.4 ТЗ) под тем же мьютексом записи.
-func (c *lockedNodeConn) writeBinary(data []byte) error {
-	c.wmu.Lock()
-	defer c.wmu.Unlock()
-	return c.Conn.WriteMessage(websocket.BinaryMessage, data)
-}
-
 // NodeInfo — узел, подключённый к координатору.
 type NodeInfo struct {
 	Host        string
@@ -73,11 +66,6 @@ type NodeInfo struct {
 	OS          string
 	Sockets     []string
 	Conn        NodeConn
-	// PtySend — доставка нажатий клавиш терминала узлу (двоичный кадр с
-	// номером канала, 13.4 ТЗ). WS-узел — бинарный кадр на соединении;
-	// встроенный узел — прямой PtyWrite. nil — терминал недоступен.
-	// json:"-" — func не сериализуется (SA1026).
-	PtySend func(chan_ int, data []byte) error `json:"-"`
 }
 
 // ID — идентичность узла: host:os_user (ТЗ «запуск сессий на узле выбранного
@@ -500,18 +488,6 @@ func (h *Hub) Node(nodeID string) (*NodeInfo, bool) {
 	return n, ok
 }
 
-// PtySendToNode — нажатия клавиш терминала узлу (13.4 ТЗ): двоичный кадр с
-// номером канала. Ошибка, если узла нет или PtySend не задан.
-func (h *Hub) PtySendToNode(nodeID string, chan_ int, data []byte) error {
-	h.mu.Lock()
-	node, ok := h.nodes[nodeID]
-	h.mu.Unlock()
-	if !ok || node.PtySend == nil {
-		return fmt.Errorf("hub: узел %s: PTY недоступен", nodeID)
-	}
-	return node.PtySend(chan_, data)
-}
-
 // Nodes — список узлов.
 func (h *Hub) Nodes() []NodeInfo {
 	h.mu.Lock()
@@ -520,7 +496,6 @@ func (h *Hub) Nodes() []NodeInfo {
 	for _, n := range h.nodes {
 		cp := *n
 		cp.Conn = nil
-		cp.PtySend = nil
 		out = append(out, cp)
 	}
 	return out
@@ -623,7 +598,6 @@ func (h *Hub) State(sessions []store.SessionRecord) State {
 	for _, n := range h.nodes {
 		cp := *n
 		cp.Conn = nil
-		cp.PtySend = nil
 		nodes = append(nodes, cp)
 	}
 	unmanaged := h.unmanagedAll()

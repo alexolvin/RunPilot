@@ -1,24 +1,20 @@
-// Карточка сессии (11.3, v2): две колонки (десктоп) / одна (телефон).
-// Экран кодера (живой, только чтение) + сведения + почему ждёт + запрос
-// разрешения + действия + композер (13.1). Данные — из store (SSE); ввод и
-// действия — через общий разбор команд /api/v1/command и /paste (R6: только по
-// запросу оператора).
+// Карточка сессии (11.3, v2): страница свойств — сведения + почему ждёт +
+// связь с проектом + управление очередью + подключение снаружи (ssh + tmux
+// attach). Ввод в панель (промпт, approve, compress) и терминал в вебе —
+// убраны (v0.3.0 этап 2): только Telegram-форум и панель на узле.
 import { html } from '../html.js';
-import { useState, useEffect, useRef } from 'preact/hooks';
+import { useState, useEffect } from 'preact/hooks';
 import { useStore, actions } from '../store.js';
 import { navigate } from '../router.js';
-import { W6, LAUNCH } from '../constants.js';
+import { W6 } from '../constants.js';
 import { T } from '../i18n/ru.js';
 import { sessionStateLabel, classLabel, whyText, fmtTime } from '../labels.js';
 import { stateColorVar } from '../state-style.js';
-import { post, del, get, patch } from '../api.js';
+import { del, get, post, patch } from '../api.js';
 import { Badge } from '../components/badge.js';
 import { Button } from '../components/button.js';
 import { Section } from '../components/section.js';
 import { EmptyState } from '../components/empty-state.js';
-import { LiveScreen } from '../components/live-screen.js';
-import { TerminalInline } from '../components/terminal.js';
-import { Composer } from '../components/composer.js';
 import { Dialog } from '../components/dialog.js';
 
 // runCommand — команда через общий разбор (web = Telegram).
@@ -49,6 +45,10 @@ function connectCmd(sess, pane) {
   return parts.join(' ');
 }
 
+// v0.3.0 этап 2: кнопки, отправляющие нажатия/текст в панель (APPROVE, COMPRESS),
+// и ввод промпта (Composer) из веба убраны — только Telegram-форум. Оставлены
+// команды управления очередью (enqueue/dequeue/requeue/hold/unhold/cancel/restart)
+// — они меняют состояние координатора, не шлют клавиши в панель.
 function actionList(sess) {
   const st = sess.state;
   const a = [];
@@ -63,7 +63,6 @@ function actionList(sess) {
   if (st !== 'HOLD' && st !== 'GONE') a.push({ line: '/hold', label: T.session.a.hold, v: 'secondary' });
   if (st === 'HOLD') a.push({ line: '/unhold', label: T.session.a.unhold, v: 'secondary' });
   if (['RUNNING', 'DISPATCHING', 'DETACHED', 'QUEUED'].includes(st)) a.push({ line: '/cancel', label: T.session.a.cancel, v: 'danger' });
-  a.push({ line: '/compress', label: T.session.a.compress, v: 'secondary' });
   return a;
 }
 
@@ -90,38 +89,6 @@ export function SessionPage() {
   const [relayOpen, setRelayOpen] = useState(false);
   const [relayUrl, setRelayUrl] = useState('');
   const [relayErr, setRelayErr] = useState('');
-  // Раздел постановки в очередь: остановка (Esc) + сверка реальной остановки
-  // по активности панели (не по факту отправки Esc).
-  const [stopState, setStopState] = useState(''); // '' | 'stopping' | 'done' | 'failed'
-  const stopDeadline = useRef(0);
-
-  // Сверка: панель ушла из BUSY (IDLE/PROMPT/UNKNOWN) → остановлено.
-  useEffect(() => {
-    if (stopState !== 'stopping') return;
-    const p = s.panes[sid];
-    const st = p ? p.state : '';
-    if (st && st !== 'BUSY') {
-      setStopState('done');
-      actions.addToast({ kind: 'success', text: T.session.stopDone });
-      return;
-    }
-    if (stopDeadline.current && Date.now() > stopDeadline.current) {
-      setStopState('failed');
-      actions.addToast({ kind: 'error', text: T.session.stopFailed });
-    }
-  }, [stopState, s.panes]);
-
-  // Дедлайн остановки (на случай, если SSE не принёс обновлений панели).
-  useEffect(() => {
-    if (stopState !== 'stopping') return;
-    const h = setInterval(() => {
-      if (stopDeadline.current && Date.now() > stopDeadline.current) {
-        setStopState('failed');
-        actions.addToast({ kind: 'error', text: T.session.stopFailed });
-      }
-    }, LAUNCH.stopPollMs);
-    return () => clearInterval(h);
-  }, [stopState]);
 
   // Связь с проектом (ТЗ Relay §15.1): статус связи по sid.
   const loadRelay = () => {
@@ -186,7 +153,6 @@ export function SessionPage() {
   const pane = s.panes[sid];
   const tone = stateColorVar(sess.state);
   const why = sess.state === 'HOLD' ? whyText(s.meta, 'hold', sess.hold_reason) : '';
-  const isPrompt = pane && pane.state === 'PROMPT';
   const acts = actionList(sess);
   const cmd = connectCmd(sess, pane);
   const copyConnect = async () => {
@@ -221,20 +187,6 @@ export function SessionPage() {
       .finally(() => { setBusy(false); setConfirmDelete(false); });
   };
 
-  // Раздел постановки в очереди: «Остановить» — отправить Esc, затем сверить
-  // реальную остановку по активности панели (useEffect выше).
-  const stopSession = async () => {
-    if (stopState === 'stopping') return;
-    const r = await post(`/api/v1/sessions/${encodeURIComponent(sid)}/stop`, {})
-      .catch(() => null);
-    if (!r || !r.ok) {
-      actions.addToast({ kind: 'error', text: (r && r.data && r.data.detail) || (r ? r.status : 'network') });
-      return;
-    }
-    stopDeadline.current = Date.now() + LAUNCH.stopDeadlineMs;
-    setStopState('stopping');
-    actions.addToast({ kind: 'info', text: T.session.stopSent });
-  };
   // «Отозвать» (на карточке) — снять с очереди (отмена старта), команды сохраняются.
   const withdrawQueue = async () => {
     const r = await post(`/api/v1/sessions/${encodeURIComponent(sid)}/dequeue`, {})
@@ -246,12 +198,6 @@ export function SessionPage() {
       actions.addToast({ kind: 'error', text: (r && r.data && r.data.detail) || (r ? r.status : 'network') });
     }
   };
-
-  const canStop = ['RUNNING', 'DISPATCHING'].includes(sess.state) && !isPrompt;
-  const stopLabel = stopState === 'stopping' ? T.session.stopping
-    : stopState === 'done' ? T.session.stopDone
-    : stopState === 'failed' ? T.session.stopFailed
-    : T.session.stop;
 
   return html`<div class="page session-card">
     <div class="sc-head">
@@ -268,16 +214,6 @@ export function SessionPage() {
     </div>
 
     <div class="sc-body">
-      <div class="sc-left">
-        ${sess.state === 'GONE'
-          ? html`<${LiveScreen} sid=${sid} />`
-          : html`<${TerminalInline} sid=${sid} />`}
-        ${sess.state !== 'GONE' ? html`<${Button} variant="secondary" label=${T.session.openTerminal}
-          onClick=${() => actions.openTerminal(sid)} />` : null}
-        ${sess.state !== 'GONE' && cmd ? html`<${Button} variant="secondary" label=${T.session.connectOutside}
-          onClick=${() => setConnectOpen(true)} />` : null}
-      </div>
-
       <div class="sc-right">
         <${Section} title=${T.session.details}>
           <dl class="sc-dl">
@@ -293,6 +229,10 @@ export function SessionPage() {
                 onClick=${() => runCommand(sid, `/auto ${sess.auto ? 'off' : 'on'}`)} />
             </dd></div>
           </dl>
+          ${sess.state !== 'GONE' && cmd ? html`<div class="sc-connect">
+            <${Button} variant="secondary" label=${T.session.connectOutside}
+              onClick=${() => setConnectOpen(true)} />
+          </div>` : null}
         </${Section}>
 
         ${sess.orch_url && relay ? html`<${Section} title=${T.session.relay}>
@@ -333,22 +273,10 @@ export function SessionPage() {
           <div class="sc-why">${why}</div>
         </${Section}>` : null}
 
-        ${isPrompt ? html`<${Section} title=${T.session.approvalTitle} class="sc-approval">
-          <div class="sc-approval-box">
-            <p class="sc-approval-text">${pane.input_preview || T.session.approvalTitle}</p>
-            <${Button} variant="primary" label=${T.session.approve}
-              onClick=${() => runCommand(sid, '/approve allow')} />
-          </div>
-        </${Section}>` : null}
-
         <${Section} title=${T.session.actions}>
           <div class="sc-actions">
             ${acts.map((a) => html`<${Button} variant=${a.v} label=${a.label}
               onClick=${() => runCommand(sid, a.line)} />`)}
-            ${canStop ? html`<${Button} variant="danger" label=${stopLabel}
-              loading=${stopState === 'stopping'}
-              disabled=${stopState === 'stopping' || stopState === 'done'}
-              onClick=${stopSession} />` : null}
             ${sess.state === 'QUEUED' ? html`<${Button} variant="secondary"
               label=${T.session.withdraw} onClick=${withdrawQueue} />` : null}
             ${sess.state !== 'GONE' ? html`<${Button} variant="danger"
@@ -358,11 +286,6 @@ export function SessionPage() {
           </div>
         </${Section}>
       </div>
-    </div>
-
-    <div class="sc-composer">
-      <${Composer} sid=${sid} disabled=${false} state=${sess.state}
-        initialValue=${sess.launch_command} />
     </div>
 
     ${relayOpen ? html`<${Dialog} title=${T.session.relayLink}

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"encoding/json"
 	"testing"
 	"time"
@@ -84,6 +85,42 @@ func TestSaveAndLoadWorkingSettings(t *testing.T) {
 	}
 	if !snapEqual(cur, snap) {
 		t.Fatal("загруженные настройки != сохранённым снимку")
+	}
+}
+
+// v0.3.0 Этап 2: устаревший ключ (удалён из схемы), оставшийся в setting после
+// отката к ревизии старше v0.3.0, не роняет загрузку — проигнорирован;
+// валидные ключи применяются.
+func TestLoadWorkingIntoSkipsObsoleteKey(t *testing.T) {
+	s, _ := openTest(t)
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+
+	cfg := config.Defaults()
+	cfg.Scheduler.AgingSec = 777
+	snap, err := cfg.WorkingSnapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SaveWorkingSettings(snap, "op", "web", now); err != nil {
+		t.Fatal(err)
+	}
+	// Устаревший ключ (нет в config.WorkingLeafPaths) прямо в таблице.
+	if err := s.DoWrite(func(tx *sql.Tx) error {
+		_, err := tx.Exec(
+			`INSERT INTO setting (path, value, version, updated_at, updated_by)
+			 VALUES ('web.terminal_idle_min', '5', 1, ?, 'op')`,
+			now.Format(time.RFC3339Nano))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	got := config.Defaults()
+	if err := s.LoadWorkingInto(got); err != nil {
+		t.Fatalf("загрузка с устаревшим ключом: %v (хочу без ошибки)", err)
+	}
+	if got.Scheduler.AgingSec != 777 {
+		t.Fatalf("валидный ключ не применён: aging=%d (хочу 777)", got.Scheduler.AgingSec)
 	}
 }
 

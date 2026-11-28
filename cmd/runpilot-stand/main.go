@@ -145,8 +145,6 @@ func main() {
 	if webFS, err := runpilotweb.FS(); err == nil {
 		webSrv.SetStaticFS(webFS)
 	}
-	// W8 (13.4): терминал-эхо для скриншотов/е2е (реального tmux в стенде нет).
-	webSrv.SetTerminalHandler(mockTerminal)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()

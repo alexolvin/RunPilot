@@ -232,8 +232,9 @@ func (e *apiExecutor) Restore(context.Context, string) (command.Outcome, error) 
 func (e *apiExecutor) Open(_ context.Context, sid string) (command.Outcome, error) {
 	return command.Outcome{Code: "OK", Text: "карточка сессии", Details: map[string]any{"url": "/sessions/" + sid}}, nil
 }
-func (e *apiExecutor) Term(_ context.Context, sid string) (command.Outcome, error) {
-	return command.Outcome{Code: "OK", Text: "терминал сессии", Details: map[string]any{"url": "/terminals/" + sid}}, nil
+func (e *apiExecutor) Term(_ context.Context, _ string) (command.Outcome, error) {
+	// v0.3.0 Этап 2: терминал в вебе убран — навигация на него недоступна.
+	return command.Outcome{Code: "OK", Text: "терминал в вебе более нет (v0.3.0); карточка сессии: /sessions/"}, nil
 }
 
 // --- Управление ---

@@ -67,9 +67,6 @@ type Server struct {
 	token   string
 	secure  bool
 	version string
-	// termHandler — мост терминала в браузере (13.4 ТЗ): /web/ws/term/{sid}.
-	// nil — терминал недоступен (404). Ставится SetTerminalHandler из serve.
-	termHandler func(w http.ResponseWriter, r *http.Request, sid, actor string)
 	// browserViewHandler — живой просмотр вкладки (ТЗ Relay §8):
 	// /web/ws/browser/view?tab=. nil — просмотр недоступен (404).
 	browserViewHandler func(w http.ResponseWriter, r *http.Request, actor string)
@@ -106,13 +103,6 @@ func (s *Server) SetToken(t string) { s.token = t }
 
 // SetVersion — версия координатора (для /web/session).
 func (s *Server) SetVersion(v string) { s.version = v }
-
-// SetTerminalHandler — мост терминала в браузере (13.4 ТЗ): GET
-// /web/ws/term/{sid} (WS-апгрейд) → fn(w, r, sid, actor). cookieAuth идёт
-// перед вызовом (как для /api/v1/*).
-func (s *Server) SetTerminalHandler(fn func(w http.ResponseWriter, r *http.Request, sid, actor string)) {
-	s.termHandler = fn
-}
 
 // SetBrowserViewHandler — живой просмотр вкладки (ТЗ Relay §8): GET
 // /web/ws/browser/view?tab= (WS-апгрейд) → fn(w, r, actor).
@@ -157,8 +147,6 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /web/logout", s.cookieAuth(http.HandlerFunc(s.handleLogout)))
 	mux.Handle("GET /web/session", s.cookieAuth(http.HandlerFunc(s.handleSession)))
 	mux.Handle("GET /web/sessions", s.cookieAuth(http.HandlerFunc(s.handleSessionsList)))
-	// Терминал в браузере (13.4 ТЗ): WS-апгрейд, cookieAuth + проверка Origin.
-	mux.Handle("/web/ws/term/", s.cookieAuth(http.HandlerFunc(s.handleTerminal)))
 	// Живой просмотр вкладки (ТЗ Relay §8): WS-апгрейд, cookieAuth + Origin.
 	mux.Handle("/web/ws/browser/view", s.cookieAuth(http.HandlerFunc(s.handleBrowserView)))
 	// Подключение узла (14.2): install.sh/runpilot/claim — токен в пути, cookie
@@ -303,22 +291,6 @@ func (s *Server) logRoute(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
-}
-
-// handleTerminal — мост терминала в браузере (13.4 ТЗ): GET
-// /web/ws/term/{sid} (WS-апгрейд). cookieAuth уже прошёл (обёртка в Handler);
-// далее проверка Origin против web.public_url и вызов моста.
-func (s *Server) handleTerminal(w http.ResponseWriter, r *http.Request) {
-	if s.termHandler == nil {
-		s.webError(w, http.StatusNotFound, "TERM_UNAVAILABLE", "терминал недоступен")
-		return
-	}
-	if !s.originAllowed(r) {
-		s.forbidden(w, r)
-		return
-	}
-	sid := strings.TrimPrefix(r.URL.Path, "/web/ws/term/")
-	s.termHandler(w, r, sid, actor(r))
 }
 
 // handleBrowserView — живой просмотр вкладки (ТЗ Relay §8): GET

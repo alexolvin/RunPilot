@@ -479,8 +479,8 @@
 .sc-title{display:flex;align-items:center;gap:var(--space-3);min-width:0}
 .sc-name{font-size:var(--font-size-xl);font-weight:700;font-family:var(--font-display);letter-spacing:-0.02em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sc-meta{font-size:var(--font-size-sm);color:var(--color-text-muted)}
-.sc-body{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:var(--space-4);align-items:start}
-.sc-left{display:flex;flex-direction:column;gap:var(--space-3);min-width:0}
+/* v0.3.0 этап 2: терминал и живой экран убраны — карточка одна колонка (свойства). */
+.sc-body{display:grid;grid-template-columns:1fr;gap:var(--space-4);align-items:start}
 .sc-right{display:flex;flex-direction:column;gap:var(--space-4);min-width:0}
 .sc-dl{margin:0;display:flex;flex-direction:column;gap:var(--space-2)}
 .sc-dl>div{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3)}
@@ -488,37 +488,7 @@
 .sc-dl dd{margin:0;font-size:var(--font-size-sm);font-weight:500;text-align:right}
 .sc-why{font-size:var(--font-size-sm);color:var(--color-attention-text)}
 .sc-actions{display:flex;flex-wrap:wrap;gap:var(--space-2)}
-.sc-approval{border:1px solid var(--color-attention);border-radius:var(--radius-card);background:color-mix(in srgb,var(--color-attention) calc(var(--badge-tint) * 100%),var(--color-surface))}
-.sc-approval-box{display:flex;flex-direction:column;gap:var(--space-3)}
-.sc-approval-text{margin:0;font-size:var(--font-size-sm);font-family:var(--font-mono);word-break:break-word}
-
-/* ---- Живой экран (11.3/15.4) ---- */
-.livescreen-wrap{display:flex;flex-direction:column;border:1px solid var(--color-border);border-radius:var(--radius-card);overflow:hidden;background:var(--color-screen-bg)}
-.livescreen-head{display:flex;align-items:center;justify-content:space-between;padding:var(--space-2) var(--space-3);border-bottom:1px solid var(--color-border);background:var(--color-surface)}
-.livescreen-title{font-size:var(--font-size-sm);font-weight:600;color:var(--color-text)}
-.livescreen-live{font-size:var(--font-size-xs);color:var(--color-text-muted)}
-.livescreen-live--live{color:var(--color-success)}
-.livescreen{margin:0;padding:var(--space-3);font-family:var(--font-mono);font-size:var(--font-size-sm);line-height:1.4;color:var(--color-screen-text);white-space:pre;overflow:auto;min-height:280px;max-height:60vh}
-
-/* ---- Композер (13.1) ---- */
-.sc-composer{border-top:1px solid var(--color-border);padding-top:var(--space-3)}
-.composer{display:flex;flex-direction:column;gap:var(--space-2)}
-.composer-input{width:100%;resize:vertical;min-height:60px;font-family:var(--font-mono);font-size:var(--font-size-sm);padding:var(--space-2) var(--space-3);border:1px solid var(--color-border);border-radius:var(--radius-control);background:var(--color-bg);color:var(--color-text);line-height:1.5}
-.composer-input:focus{outline:0;border-color:var(--color-accent)}
-.composer-bar{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);flex-wrap:wrap}
-.composer-hint{font-size:var(--font-size-xs);color:var(--color-text-muted)}
-.composer-actions{display:flex;gap:var(--space-2)}
-.composer-result{font-size:var(--font-size-sm)}
-.composer-result--ok{color:var(--color-success)}
-.composer-result--err{color:var(--color-danger-text)}
-
-/* «Команды для запуска»: заголовок поля + ряд кнопок токенов клавиш. */
-.composer-label{font-size:var(--font-size-xs);font-weight:600;color:var(--color-text);text-transform:uppercase;letter-spacing:.03em}
-.composer-keys{display:flex;align-items:center;gap:var(--space-1);flex-wrap:wrap}
-.key-btn{min-width:2.2em;padding:.3em .55em;font-family:var(--font-mono);font-size:var(--font-size-sm);line-height:1.2;color:var(--color-text);background:var(--color-bg);border:1px solid var(--color-border);border-radius:var(--radius-control);cursor:pointer;transition:border-color .12s,color .12s,background .12s}
-.key-btn:hover{border-color:var(--color-accent);color:var(--color-accent)}
-.key-btn:active{background:var(--color-surface-muted)}
-.composer-keys-hint{font-size:var(--font-size-xs);color:var(--color-text-muted);margin-left:auto}
+.sc-connect{margin-top:var(--space-3)}
 
 /* Клик по строке сессии — карточка. */
 .srow--link{cursor:pointer}
@@ -540,6 +510,8 @@
 .dialog-foot{display:flex;align-items:center;justify-content:flex-end;gap:var(--space-2);padding:var(--space-4) var(--space-5);border-top:1px solid var(--color-border)}
 .dialog-note{margin:0 0 var(--space-4);font-size:var(--font-size-sm);color:var(--color-text-muted)}
 .connect-cmd{margin:0;padding:var(--space-3);background:var(--color-screen-bg);color:var(--color-screen-text);border:1px solid var(--color-border);border-radius:var(--radius-control);font-size:var(--font-size-sm);word-break:break-all}
+.import-textarea{width:100%;resize:vertical;min-height:60px;font-family:var(--font-mono);font-size:var(--font-size-sm);padding:var(--space-2) var(--space-3);border:1px solid var(--color-border);border-radius:var(--radius-control);background:var(--color-bg);color:var(--color-text);line-height:1.5}
+.import-textarea:focus{outline:0;border-color:var(--color-accent)}
 .dialog-err{margin:var(--space-2) 0 0;font-size:var(--font-size-sm);color:var(--color-danger-text)}
 .dialog-ok{margin:var(--space-2) 0 0;font-size:var(--font-size-sm);color:var(--color-success-text)}
 
@@ -619,50 +591,6 @@
 .ext-restart{display:flex;align-items:center;gap:var(--space-2);margin-top:var(--space-1);flex-wrap:wrap}
 .ext-restart-label{font-size:var(--font-size-xs);color:var(--color-text-muted)}
 .ext-restart-cmd{font-size:var(--font-size-xs);padding:2px var(--space-2);border-radius:var(--radius-control);background:color-mix(in srgb,var(--color-text-muted) 14%,transparent)}
-
-/* ---- W8: терминал в браузере (13.4) ---- */
-/* Оверлей выше диалогов (50) и командной строки (60). */
-.term-overlay{position:fixed;inset:0;z-index:70;background:var(--color-overlay);display:flex;align-items:center;justify-content:center;padding:var(--space-5)}
-.term-panel{display:flex;flex-direction:column;overflow:hidden;background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--radius-card);box-shadow:var(--shadow-card);max-width:100%;max-height:100%}
-.term-head{display:flex;align-items:center;gap:var(--space-3);padding:var(--space-2) var(--space-3);border-bottom:1px solid var(--color-border);background:var(--color-surface-muted)}
-.term-title{margin:0;font-size:var(--font-size-md);font-weight:600;display:flex;align-items:baseline;gap:var(--space-2);min-width:0}
-.term-sid{font-size:var(--font-size-xs);color:var(--color-text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.term-status{margin-left:auto;font-size:var(--font-size-xs);color:var(--color-text-muted);white-space:nowrap}
-.term-status.error{color:var(--color-danger-text)}
-.term-close{border:0;background:transparent;color:var(--color-text-muted);cursor:pointer;padding:var(--space-1);border-radius:var(--radius-control);display:flex;align-items:center;justify-content:center}
-.term-close:hover{background:var(--color-surface)}
-/* Кнопка «Скопировать» (item: текст не копируется): выделение xterm или
-   видимый экран → буфер обмена. */
-.term-copy{border:1px solid var(--color-border);background:var(--color-surface);color:var(--color-text);cursor:pointer;padding:var(--space-1) var(--space-2);border-radius:var(--radius-control);font-size:var(--font-size-xs);white-space:nowrap}
-.term-copy:hover{background:var(--color-surface-muted)}
-.term-copy--inline{margin-left:auto}
-.term-body{flex:1;min-height:0;position:relative;overflow:hidden;background:var(--color-screen-bg);color:var(--color-screen-text)}
-.term-body .xterm,.term-body .xterm-screen{font-family:var(--font-mono)}
-/* Прокси-текстара xterm (невидимая, z-index:-5): размер для ввода не важен,
-   но 19.3.6 требует ≥44×44 на телефоне → расширяем (!important против inline). */
-.term-body .xterm-helper-textarea{width:44px !important;height:44px !important}
-.term-err{padding:var(--space-3);font-size:var(--font-size-sm);color:var(--color-danger-text);text-align:center}
-/* Inline-терминал карточки сессии (доп-3i): как .livescreen-wrap, но интерактив. */
-.term-inline{display:flex;flex-direction:column;border:1px solid var(--color-border);border-radius:var(--radius-card);overflow:hidden;background:var(--color-screen-bg)}
-.term-inline-head{background:var(--color-surface)}
-/* Высота inline-терминала: достаточное число строк для qwen-TUI — при потоке
-   вывода (запуск процесса) короткий терминал (21 строка) reflow'ит layout
-   кодера («бег повторений»), а в развёрнутом (выше) рендер стабилен (item 5). */
-.term-inline-body{flex:none;height:480px;max-height:65vh}
-/* Строка клавиш (Esc/Tab/Ctrl/стрелки/Enter): видима всегда; на телефоне
-   кнопки растянуты под тач (в @media), на десктопе — компактные. */
-.term-keyrow{display:flex;flex-wrap:wrap;gap:var(--space-2);padding:var(--space-2) var(--space-3);background:var(--color-surface);border-top:1px solid var(--color-border)}
-.term-key{min-width:44px;min-height:44px;padding:0 var(--space-3);border:1px solid var(--color-border);border-radius:var(--radius-control);background:var(--color-surface);color:var(--color-text);font-size:var(--font-size-sm);font-family:var(--font-mono);cursor:pointer}
-.term-key:hover{background:var(--color-surface-muted)}
-.term-key.is-active{background:var(--color-accent);color:var(--color-on-accent);border-color:var(--color-accent)}
-/* Телефон (<768): весь экран, без рамки/скругления, строка клавиш видна. */
-@media(max-width:767px){
-  .term-overlay{padding:0;background:var(--color-screen-bg)}
-  .term-panel--phone{border:0;border-radius:0;box-shadow:none}
-  .term-close{min-width:44px;min-height:44px}
-  .term-keyrow{display:flex;flex-wrap:wrap;gap:var(--space-2);padding:var(--space-2) var(--space-3) calc(var(--space-2) + env(safe-area-inset-bottom));background:var(--color-surface);border-top:1px solid var(--color-border)}
-  .term-key{flex:1 1 auto}
-}
 
 /* ---- ТЗ Relay §8: живой просмотр вкладки браузера ---- */
 /* Оверлей как у терминала (z-index 70); кадр — <img> (JPEG screencast). */

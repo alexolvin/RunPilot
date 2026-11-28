@@ -138,32 +138,3 @@ func outText(out map[string]any) string {
 	return s
 }
 
-// TestActionPasteNoPane — POST /sessions/{t}/paste: сессия есть, панели нет →
-// PANE_NOT_FOUND (endpoint разбит, текст многострочный, без узла).
-func TestActionPasteNoPane(t *testing.T) {
-	ts, _, _ := testServer(t)
-	body, _ := json.Marshal(map[string]any{
-		"name": "beta", "host": "h1", "host_ip": "127.0.0.1", "profile": "qwen",
-	})
-	resp, err := http.Post(ts.URL+"/api/v1/run", "application/json", bytes.NewReader(body))
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusCreated {
-		t.Fatalf("run: %d", resp.StatusCode)
-	}
-	pb, _ := json.Marshal(map[string]any{"text": "строка 1\nстрока 2", "enqueue": false})
-	r2, err := http.Post(ts.URL+"/api/v1/sessions/beta/paste", "application/json", bytes.NewReader(pb))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer r2.Body.Close()
-	raw, _ := io.ReadAll(r2.Body)
-	var out map[string]any
-	_ = json.Unmarshal(raw, &out)
-	if out["code"] != "PANE_NOT_FOUND" {
-		t.Fatalf("paste code = %v тело %s, хочу PANE_NOT_FOUND", out["code"], raw)
-	}
-}
-

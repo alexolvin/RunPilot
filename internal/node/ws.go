@@ -139,7 +139,6 @@ func (w *WSClient) session(ctx context.Context) (bool, error) {
 	defer cancelConn()
 
 	out := make(chan proto.Msg, wsOutBufLen)
-	outBin := make(chan []byte, wsOutBufLen) // двоичные кадры PTY (13.4 ТЗ)
 	// flushReq — барьер записи (14.2): писатель — одна горутина, обрабатывает
 	// сообщения FIFO, поэтому барьер, поставленный после ответа, закрыт
 	// только после того, как все предшествующие записи завершены.
@@ -155,14 +154,6 @@ func (w *WSClient) session(ctx context.Context) (bool, error) {
 			select {
 			case m := <-out:
 				if err := conn.WriteJSON(&m); err != nil {
-					select {
-					case writeErr <- err:
-					default:
-					}
-					return
-				}
-			case d := <-outBin:
-				if err := conn.WriteMessage(websocket.BinaryMessage, d); err != nil {
 					select {
 					case writeErr <- err:
 					default:
@@ -187,16 +178,6 @@ func (w *WSClient) session(ctx context.Context) (bool, error) {
 			return connCtx.Err()
 		}
 	}
-
-	// Вывод PTY → координатор (двоичные кадры с номером канала, 13.4 ТЗ).
-	w.node.SetPtySender(func(chan_ int, data []byte) error {
-		select {
-		case outBin <- proto.EncodeFrame(chan_, data):
-			return nil
-		case <-connCtx.Done():
-			return connCtx.Err()
-		}
-	})
 
 	nodeDone := make(chan error, 1)
 	go func() { nodeDone <- w.node.Run(connCtx, send) }()
@@ -227,10 +208,8 @@ func (w *WSClient) session(ctx context.Context) (bool, error) {
 		if err != nil {
 			return readErr(fmt.Errorf("read: %w", err))
 		}
-		// Двоичный кадр = данные PTY (нажатия клавиш) с номером канала (13.4).
+		// Двоичные кадры (вывод PTY) не используются — терминал убран (v0.3.0).
 		if msgType == websocket.BinaryMessage {
-			chan_, ptyData := proto.DecodeFrame(data)
-			w.node.PtyWrite(chan_, ptyData)
 			continue
 		}
 		var m proto.Msg

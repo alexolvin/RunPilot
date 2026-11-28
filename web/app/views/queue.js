@@ -2,12 +2,12 @@
 // «Требуют внимания» (HOLD + why.text) и сводка «Сегодня». Живое — из store
 // (SSE); строки очереди и сводка дня — разовый GET при входе на экран.
 import { html } from '../html.js';
-import { useState, useEffect, useRef } from 'preact/hooks';
+import { useState, useEffect } from 'preact/hooks';
 import { useStore, actions } from '../store.js';
 import { get, post } from '../api.js';
 import { T } from '../i18n/ru.js';
 import { whyText, fmtDur } from '../labels.js';
-import { UI, LAUNCH, FMT, W6 } from '../constants.js';
+import { UI, FMT, W6 } from '../constants.js';
 import { ServerCard } from '../components/server-card.js';
 import { SessionRow } from '../components/session-row.js';
 import { EmptyState } from '../components/empty-state.js';
@@ -49,11 +49,6 @@ export function QueuePage() {
   const [queueRows, setQueueRows] = useState([]);
   // API-клиенты: разовый GET при входе на экран (список + учёт за сутки).
   const [apiClients, setApiClients] = useState([]);
-  // Раздел постановки в очереди: остановка (Esc) — сверка реальной остановки
-  // по активности (состояние сессии), не по факту отправки. sid → 'stopping'|…
-  const [stopping, setStopping] = useState({});
-  const sessionsRef = useRef(s.sessions);
-  const queueRowsRef = useRef(queueRows);
 
   const reloadApiClients = () =>
     get('/api/v1/api-clients').then((r) => { if (r.ok && r.data) setApiClients(r.data); });
@@ -70,38 +65,6 @@ export function QueuePage() {
   useEffect(() => {
     get('/api/v1/queue').then((r) => { if (r.ok && r.data) setQueueRows(r.data); });
   }, [s.sessions]);
-  useEffect(() => { sessionsRef.current = s.sessions; }, [s.sessions]);
-  useEffect(() => { queueRowsRef.current = queueRows; }, [queueRows]);
-
-  // stopSession — «Остановить»: отправить Esc, затем сверять по активности —
-  // сессия покинула RUNNING/DISPATCHING → остановлено; дедлайн → не остановилась.
-  function stopSession(sid) {
-    if (stopping[sid]) return;
-    setStopping((m) => ({ ...m, [sid]: 'stopping' }));
-    post(`/api/v1/sessions/${encodeURIComponent(sid)}/stop`, {}).catch(() => null).then((r) => {
-      if (!r || !r.ok) {
-        setStopping((m) => ({ ...m, [sid]: 'failed' }));
-        actions.addToast({ kind: 'error', text: (r && r.data && r.data.detail) || T.session.stopErr });
-        return;
-      }
-      actions.addToast({ kind: 'info', text: T.session.stopSent });
-      const deadline = Date.now() + LAUNCH.stopDeadlineMs;
-      const h = setInterval(() => {
-        const sess = (sessionsRef.current || []).find((x) => x.sid === sid);
-        const st = sess ? sess.state : '';
-        const done = st && !['RUNNING', 'DISPATCHING'].includes(st);
-        if (done) {
-          setStopping((m) => ({ ...m, [sid]: 'done' }));
-          actions.addToast({ kind: 'success', text: T.session.stopDone });
-          clearInterval(h);
-        } else if (Date.now() > deadline) {
-          setStopping((m) => ({ ...m, [sid]: 'failed' }));
-          actions.addToast({ kind: 'error', text: T.session.stopFailed });
-          clearInterval(h);
-        }
-      }, LAUNCH.stopPollMs);
-    });
-  }
 
   // withdrawRow — «Отозвать» (на строке очереди): снять с очереди (dequeue).
   function withdrawRow(sid) {
@@ -171,18 +134,7 @@ export function QueuePage() {
     <${Section} title=${T.queue.work} count=${running.length}>
       ${shownRunning.length
         ? html`<div class="srow-list">
-            ${shownRunning.map((x) => SessionRow({ s: x, meta: s.meta, actions: [
-              {
-                icon: 'x',
-                title: stopping[x.sid] === 'stopping' ? T.session.stopping
-                  : stopping[x.sid] === 'done' ? T.session.stopDone
-                  : stopping[x.sid] === 'failed' ? T.session.stopFailed
-                  : T.session.stop,
-                variant: 'danger',
-                loading: stopping[x.sid] === 'stopping',
-                onClick: () => stopSession(x.sid),
-              },
-            ] }))}
+            ${shownRunning.map((x) => SessionRow({ s: x, meta: s.meta }))}
           </div>`
         : html`<${SectionEmpty} text=${T.queue.emptyWork} />`}
     </${Section}>

@@ -24,8 +24,6 @@ import (
 	"runpilot/internal/store"
 )
 
-const tgBase = "https://api.telegram.org"
-
 // Forum — нотификатор Telegram-форума: наблюдает за событиями координатора,
 // коалесцирует и шлёт в темы-форумы; обрабатывает кнопки-действия.
 type Forum struct {
@@ -70,14 +68,14 @@ func NewForum(tc config.Telegram, st *store.Store, exec command.Executor, log *s
 	}
 	coalesce := time.Duration(tc.CoalesceSec) * time.Second
 	if coalesce <= 0 {
-		coalesce = 60 * time.Second
+		coalesce = time.Duration(defaultCoalesceSec) * time.Second
 	}
 	return &Forum{
 		token: tok, base: tgBase, targets: telegramTargets(tc),
 		allowed: allowed, kinds: kinds, coalesce: coalesce,
 		queueWaitWarnSec: tc.QueueWaitWarnSec, externalHoldWarnSec: tc.ExternalHoldWarnSec,
 		st: st, exec: exec, log: log,
-		client:  &http.Client{Timeout: 35 * time.Second},
+		client:  &http.Client{Timeout: time.Duration(httpTimeoutSec) * time.Second},
 		lastMsg: map[string]int{},
 	}, true
 }
@@ -89,9 +87,9 @@ func (f *Forum) Run(ctx context.Context) error {
 		f.lastID = id
 	}
 	go f.pollButtons(ctx)
-	events := time.NewTicker(2 * time.Second)
+	events := time.NewTicker(time.Duration(eventTickSec) * time.Second)
 	defer events.Stop()
-	queueWait := time.NewTicker(15 * time.Second)
+	queueWait := time.NewTicker(time.Duration(queueWaitTickSec) * time.Second)
 	defer queueWait.Stop()
 	for {
 		select {
@@ -127,7 +125,7 @@ func (f *Forum) tickQueueWait(ctx context.Context) {
 }
 
 func (f *Forum) tickEvents(ctx context.Context) {
-	evs, err := f.st.EventList(f.lastID, 200)
+	evs, err := f.st.EventList(f.lastID, eventBatch)
 	if err != nil {
 		f.log.Warn("notify/forum: чтение событий", "err", err)
 		return
@@ -277,10 +275,10 @@ func (f *Forum) pollButtons(ctx context.Context) {
 			return
 		default:
 		}
-		body := map[string]any{"offset": offset, "timeout": 30, "allowed_updates": []string{"callback_query"}}
+		body := map[string]any{"offset": offset, "timeout": getUpdatesTimeoutSec, "allowed_updates": []string{"callback_query"}}
 		var ups []tgUpdate
 		if err := f.call(ctx, "getUpdates", body, &ups); err != nil {
-			time.Sleep(5 * time.Second)
+			time.Sleep(time.Duration(pollBackoffSec) * time.Second)
 			continue
 		}
 		for _, up := range ups {

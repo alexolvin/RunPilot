@@ -44,8 +44,6 @@ let S = {
   // W6 (11.5): глобальный диалог (открывается из топбара/карточки):
   // {name, payload} | null.
   dialog: null,
-  // W8 (13.4): терминал в браузере — открытая панель. sid | null.
-  terminal: null,
   // ТЗ Relay §8: живой просмотр вкладки браузера. {tab, url} | null.
   browserView: null,
   // Подключение узла (auto_install): {status: 'installing'|'success'|'failed',
@@ -282,13 +280,6 @@ export const actions = {
   closeDialog() {
     set({ dialog: null });
   },
-  // W8 (13.4): терминал в браузере.
-  openTerminal(sid) {
-    if (sid) set({ terminal: sid });
-  },
-  closeTerminal() {
-    set({ terminal: null });
-  },
   // ТЗ Relay §8: живой просмотр вкладки браузера.
   openBrowserView(view) {
     if (view && view.tab) set({ browserView: view });
@@ -446,6 +437,3 @@ window.__runpilotState = () => S;
 window.__runpilotResync = () => doResync();
 window.__runpilotSSE = () => sseInstance;
 window.__runpilotReconnectSSE = () => connectSSE();
-// W8 (13.4): открыть/закрыть терминал (скриншоты + e2e).
-window.__runpilotOpenTerminal = (sid) => actions.openTerminal(sid);
-window.__runpilotCloseTerminal = () => actions.closeTerminal();

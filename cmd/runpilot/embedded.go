@@ -75,8 +75,6 @@ func embeddedNode(ctx context.Context, srv *api.Server, hub *api.Hub,
 		OS:          node.OS(),
 		Sockets:     cfg.Node.TmuxSockets,
 		Conn:        im,
-		// 13.4: нажатия клавиш терминала → PTY-мастер узла (внутренний транспорт).
-		PtySend: func(c int, d []byte) error { n.PtyWrite(c, d); return nil },
 	}
 	nodeID := info.ID()
 	hub.Register(info)
@@ -124,9 +122,6 @@ func embeddedNode(ctx context.Context, srv *api.Server, hub *api.Hub,
 	if n.GPUEnabled() {
 		go func() { _ = n.RunGPU(ctx, send) }()
 	}
-
-	// 13.4: вывод PTY узла → координатор (в браузер-мост). Ставится до Run.
-	n.SetPtySender(func(c int, d []byte) error { srv.ApplyPtyData(c, d); return nil })
 
 	if err := n.Run(ctx, send); err != nil && ctx.Err() == nil {
 		log.Warn("embedded: цикл: " + err.Error())

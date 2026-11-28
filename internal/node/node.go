@@ -84,14 +84,6 @@ type Node struct {
 	healthIv   time.Duration
 	lastHealth time.Time
 	diskPath   string
-
-	// Терминал в браузере (13.4 ТЗ): открытые PTY-каналы и обратные вызовы.
-	// ptyMu держит ptySes; ptySender — вывод PTY в координатор (двоичные кадры),
-	// sendMsg — proto-сообщения (pty_exit), ставятся до Run.
-	ptyMu     sync.Mutex
-	ptySes    map[int]*ptySession
-	ptySender func(chan_ int, data []byte) error
-	sendMsg   func(proto.Msg) error
 }
 
 // New — сборка узла из конфига и встроенного/override-профиля qwen.
@@ -114,7 +106,6 @@ func New(cfg *config.Config, prof *profiles.Qwen, ex Execer, clk clock.Clock, lo
 		unmanaged: map[string]PaneInfo{},
 		healthIv: time.Duration(cfg.Node.HealthIntervalSec) * time.Second,
 		diskPath: defaultDiskPath(),
-		ptySes:   map[int]*ptySession{},
 	}
 	n.snap = newSnapshotter(clk, n.agentVer, time.Duration(cfg.Node.PulseIntervalSec)*time.Second)
 	n.cmd = NewCommandRunner(ex, re, Profile{
@@ -363,11 +354,9 @@ func HostIP(remote string) string {
 // Run — главный цикл узла: сканер + снимки; send — отправка сообщений
 // координатору. ctx отменяет узел.
 func (n *Node) Run(ctx context.Context, send func(proto.Msg) error) error {
-	n.sendMsg = send
 	iv := time.Duration(n.cfg.Node.ScanIntervalSec) * time.Second
 	t := time.NewTicker(iv)
 	defer t.Stop()
-	defer n.ptyCloseAll() // терминалы узла (13.4) — закрыть при остановке
 
 	// node_health сразу при старте (N9/N10, 14.4).
 	n.lastHealth = n.clk.Now()
@@ -576,10 +565,6 @@ func (n *Node) Handle(ctx context.Context, m proto.Msg) (*Reply, error) {
 		return n.turnReport(ctx, m)
 	case proto.KindReadReportFile:
 		return n.readReportFile(ctx, m)
-	case proto.KindPtyOpen:
-		return n.ptyOpen(ctx, m)
-	case proto.KindPtyClose:
-		return n.ptyClose(m)
 	case proto.KindRespawn, proto.KindKillSession, proto.KindReleasePane:
 		socket, ok := n.socketFor(m.PaneID)
 		if !ok {

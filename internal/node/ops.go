@@ -452,14 +452,6 @@ func (n *Node) killProcess(ctx context.Context, m proto.Msg) (*Reply, error) {
 	return &Reply{CmdID: m.CmdID, Result: proto.ResKilled, Detail: sig + ":" + strconv.Itoa(m.PID)}, nil
 }
 
-func sessionOfPane(ctx context.Context, ex Execer, socket, paneID string) string {
-	out, err := ex.Output(ctx, "tmux", tmuxArgs(socket, "display-message", "-p", "-t", paneID, "#{session_name}")...)
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(out))
-}
-
 // --- config (14.4): project_roots + эндпоинт qwen code ---
 
 func (n *Node) config(ctx context.Context, m proto.Msg) (*Reply, error) {
