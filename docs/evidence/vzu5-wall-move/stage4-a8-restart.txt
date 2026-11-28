@@ -1,0 +1,30 @@
+A8 — coordinator restart → A1-A4 still hold (60s)
+================================================================
+
+Итог: PASS. После systemctl --user restart runpilot.service (2026-11-28T14:30:44Z)
+и выдержки 60s все критические пути сохранились.
+
+A1 — координатор поднят на vzu5-wall
+  - systemctl --user is-active runpilot.service  = active
+  - systemctl --user is-enabled runpilot.service = enabled
+  - GET http://100.95.195.40:8788/api/v1/state    -> 200 (API поднят)
+  - GET http://100.95.195.40:8787/                -> 404 (порт шлюза поднят; root-маршрута нет)
+  - GET http://127.0.0.1:8790/                    -> 401 (веб поднят, loopback, токен обязателен)
+
+A2 — узлы подключены (4/4 online, все 2026.12.46, version_mismatch=false)
+  - vzu5-wall:user     100.95.195.40  2026.12.46
+  - vzu5-big:admin     100.126.222.23 2026.12.46
+  - vzu5-big:botagent  100.126.222.23 2026.12.46
+  - 3p14-aaa:user      100.124.155.106 2026.12.46 (tmux 3.2a)
+
+A4 — LLM-выход работоспособен
+  - server 3p14: state=UP, slots=1, used=0 (слот свободен); GPU-метрики на месте
+    (2 карты, 43°C, power 48W).
+  - 3p14-гейт /v1/models с внешним ключом RUNPILOT_VLLM_KEY -> 200 (гейт достижим,
+    ключ валиден). Реальный LLM-ответ подтверждён в stage4-a4-llm-e2e.txt (кодёр
+    дописал a4_out.txt="A4-OK").
+  - server vzu5: state=MODEL_PROBLEM (гейт vzu5 отклоняет модель; владелец —
+    external_api_key vzu5-гейта + allowed-alias). Не блокирует A4 (3p14 покрывает выдачу).
+
+ВЫВОД: A8 PASS — рестарт не сломал A1/A2/A4. (A6 остаётся BLOCKED на токене бота;
+см. stage4-a6-telegram.txt.)

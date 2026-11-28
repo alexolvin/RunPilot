@@ -1,0 +1,5 @@
+Removed "/home/user/.config/systemd/user/default.target.wants/runpilot.service".
+Removed "/home/user/.config/systemd/user/default.target.wants/runpilot-socks.service".
+=== states after disable ===
+runpilot       enabled=disabled active=inactive
+runpilot-socks enabled=disabled active=inactive

@@ -180,3 +180,21 @@ web:
 3. **3p14 → отдельный узел** — встроенный узел исчезает с координатором; нужен `runpilot-node.service` + токен узла (enroll) на 3p14.
 4. **Форвардер шлюза (A5)** — `socat` есть на 3p14 (без новых пакетов): `TCP-LISTEN:8787,bind=100.124.155.106 → 100.95.195.40:8787`. Идентификация: MoxHome — по ключу; кодеры 3p14 — по source-IP (=100.124.155.106, совпадает с HostIP узла).
 5. **Версия** — HEAD=2026.12.46; узлы vzu5-wall (38) и vzu5-big:admin (38) отстают → после выката подтянуть до 46 (self-update / upgrade-node).
+
+## Статус переноса (2026-11-28) — A1–A9
+
+| # | Критерий | Статус | Доказательство |
+|---|---|---|---|
+| A1 | Координатор поднят на vzu5-wall | PASS | stage4-before.txt, stage4-a8-restart.txt |
+| A2 | Узлы подключены (4/4 online, верс. 2026.12.46) | PASS | stage4-before.txt, stage4-node-selfupdate.txt |
+| A3 | Веб доступен | ядро PASS / удалённый BLOCKED (owner-sudo) | stage4-a3-web.txt |
+| A4 | LLM-выход работоспособен (3p14) | PASS | stage4-a4-llm-e2e.txt |
+| A5 | MoxHome + кодеры 3p14 ходят в шлюз (форвардер) | PASS | stage4-3p14-node-gwforward.txt |
+| A6 | Telegram-уведомления | BLOCKED (нет токена бота) | stage4-a6-telegram.txt |
+| A7 | Оркестратор: браузер без прокси, чешский выход | PASS | stage4-a7-orchestrator-browser.txt |
+| A8 | Рестарт координатора не ломает A1–A4 | PASS | stage4-a8-restart.txt |
+| A9 | 3p14 координатор остановлен, данные не удалены | PASS | stage4-3p14-disable.txt |
+
+Ядро миграции (A1, A2, A4, A5, A7, A8, A9) — PASS и стабильно (A8). A3-удалённый и
+A6 — на владельце (tailscale serve sudo; токен Telegram-бота). Переименование
+каталога данных 3p14 в `runpilot.moved-to-vzu5-wall` — только после PASS всех A1–A9.

@@ -1,0 +1,11 @@
+=== enable+start 3p14 node (points to 100.95.195.40) ===
+Created symlink /home/user/.config/systemd/user/default.target.wants/runpilot-node.service → /home/user/.config/systemd/user/runpilot-node.service.
+node: enabled=enabled active=active
+=== enable+start gw-forward (coord now listening on 8787) ===
+Created symlink /home/user/.config/systemd/user/default.target.wants/runpilot-gw-forward.service → /home/user/.config/systemd/user/runpilot-gw-forward.service.
+gw-forward: enabled=enabled active=active
+=== 3p14 listening on 8787 (forwarder) ===
+tcp        0      0 100.124.155.106:8787    0.0.0.0:*               LISTEN      2257883/socat       
+=== node log tail ===
+Nov 28 16:27:38 3p14-aaa systemd[1333]: Started RunPilot node (3p14-aaa, coordinator vzu5-wall).
+Nov 28 16:27:38 3p14-aaa runpilot[2257784]: {"time":"2026-11-28T16:27:38.151685097+03:00","level":"INFO","msg":"node: старт","coordinator":"http://100.95.195.40:8788","sockets":["default"],"scan_sec":2}

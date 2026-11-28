@@ -1,0 +1,74 @@
+=== tables ===
+api_client        lease             relay_cycle       setting         
+api_request       meta              relay_link        setting_revision
+event             node_token        request           turn            
+external_process  notification      schema_version    web_session     
+ignore_rule       operator_state    server          
+job_heartbeat     queue_entry       session         
+=== schema (session/node/lease) ===
+CREATE TABLE session (
+	sid                TEXT PRIMARY KEY,
+	name               TEXT NOT NULL,
+	host               TEXT NOT NULL,
+	host_ip            TEXT NOT NULL,
+	tmux_session       TEXT NOT NULL,
+	window             INTEGER NOT NULL,
+	pane_id            TEXT NOT NULL,
+	profile            TEXT NOT NULL,
+	agent_version      TEXT NOT NULL DEFAULT '',
+	state              TEXT NOT NULL,
+	state_changed_at   TEXT NOT NULL,
+	hold_reason        TEXT NOT NULL DEFAULT '',
+	class              INTEGER NOT NULL DEFAULT 2,
+	constraint_kind    TEXT NOT NULL DEFAULT 'none',
+	constraint_server  TEXT NOT NULL DEFAULT '',
+	auto_enqueue       INTEGER NOT NULL DEFAULT 0,
+	last_server        TEXT NOT NULL DEFAULT '',
+	last_turn_end      TEXT NOT NULL DEFAULT '',
+	last_migrated_from TEXT NOT NULL DEFAULT '',
+	attempts           INTEGER NOT NULL DEFAULT 0,
+	created_at         TEXT NOT NULL
+, kind TEXT NOT NULL DEFAULT 'PANE', launch_command TEXT NOT NULL DEFAULT '', exec_pid INTEGER NOT NULL DEFAULT 0, exec_starttime INTEGER NOT NULL DEFAULT 0, exec_pgid INTEGER NOT NULL DEFAULT 0, qwen_session_id TEXT NOT NULL DEFAULT '', orch_url TEXT NOT NULL DEFAULT '', relay_enabled INTEGER NOT NULL DEFAULT 0, os_user TEXT NOT NULL DEFAULT '');
+CREATE UNIQUE INDEX idx_session_name_live
+	ON session (name) WHERE state <> 'GONE';
+=== session state counts ===
+IDLE|4
+GONE|2
+=== nodes (host, os_user, version) ===
+Error: no such table: node
+=== active leases (if table) ===
+921
+=== node_token schema ===
+CREATE TABLE IF NOT EXISTS "node_token" (
+	host       TEXT NOT NULL,
+	os_user    TEXT NOT NULL DEFAULT '',
+	token      TEXT NOT NULL,
+	created_at TEXT NOT NULL,
+	revoked_at TEXT,
+	PRIMARY KEY (host, os_user)
+);
+CREATE INDEX idx_node_token_revoked ON node_token (revoked_at);
+=== nodes (host, os_user) ===
+selftest|
+vzu5-big|
+vzu5-big|botagent
+vzu5-claw|
+=== lease schema ===
+CREATE TABLE lease (
+	id             INTEGER PRIMARY KEY AUTOINCREMENT,
+	sid            TEXT NOT NULL,
+	server         TEXT NOT NULL,
+	slot           INTEGER NOT NULL,
+	state          TEXT NOT NULL,
+	origin         TEXT NOT NULL,
+	granted_at     TEXT NOT NULL,
+	released_at    TEXT NOT NULL DEFAULT '',
+	release_reason TEXT NOT NULL DEFAULT '',
+	requests       INTEGER NOT NULL DEFAULT 0
+, rule TEXT NOT NULL DEFAULT '');
+CREATE INDEX idx_lease_sid ON lease (sid, granted_at);
+CREATE INDEX idx_lease_server_state ON lease (server, state);
+=== lease: distinct states + counts ===
+RELEASED|921
+=== lease: active (ended_at null / state active) ===
+Error: no such column: ended_at

@@ -1,0 +1,8 @@
+=== admin: repoint coordinator + restart node ===
+new coordinator line:   coordinator: http://100.95.195.40:8788
+node: enabled=enabled active=active
+version: 
+=== botagent: repoint coordinator + restart node ===
+new coordinator line:   coordinator: http://100.95.195.40:8788
+node: enabled=enabled active=active
+version: vcs.revision=f53354d27f8e13cc9b859820e80c190dd1814c71

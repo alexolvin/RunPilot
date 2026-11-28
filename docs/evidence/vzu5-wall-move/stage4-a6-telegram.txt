@@ -1,0 +1,50 @@
+A6 — Telegram bot sends «RunPilot перенесён на vzu5-wall, версия X»
+=========================================================================================
+
+Итог: BLOCKED (не PASS). Бот Telegram для notify координатора НИКОГДА не был
+настроен ни на vzu5-wall, ни на 3p14. Отправить уведомление о переносе нельзя
+без токена бота, которого у агента нет (секрет выдаёт только владелец через
+@BotFather). Это blocker на стороне владельца — НЕ дефект миграции узла.
+
+Доказательство (все проверки на vzu5-wall, 100.95.195.40):
+  1. config.yaml (~/.config/runpilot/config.yaml) — НЕТ секции notify. Топ-уровни:
+     browser, client, coordinator, node, web. notify не задан.
+  2. ~/.config/runpilot/env — только RUNPILOT_TOKEN + RUNPILOT_VLLM_KEY.
+     RUNPILOT_TG_TOKEN ОТСУТСТВУЕТ (grep -c '^RUNPILOT_TG_TOKEN=' = 0).
+  3. Процесс координатора (systemctl --user show runpilot.service, MainPID):
+     в /proc/<pid>/environ НЕТ ни TG, ни TELEGRAM, ни BOT, ни NOTIFY переменных.
+  4. `runpilot doctor` → effective_config: notify.telegram.chat_ids=null,
+     notify.telegram.kinds=["server_fault","oom","emergency","bind_alert",
+     "db_error","external_process","node_update"], min_turn_sec=60, coalesce_sec=10.
+     bot_token_env не задан → действует дефолт "RUNPILOT_TG_TOKEN" (defaults.go),
+     но токена в env нет → notify НЕАКТИВЕН.
+  5. `journalctl --user -u runpilot.service | grep -i 'notify\|telegram'` — пусто
+     (активности notify нет).
+  6. Поиск по всему $HOME: «RUNPILOT_TG_TOKEN» встречается ТОЛЬКО в скомпилированных
+     бинарниках runpilot* (встроенное имя переменной по дефолту), а не в env/config.
+     Паттерн токена бота (\d{8,}:AA…) в ~/.config/runpilot, ~/.local/share/runpilot,
+     /home/user/myhub/RunPilot — отсутствует.
+  7. Старый координатор 3p14 (~/.config/runpilot/config.yaml + env) — ТАКЖЕ без
+     notify-секции и без RUNPILOT_TG_TOKEN. Т.е. notify не был и на исходнике.
+
+Telegram-боты, которые реально есть на системе (НЕ относятся к runpilot notify):
+  - /home/user/tg-bot/bot.py — SIM-Bridge (SMS/звонки через Asterisk на 3p14-aaa,
+    Telethon user-клиент, API_ID/API_HASH, не bot-token). Свой проект, не трогать.
+  - /home/user/myhub/PropertyBoss/config/secrets.yaml — бот PropertyBoss (свой проект,
+    правило 4: чужие конфиги не трогать).
+
+ВЫВОД: A6 не выполним агентом — нет runpilot-токена бота. Нужен владелец.
+
+ТОЧНЫЙ owner-командный пакет (разблокирует A6):
+  (a) Создать бота у @BotFather → скопировать токен.
+  (b) Дописать в ~/.config/runpilot/env (perms 600):
+        RUNPILOT_TG_TOKEN=<token-бота>
+  (c) Дописать секцию в ~/.config/runpilot/config.yaml:
+        notify:
+          telegram:
+            bot_token_env: RUNPILOT_TG_TOKEN
+            chat_ids:
+              - "187636719"      # ID чата/пользователя получателя (мастер AlexOlvin)
+  (d) systemctl --user restart runpilot.service
+  (e) Провоцировать уведомление (например node_update) — бот пришлёт его в chat_id.
+  Затем пересчитать A6 = PASS по факту доставки в Telegram.

@@ -1,0 +1,45 @@
+Этап 4 — self-update узлов до 2026.12.46 штатным механизмом (supplement 5: без ручной подмены бинарника)
+==============================================================================================================
+
+Механизм: POST /api/v1/nodes/{host}/update → координатор шлёт узлу KindUpdate
+(URL=api /api/v1/dist/runpilot + sha256 + версия) → узел скачивает по Bearer-токену
+узла, сверяет sha256, selftest, заменяет бинарник, exit 75 → systemd перезапускает.
+
+Исходное состояние (до):
+  vzu5-wall:user    2026.12.46  (встроенный узел координатора)
+  3p14-aaa:user     2026.12.44  version_mismatch=true
+  vzu5-big:admin    2026.12.38  version_mismatch=true
+  vzu5-big:botagent 2026.12.44  version_mismatch=true
+  dist sha256 = b2a99715f3a4cef40d3df4761797c8a76fe3c4c8a5c0963aed656e9faa69e0a6 (= координатор)
+
+Первый проход (3 узла):
+  vzu5-big:admin     -> UPDATED (2026.12.46)
+  vzu5-big:botagent  -> UPDATED (2026.12.46)
+  3p14-aaa:user      -> NODE_UPDATE_FAILED (download: http 401)
+
+Корень 401 на 3p14:
+  Токен узла 3p14 (RUNPILOT_TOKEN) = bbbee9… (len 64, sha256 39e1b7efa40dcebc…)
+  совпадал ПОБАЙТНО с ОПЕРАТОРСКИМ токеном координатора vzu5-wall (тот же файл env).
+  nodeAuth (WS) принимает операторский токен (tok == s.token) → узел подключается;
+  handleDist (download) принимает ТОЛЬКО токен узла (VerifyNodeToken) → 401 (W9:
+  «операторский токен — 401»). В node_token таблице строк для host=3p14-aaa не было
+  (старый встроенный узел токена не использовал; перенос дал узлу операторский токен).
+  node_token (до фикса): selftest(revoked), vzu5-big/''=b9a58704…, vzu5-big/botagent=b46cf8ff…, vzu5-claw=2ae7de93…
+
+Фикс (штатный enroll, без ручной подмены бинарника):
+  1. POST /api/v1/nodes/enroll           -> token 954474e4cd18c8158b93256fbf6f710a
+  2. POST /enroll/<token>/claim {host:3p14-aaa, os_user:user} -> {host, ok:true}
+  3. curl dist с новым токеном -> 200, size=36035517
+  4. 3p14: env RUNPILOT_TOKEN -> новый токен узла (бэкап env.bak-operator-token-…, perms 600)
+  5. systemctl --user restart runpilot-node.service -> узел переподключился с реальным токеном
+  6. POST /api/v1/nodes/3p14-aaa:user/update -> upd-1795873243192396763
+     stage=done result=UPDATED (2026.12.46)
+
+Итог (GET /api/v1/nodes, после):
+  node                 version      mismatch
+  3p14-aaa:user        2026.12.46   False
+  vzu5-big:admin       2026.12.46   False
+  vzu5-big:botagent    2026.12.46   False
+  vzu5-wall:user       2026.12.46   False
+
+A2 (версия узлов) = PASS: все 4 узла = 2026.12.46, version_mismatch=false, только штатный self-update.

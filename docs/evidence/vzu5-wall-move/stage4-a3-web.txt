@@ -1,0 +1,37 @@
+A3 — веб на vzu5-wall (координаторный веб, loopback + tailscale serve)
+=========================================================================
+
+Итог: ядро веба — PASS. Доступ с tailnet — BLOCKED на owner-sudo
+(tailscale serve). Точная команда владельцу выдана ниже.
+
+1. ЯДРО ВЕБА — UP (PASS)
+   - runpilot.service active+enabled; веб-сервер поднят на loopback.
+   - GET http://127.0.0.1:8790/              -> 401 {"code":"UNAUTHORIZED","message":"нужен вход"}
+   - GET http://100.95.195.40:8790/          -> connection refused (веб НЕ на tailnet IP)
+     => подтверждено, что web.bind петлевой (IsLoopback), наружу — только tailscale serve.
+   - Аутентификация — по cookie (не Bearer): логин /web/login,
+     HeaderTailscaleUser="Tailscale-User-Login" (вставляет tailscale serve),
+     сессийная cookie. Страница логина существует (/web/login).
+   - internal/web/web.go: cookieAuth на все /api/v1/* и /web/*.
+
+2. УДАЛЁННЫЙ ДОСТУП ЧЕРЕЗ TAILSCALE SERVE — BLOCKED (owner-sudo)
+   - Единственный serve-обработчик на vzu5-wall:
+     https://vzu5-wall.tail46a65f.ts.net:8443 (tailnet only)
+       |-- / proxy http://127.0.0.1:23000   <- ЧУЖОЙ сервис (23000), не RunPilot.
+   - Веб RunPilot (8790) наружу НЕ подан. Для A3-удалённый нужен собственный serve.
+   - Попытка: tailscale serve --https 8444 http://127.0.0.1:8790
+     -> "Access denied: serve config denied.
+        Use 'sudo tailscale serve --https 8444 http://127.0.0.1:8790'.
+        To not require root, use 'sudo tailscale set --operator=$USER' once."
+   - Правило 6 (no sudo без прямого разрешения владельца) => действие за владельцем.
+
+   КОМАНДА ВЛАДЕЛЬЦУ (одна, на vzu5-wall под user):
+     sudo tailscale serve --https 8444 http://127.0.0.1:8790
+   затем:
+     - в ~/.config/runpilot/config.yaml: web.public_url = https://vzu5-wall.tail46a65f.ts.net:8444
+     - systemctl --user restart runpilot.service
+   (Альтернатива: один раз sudo tailscale set --operator=$USER, дальше serve без root.)
+   Порт 8444 свободен (проверено). Чужой :8443->23000 не трогаем.
+
+ВЫВОД: A3 ядро PASS (веб поднят, loopback, cookie-auth, логин-страница); A3-удалённый
+BLOCKED на owner-sudo (tailscale serve). Не блокирует ядро миграции.
