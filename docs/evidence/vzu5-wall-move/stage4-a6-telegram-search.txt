@@ -1,0 +1,43 @@
+Punkt 3 — Telegram (A6): поиск токена на 3p14. ТОКЕНА НЕТ НИГДЕ -> остановка на пункте
+========================================================================================
+
+По инструкции ТЗ: «Если на 3p14 токена нет нигде — показать сырые выводы поиска
+(без значений) и остановиться на этом пункте.» Новый бот НЕ создавали.
+
+Сырой поиск (3p14, значения замаскированы; ни в одном месте токена нет):
+
+1. БД runpilot.db — таблица `setting` (все пути notify.*):
+   notify.telegram.chat_ids     = null      <- НИ ОДНОГО chat_id
+   notify.telegram.coalesce_sec = 10
+   notify.telegram.min_turn_sec = 60
+   notify.telegram.kinds        = ["server…"] (поведение, не токен)
+   notify.alerts.{prompt_remind_min, queue_wait_min, wait_ui_sec} = …
+   -> пути notify.telegram.bot_token / bot_token_env ОТСУТСТВУЮТ.
+   Таблица `notification` (7 строк) — ВНУТРЕННИЕ алерты (server_drain/server_down/
+   session_hold, severity INFO/CRIT/WARN, поля read_at/resolved_at). Это в-апп
+   колокольчик, НЕ Telegram-доставка: в строках нет chat_id и bot message_id.
+   Таблица `operator_state` — ПУСТАЯ (только заголовки колонок).
+
+2. env-файлы 3p14 (~/.config/runpilot/env и ОБА бэкака, 135 байт):
+   RUNPILOT_VLLM_KEY=ac2cd0…(masked)
+   RUNPILOT_TOKEN=bbbee9…(masked)
+   -> только 2 переменные; RUNPILOT_TG_TOKEN / TG_TOKEN ОТСУТСТВУЮТ (в live И в бэкапах).
+
+3. config.yaml 3p14 (live + все .bak): секции `notify:` / `telegram:` НЕТ.
+
+4. user-юниты 3pinline (runpilot.service, runpilot-node.service, gw-forward, socks):
+   EnvironmentFile=%h/.config/runpilot/env  (загружает env — там токена нет)
+   Inline-Environment с токеном НЕТ.
+
+ВЫВОД: токен Telegram-бота на 3p14 НЕ ХРАНИТСЯ ни в БД, ни в env (live/бэкапы),
+ни в config.yaml, ни в юнитах. Настраивались только ПАРАМЕТРЫ уведомлений
+(chat_ids=null, kinds, тайминги) — т.е. Telegram-уведомления на 3p14 были
+настроены, но БЕЗ назначения (chat_ids пусто) и БЕЗ сохранённого токена.
+Следовательно «уведомления работали» — по механизму это невозможно без токена:
+токен должен был подставляться извне (env-переменная в момент запуска), и нигде
+не зафиксирован. A6 = ТОКЕН НЕ НАЙДЕН. Останавливаюсь на пункте по инструкции ТЗ.
+
+Чтобы A6 заработал на vzu5-wall, владельцу нужно: создать/выбрать бота ->
+RUNPILOT_TG_TOKEN в ~/.config/runpilot/env (600) -> notify.telegram{chat_ids:[…]}
+в config.yaml -> systemctl --user restart runpilot.service. (Не делал: «новый бот
+не создавать» + токена на 3p14 нет.)

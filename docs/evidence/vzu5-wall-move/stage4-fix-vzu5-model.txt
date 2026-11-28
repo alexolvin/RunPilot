@@ -1,0 +1,40 @@
+Punkt 2 — vzu5 MODEL_PROBLEM: причина + фикс (регрессия переноса)
+====================================================================
+
+Итог: исправлено. Оба сервера в выдаче с прежними приоритетами (3p14=10, vzu5=5).
+
+1. КЛЮЧ РАБОТАЕТ (не причина)
+   GET http://100.126.222.23:8004/health            -> 200
+   GET http://100.126.222.23:8004/v1/models (Bearer RUNPILOT_VLLM_KEY) -> 200
+   Ключ из перенесённого env (RUNPILOT_VLLM_KEY) принят гейтом vzu5.
+   Тот же ключ работает и на гейте 3p14 (100.124.155.106:8004 /v1/models -> 200).
+
+2. ДОСТУПНЫЕ МОДЕЛИ ГЕЙТА (ответ /v1/models, оба гейта идентичны):
+   botboss, moxmate, nextlife, openclaw, other, propertyboss, qwencoder
+   -> «qwen3.8-27b» в списке НЕТ. Это алиасы vllm-gate, не сырые имена моделей.
+   «qwencoder» = алиас, который гейт мапит на qwen3.8-27b.
+
+3. ПРИЧИНА (сравнение записей сервера, raw из 3p14-БД и vzu5-wall-БД):
+   Сервер | 3p14-БД (до переноса)          | vzu5-wall-БД (после переноса)
+   3p14   | model=qwen3.8-27b, url=127.0.0.1:8004, rd=False, prio=10
+          | -> model=qwencoder, url=100.124.155.106:8004, rd=False, prio=10
+   vzu5   | model=qwen3.8-27b, url=100.126.222.23:8004, rd=True, prio=5
+          | -> model=qwen3.8-27b, url=100.126.222.23:8004, rd=True, prio=5   (НЕ ИЗМЕНЕНО)
+   При переносе запись 3p14 была корректно обновлена (URL на IP 3p14 + model на
+   алиас qwencoder, т.к. гейт отдаёт алиасы, а не сырые имена). Запись vzu5 осталась
+   со старым сырым именем qwen3.8-27b -> гейт его не знает -> modelwatch (S7:
+   «заданная модель не найдена») -> MODEL_PROBLEM.
+
+4. ФИКС (раздел 7.1 С7/С8 «Использовать B» — штатный use-model, не правка БД руками):
+   POST /api/v1/servers/vzu5/use-model  {"model":"qwencoder"}  -> 200
+     ответ: {"model":"qwencoder","server":"vzu5"}
+   use-model меняет upstreams.openai.model и возвращает сервер в выдачу (applyServerConfig).
+
+5. РЕЗУЛЬТАТ (GET /api/v1/state, после цикла modelwatch):
+   name=3p14  state=UP  prio=10  used=0  slots=1
+   name=vzu5  state=UP  prio=5   used=0  slots=1
+   vzu5: model=qwencoder, priority=5, require_direct=true, key_env=RUNPILOT_VLLM_KEY.
+
+6. ДОКАЗАТЕЛЬСТВО АРЕНДЫ НА vzu5 (см. stage4-lease-vzu5.txt):
+   сессия на фейковом проекте получила аренду на vzu5 после занятия 3p14.
+   vLLM и docker не трогали — только запись сервера в БД через use-model API.

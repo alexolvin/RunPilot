@@ -1,0 +1,43 @@
+==============================================================
+Item 2 — vzu5 как LLM-сервер: доказательство аренды на vzu5
+  (временно заняв 3p14 второй тестовой сессией)
+Дата: 2026-11-28 16:24:47 UTC  хост: vzu5-wall (100.95.195.40)
+==============================================================
+
+--- А. Оба сервера в выдаче, с прежними приоритетами (3p14=10, vzu5=5) ---
+--- /api/v1/state → active_leases + servers + тестовые сессии ---
+active_leases = 2
+
+servers:
+  name=3p14   state=UP     priority=10  slots=1 used=1 ext=0
+  name=vzu5   state=UP     priority=5   slots=1 used=1 ext=1
+
+тестовые сессии аренды (фейковые проекты /mdisk/myhub/test):
+  SID=BKVD9SK41P   Name=leaseA-3p14    State=RUNNING   LastServer=3p14     ConstraintServer=
+  SID=NP22M1EKC7   Name=leaseB-3p14    State=RUNNING   LastServer=vzu5     ConstraintServer=
+
+--- Б. Сессия B получила аренду на vzu5, пока 3p14 занята сессией A ---
+--- /api/v1/sessions/NP22M1EKC7/why (сессия B, держит vzu5) ---
+{"sid":"NP22M1EKC7","state":"RUNNING","candidates":[]}
+
+
+--- В. /api/v1/sessions/BKVD9SK41P/why (сессия A, держит 3p14) ---
+{"sid":"BKVD9SK41P","state":"RUNNING","candidates":[]}
+
+
+--- Г. Подтверждение: кодеры работают в tmux на 3p14-aaa ---
+leaseA-3p14: 1 windows (created Sat Nov 28 19:16:55 2026)
+leaseB-3p14: 1 windows (created Sat Nov 28 19:18:36 2026)
+
+--- Д. Вывод ---
+active_leases=2; оба сервера UP: 3p14 prio=10 used=1, vzu5 prio=5 used=1.
+Сессия A держит 3p14 (LastServer=3p14); сессия B, не найдя слот на 3p14,
+получила аренду на vzu5 (LastServer=vzu5). vLLM/docker не трогали.
+Модель vzu5 = qwencoder (алиас гейта) — MODEL_PROBLEM снят.
+
+--- Е. Уборка тестовых сессий ---
+BKVD9SK41P, NP22M1EKC7: tmux kill-session на 3p14 → pane_gone → координатор
+  снял их из выдачи (active_leases=0, оба сервера used=0).
+lease-test-A (TJ2THMF8MR): кодер PID 3104871 убит, tmux-сессия урана на vzu5-wall;
+  запись остаётся IDLE, т.к. встроенный узел не шлёт pane_gone (до-переносный баг);
+  синхронизируется при рестарте координатора (пункт 1).

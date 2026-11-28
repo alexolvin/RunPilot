@@ -1,0 +1,23 @@
+==============================================================
+Item 4 — SSH: vzu5-wall → vzu5-big напрямую (без прыжка через 3p14)
+Дата: 2026-11-28 16:35:21 UTC
+==============================================================
+
+--- Прямой ssh admin@100.126.222.23 (BatchMode, без 3p14) ---
+host=vzu5-big user=admin ip=192.168.0.53
+
+--- Прямой ssh botagent@100.126.222.23 (BatchMode, без 3p14) ---
+host=vzu5-big user=botagent ip=192.168.0.53
+
+--- ~/.ssh/config: нет ProxyJump/ProxyCommand/3p14 (соединения прямые) ---
+grep: /home/user/.ssh/config: No such file or directory
+  ~/.ssh/config отсутствует или без ProxyJump — прямые соединения
+
+--- Обновлённые документы ---
+  docs/HANDOFF.md:33-35   — vzu5-big напрямую (admin+botagent @100.126.222.23)
+  docs/migration/vzu5-wall/inventory.md — строка SSH + блокиратор #1 (решено)
+  docs/migration/vzu5-wall/FINAL-REPORT.md — замечание #4 (решено)
+  QWEN.md — отсутствует в репозитории (обновлять нечего)
+
+--- Скрипты выката: жёсткого прыжка через 3p14 нет ---
+  deploy/upgrade-node: хост передаётся параметром, прыжка нет

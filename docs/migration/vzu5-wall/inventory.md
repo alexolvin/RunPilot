@@ -167,7 +167,7 @@ web:
 - **Go:** `go1.27.2` в PATH (go.mod требует ≥1.26.0 — совместимо; ставлю нужную в `~/.local/go`).
 - **Браузер:** `/usr/bin/google-chrome` → `/etc/alternatives/google-chrome`, `/usr/bin/chromium-browser` (есть).
 - **tailscale serve:** сейчас `https://vzu5-wall.tail46a65f.ts.net:8443 → 127.0.0.1:23000` (чужой сервис). Для веба RunPilot настроить отдельное serve.
-- **SSH-доступ на vzu5-big с vzu5-wall:** сейчас **отказ** (ключ vzu5-wall `user` не в authorized_keys botagent/admin). Рабочий путь — **прыжок через 3p14** (`ssh user@100.124.155.106` → `ssh botagent@100.126.222.23`), подтверждено.
+- **SSH-доступ на vzu5-big с vzu5-wall:** **напрямую** по IP — ключ vzu5-wall добавлен в authorized_keys botagent и admin: `ssh admin@100.126.222.23`, `ssh botagent@100.126.222.23` (подтверждено 2026-11-28). Прыжок через 3p14 больше не нужен.
 
 ## 10. runpilot-socks и browser.proxy
 - `runpilot-socks.service` (3p14): **enabled, active**, SOCKS5 на `127.0.0.1:1080` → `user@vzu5-claw`.
@@ -175,7 +175,7 @@ web:
 - На vzu5-wall прокси **не нужен** (прямой выход с чешского IP) → `browser.proxy` оставить пустым.
 
 ## Блокираторы / замечания для плана
-1. **vzu5-big ssh с vzu5-wall** — ключ не авторизован. Обход: прыжок через 3p14 (работает). Либо владелец добавит публичный ключ vzu5-wall в authorized_keys botagent+admin (одна команда).
+1. **vzu5-big ssh с vzu5-wall** — **решено**: ключ vzu5-wall добавлен в authorized_keys botagent+admin, прямой ssh по 100.126.222.23 работает (подтверждено 2026-11-28).
 2. **Веб (A3)** — `web.bind` петлевой; для `http://100.95.195.40:<port>` нужен `tailscale serve` (отдельный порт) на vzu5-wall.
 3. **3p14 → отдельный узел** — встроенный узел исчезает с координатором; нужен `runpilot-node.service` + токен узла (enroll) на 3p14.
 4. **Форвардер шлюза (A5)** — `socat` есть на 3p14 (без новых пакетов): `TCP-LISTEN:8787,bind=100.124.155.106 → 100.95.195.40:8787`. Идентификация: MoxHome — по ключу; кодеры 3p14 — по source-IP (=100.124.155.106, совпадает с HostIP узла).

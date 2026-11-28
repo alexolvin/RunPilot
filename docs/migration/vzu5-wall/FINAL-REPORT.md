@@ -92,8 +92,9 @@ tailscale serve) и A6 (токен Telegram-бота). Переименован�
    vzu5 `external_api_key` + allowed-alias модели, иначе server vzu5 не участвует
    в выдаче (3p14 покрывает LLM-выдачу — A4 не блокируется).
 
-4. **(опционально) ssh vzu5-wall → vzu5-big**: авторизовать публичный ключ vzu5-wall
-   в authorized_keys botagent+admin (одна команда), либо оставить прыжок через 3p14.
+4. **ssh vzu5-wall → vzu5-big — решено**: публичный ключ vzu5-wall добавлен в
+   authorized_keys botagent+admin; прямой ssh по 100.126.222.23 работает
+   (подтверждено 2026-11-28). Прыжок через 3p14 не нужен.
 
 5. **После PASS всех A1–A9 — переименование данных 3p14** (сейчас отложено):
    ```

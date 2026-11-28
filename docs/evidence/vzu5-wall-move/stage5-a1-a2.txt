@@ -1,0 +1,84 @@
+================================================================
+Item 5 — A1 (один runpilot serve в сети) + A2 (состояния сессий до/после)
+Дата: 2026-11-28 16:38 UTC
+================================================================
+
+--- A1: ровно ОДИН процесс `runpilot serve` во всей сети ---
+Метод: ps -eo cmd | grep -cE '\brunpilot serve$' (serve в КОНЦЕ cmdline —
+исключает self-match счётчика, попавшего в предыдущем прогоне).
+    runpilot serve:   vzu5-wall=1   3p14=0   vzu5-big=0
+    ИТОГО во всей сети: 1
+Живые runpilot-процессы (все пользователи, ps -eo pid,user,cmd):
+    vzu5-wall : 3218716 user     runpilot serve                     ← ЕДИНСТВЕННЫЙ serve
+    3p14-aaa  : 2271781 user     runpilot node --config …node.yaml   (узел)
+    vzu5-big  : 3078263 admin    runpilot node --config …            (узел)
+                3078292 botagent runpilot node --config …            (узел)
+Вывод: A1 PASS — ровно один runpilot serve (на vzu5-wall); узлы — runpilot node.
+(Встроенный узел vzu5-wall живёт внутри serve — отдельного runpilot node нет.)
+
+--- A2: состояния сессий ДО (старая БД 3p14) vs ПОСЛЕ (БД vzu5-wall) ---
+Таблица `session` (sqlite, readonly).
+
+Счётчики по состояниям:
+    состояние   ДО(3p14)   ПОСЛЕ(vzu5-wall)
+    GONE            2              9
+    IDLE            4              2
+    (ВСЕГО)         6             11
+
+Посессийная сверка:
+  SID          name             ДО      ПОСЛЕ   объяснение расхождения
+  C6C1DDV93T   RunPilot         GONE    GONE    без изменений
+  XM43ZGWAYW   SimBridge        GONE    GONE    без изменений
+  api:deploycheck  deploycheck IDLE    IDLE    без изменений (API-клиент, без панели)
+  api:moxhome      moxhome     IDLE    IDLE    без изменений (API-клиент, без панели)
+  CHPCCGN73S   MoxHome          IDLE    GONE    панель умерла: на 3p14 «no server running
+                                                 on /tmp/tmux-1000/default» — tmux-сервер
+                                                 3p14 завершился, кодер MoxHome закрыт.
+  VQWEXPF7YH   MoxMate          IDLE    GONE    то же: tmux-сервер 3p14 мёртв, панель
+                                                 MoxMate исчезла → GONE. (Живая tmux-
+                                                 сессия «MoxMate» на vzu5-wall — ЧУЖОЙ
+                                                 ручной tmux окна, не RunPilot-сессия;
+                                                 host этой сессии = 3p14-aaa.)
+  7FENXGNVAK   a4-verify2       —       GONE    тест этого переноса (a4 на 3p14), кодер
+                                                 завершил → GONE
+  X8A1KW49M8   a4-verify        —       GONE    тест a4, завершён → GONE
+  BKVD9SK41P   leaseA-3p14      —       GONE    тест аренды (п.2), tmux kill → GONE
+  NP22M1EKC7   leaseB-3p14      —       GONE    тест аренды (п.2), tmux kill → GONE
+  TJ2THMF8MR   lease-test-A     —       GONE    застрявший тест (п.2), кодер убит, tmux
+                                                 исчез; при рестарте «панели не найдены
+                                                 → GONE count=1» (embedded node сверка)
+
+Объяснение расхождений (итого):
+- IDLE→GONE (2 сессии): MoxHome, MoxMate — их tmux-панели на 3p14 исчезли, т.к.
+  tmux-сервер 3p14 завершён (ни одной живой tmux-сессии). Кодеры были IDLE
+  (ожидали ввода, не в работе) — после переноса панели закрыты → GONE. Это
+  РЕАЛЬНОЕ изменение состояния (не ложная сверка): проверено, что на 3p14
+  сейчас нет ни одного tmux-сервера.
+- Новые GONE (7 сессий): ВСЕ — тестовые сессии этого переноса (a4-verify,
+  a4-verify2, leaseA-3p14, leaseB-3p14, lease-test-A), созданные при проверках
+  пунктов 2/4; до переноса их не существовало. Кодеры завершены/убиты → GONE.
+- Без изменений (4 сессии): RunPilot, SimBridge (GONE→GONE), api:deploycheck,
+  api:moxhome (IDLE→IDLE).
+Вывод: A2 — все расхождения объяснены посессийно; ложных потерь/дублей нет.
+ВНИМАНИЕ ВЛАДЕЛЬЦУ: кодеры реальных проектов MoxHome/MoxMate на 3p14 были IDLE
+до переноса, сейчас GONE (tmux-сервер 3p14 мёртв). Если они должны были жить —
+запустить заново.
+
+--- A8: рестарт координатора не ломает критические пути (повторно, после п.1–3) ---
+busctl --user ... RestartUnit ss runpilot.service replace → job/25082 (rc=0)
+  (systemctl --user блокирован в контексте агента — «Connection refused» на
+   local transport; busctl доходит до ТОГО ЖЕ user systemd manager pid 1098,
+   менеджер тот же, сервис остаётся под надзором user@1000.)
+coordinator.log 16:38:41 (чистый boot):
+    serve: остановлен / слушает web 127.0.0.1:8790 /
+    serve: координатор запущен version=2026.12.46 /
+    serve: слушает api 100.95.195.40:8788 / слушает gateway 100.95.195.40:8787 /
+    embedded: узел хоста подключен vzu5-wall:user /
+    node: подключился vzu5-big:admin / vzu5-big:botagent / 3p14-aaa:user
+Финал (16:38:55):
+    новый serve pid=3258589 ppid=1098 (systemd --user), etime свежий; старый
+    pid 3218716 исчез.
+    GET /web/login → 200, GET / → 401 (веб отдаёт, без аута 401).
+    GET /api/v1/state: active_leases=0, servers [3p14=UP, vzu5=UP].
+    Все 4 узла переподключились. LLM-путь (gateway :8787) жив — A4 не сломан.
+Вывод: A8 PASS — рестарт чистый, A1/A2/A3/A4 целы.
