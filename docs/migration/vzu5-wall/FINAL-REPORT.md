@@ -11,9 +11,10 @@
 шлюз через socat-форвардер без правки их конфигов. Рестарт координатора не ломает
 критические пути (A8).
 
-**Не завершено на стороне владельца** (2 пункта): A3-удалённый веб (owner-sudo
-tailscale serve) и A6 (токен Telegram-бота). Переименование каталога данных 3p14
-— только после PASS всех A1–A9 (поэтому отложено).
+**Осталось только A6 (owner-задача, ядро не блокирует):** токен Telegram-бота
+(его нет в системе — см. A6). Владелец: `tailscale serve` уже поднят (A3 PASS),
+данные 3p14 переименованы в `runpilot.moved-to-vzu5-wall` (item 7, файлы не
+удалены), A1/A5 повторно подтверждены.
 
 ## A1–A9
 
@@ -21,10 +22,10 @@ tailscale serve) и A6 (токен Telegram-бота). Переименован�
 |---|---|---|---|
 | A1 | Координатор поднят на vzu5-wall (serve, API+шлюз+веб) | **PASS** | `docs/evidence/vzu5-wall-move/stage4-before.txt` |
 | A2 | Узлы подключены 4/4 online, верс. 2026.12.46, mismatch=false | **PASS** | `stage4-before.txt`, `stage4-node-selfupdate.txt` |
-| A3 | Веб доступен (loopback + tailscale serve) | **ядро PASS / удалённый BLOCKED** | `stage4-a3-web.txt` |
-| A4 | LLM-выход работоспособен (кодер дописал a4_out.txt="A4-OK") | **PASS** | `stage4-a4-llm-e2e.txt` |
-| A5 | MoxHome + кодеры 3p14 → шлюз (socat-форвардер 8787) | **PASS** | `stage4-3p14-node-gwforward.txt` |
-| A6 | Telegram-уведомления | **BLOCKED** (нет токена бота) | `stage4-a6-telegram.txt` |
+| A3 | Веб доступен (loopback + tailscale serve 443, Tailscale-User-Login) | **PASS** | `stage4-a3-web.txt` |
+| A4 | LLM-выход работоспособен (кодер дописал a4_out.txt="A4-OK") | **PASS** | `stage4-a4-llm-e2e.txt`, `stage4-lease-vzu5.txt` |
+| A5 | MoxHome + кодеры 3p14 → шлюз (socat-форвардер 8787) | **PASS** | `stage4-3p14-node-gwforward.txt`, `stage6-item7-data-rename.txt` |
+| A6 | Telegram-уведомления | **owner-задача** (нет токена бота в системе) | `stage4-a6-telegram-search.txt` |
 | A7 | Оркестратор: браузер без прокси, чешский выход (89.176.30.20 CZ) | **PASS** | `stage4-a7-orchestrator-browser.txt` + `a7-browser-ifconfig.png` |
 | A8 | Рестарт координатора не ломает A1–A4 | **PASS** | `stage4-a8-restart.txt` |
 | A9 | 3p14 координатор stopped/disabled, данные не удалены | **PASS** | `stage4-3p14-disable.txt` |
