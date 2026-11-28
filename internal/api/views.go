@@ -76,6 +76,9 @@ type StateView struct {
 	Gateway  GatewayInfo       `json:"gateway"`
 	// 8.3 X1: живые UNMANAGED-панели («вне runpilot») по узлам.
 	Unmanaged []UnmanagedView `json:"unmanaged,omitempty"`
+	// ActiveLeases — число активных аренд (не RELEASED). Ворота «0 активных
+	// аренд» при выкате координатора сверяют это поле /api/v1/state.
+	ActiveLeases int `json:"active_leases"`
 }
 
 // sessionView — запись сессии → с действиями (вычисляет сервер, untested C6).

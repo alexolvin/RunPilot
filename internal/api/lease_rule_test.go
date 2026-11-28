@@ -95,6 +95,55 @@ func TestStateNoServerRuleWithoutLease(t *testing.T) {
 	t.Fatal("сессия не найдена в state")
 }
 
+// active_leases в /api/v1/state — счётчик активных аренд (не RELEASED).
+// Ворота «0 активных аренд» при выкате координатора сверяют это поле.
+func TestStateActiveLeases(t *testing.T) {
+	ts, st, _ := testServer(t)
+
+	stateActive := func() int {
+		resp, err := http.Get(ts.URL + "/api/v1/state")
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		var v struct {
+			ActiveLeases int `json:"active_leases"`
+		}
+		if err := json.Unmarshal(raw, &v); err != nil {
+			t.Fatalf("state: %v (%s)", err, raw)
+		}
+		return v.ActiveLeases
+	}
+
+	if got := stateActive(); got != 0 {
+		t.Fatalf("active_leases=%d без аренд, хочу 0", got)
+	}
+	if _, err := st.LeaseCreate(model.Lease{
+		SID: "s-a", Server: "srv1", Slot: 1,
+		State: model.LeaseActive, Origin: model.LeaseOriginDispatch,
+		GrantedAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.LeaseCreate(model.Lease{
+		SID: "s-b", Server: "srv1", Slot: 2,
+		State: model.LeaseActive, Origin: model.LeaseOriginImplicit,
+		GrantedAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := stateActive(); got != 2 {
+		t.Fatalf("active_leases=%d после двух активных аренд, хочу 2", got)
+	}
+	if err := st.LeaseRelease("s-a", "test", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if got := stateActive(); got != 1 {
+		t.Fatalf("active_leases=%d после релиза, хочу 1", got)
+	}
+}
+
 // LeaseCreate с правилом — правило сохраняется и читается (LeaseGetByID).
 func TestLeaseRulePersisted(t *testing.T) {
 	_, st, _ := testServer(t)

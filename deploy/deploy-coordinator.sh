@@ -48,6 +48,29 @@ fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 command -v go >/dev/null 2>&1 || fail "go не найден"
 command -v sha256sum >/dev/null 2>&1 || fail "sha256sum не найден"
 
+# --- 0/5 pre-flight: ворота «0 активных аренд» при выкате координатора ---
+# Считывает active_leases из /api/v1/state действующего координатора; >0 —
+# сессия в ходу, выкат откладываем. Пропуск: тест-хук (RESTART_CMD) или
+# SKIP_LEASE_GATE=1 (напр., первый запуск, координатора ещё нет). Токен не
+# попадает в командную строку (заголовок в 0600-файле).
+if [ -n "$RESTART_CMD" ] || [ "${SKIP_LEASE_GATE:-0}" = "1" ]; then
+  echo "(гейт «0 активных аренд»: пропущен — тест-хук/SKIP_LEASE_GATE)"
+else
+  LEASE_GATE_ADDR="${LEASE_GATE_ADDR:-http://$(tailscale ip -4 2>/dev/null || hostname -i 2>/dev/null | awk '{print $1}'):8788}"
+  COORD_ENV_FILE="${COORD_ENV_FILE:-$HOME/.config/runpilot/env}"
+  TOKEN=""
+  [ -f "$COORD_ENV_FILE" ] && TOKEN="$(sed -n "s/^RUNPILOT_TOKEN=//p" "$COORD_ENV_FILE" | head -1)"
+  HDR="$(mktemp "${TMPDIR:-/tmp}/runpilot-leasegate.XXXXXX")"
+  printf 'Authorization: Bearer %s\n' "$TOKEN" > "$HDR"
+  chmod 600 "$HDR"
+  ACTIVE="$(curl -fsS -m 10 -H "@$HDR" "$LEASE_GATE_ADDR/api/v1/state" 2>/dev/null \
+    | grep -oE '"active_leases":[0-9]+' | grep -oE '[0-9]+' | head -1)"
+  rm -f "$HDR"
+  [ -n "$ACTIVE" ] || fail "гейт: не удалось считать active_leases с $LEASE_GATE_ADDR (координатор не отвечает?)"
+  echo "гейт «0 активных аренд»: active_leases=$ACTIVE ($LEASE_GATE_ADDR)"
+  [ "$ACTIVE" -gt 0 ] && fail "гейт: активных аренд = $ACTIVE (>0) — выкат отложен (дождитесь 0 или SKIP_LEASE_GATE=1)"
+fi
+
 # --- 1/5 проверка vcs.modified: выкат только из чистого HEAD ---
 VCS_REV="$(go version -m "$NEW_BIN" 2>/dev/null | awk -F'vcs.revision=' '/vcs.revision=/{print $2; exit}' || true)"
 VCS_MOD="$(go version -m "$NEW_BIN" 2>/dev/null | awk -F'vcs.modified=' '/vcs.modified=/{print $2; exit}' || true)"

@@ -798,9 +798,10 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	// W13 этап 2: сервер текущего слота + правило выбора по действующим
-	// арендам («В работе»).
+	// арендам («В работе»). ActiveLeases — счётчик для воре-гейта «0 активных аренд».
 	leaseBySID := map[string]model.Lease{}
 	if ls, err := s.store.LeaseListActive(); err == nil {
+		view.ActiveLeases = len(ls)
 		for _, l := range ls {
 			leaseBySID[l.SID] = l
 		}

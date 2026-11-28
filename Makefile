@@ -35,8 +35,10 @@ build:
 # запускается на узле). Читает sha256sum УСТАНОВЛЕННОГО бинарника координатора
 # (не вручную!). Вывод: SHA256 из 64 hex-символов + аргумент хоста координатора;
 # при любом отклонении (не 64 / не hex) — FAIL, строка не печатается.
+# Координатор на vzu5-wall (перенос 3p14→vzu5-wall): адресация по Tailscale IP
+# (правило 1) — хост координатора берётся из `tailscale ip -4` (фолбэк hostname).
 COORD_BIN       ?= /home/user/.local/bin/runpilot
-COORD_HOST      ?= $(shell hostname)
+COORD_HOST      ?= $(shell tailscale ip -4 2>/dev/null || hostname)
 UPGRADE_NODE_SH ?= $(abspath deploy/upgrade-node.sh)
 
 node-upgrade-line:

@@ -79,6 +79,36 @@ func newRollbackCmd() *cobra.Command {
 	return cmd
 }
 
+// newSnapshotCmd — `runpilot snapshot <dest>`: консистентный снимок БД через
+// VACUUM INTO — работает при ЗАПУЩЕННОМ координаторе (без остановки службы),
+// в отличие от копирования живого файла. Используется переносом: репетиция на
+// стенде и откат (снимок переносится на другую машину и восстанавливается
+// через `runpilot restore <dest>`).
+func newSnapshotCmd() *cobra.Command {
+	var jsonOut bool
+	cmd := &cobra.Command{
+		Use:   "snapshot <dest>",
+		Short: "Консистентный снимок БД (VACUUM INTO, без остановки службы)",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			dbPath, err := cfg.DBPath()
+			if err != nil {
+				return err
+			}
+			if err := backup.VacuumInto(dbPath, args[0]); err != nil {
+				return err
+			}
+			if jsonOut {
+				return printJSON(map[string]any{"db": dbPath, "snapshot": args[0]})
+			}
+			fmt.Printf("Снимок БД: %s (из %s)\n", args[0], dbPath)
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&jsonOut, "json", false, "машиночитаемый вывод")
+	return cmd
+}
+
 // newRestoreCmd — `runpilot restore <файл-копии>` (раздел 6.6): при остановленной
 // службе заменить БД указанной копией после quick_check.
 func newRestoreCmd() *cobra.Command {

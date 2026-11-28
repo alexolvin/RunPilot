@@ -71,6 +71,7 @@ func newRoot(ver string) *cobra.Command {
 		newServiceCmd(),
 		newSelftestCmd(),
 		newRollbackCmd(),
+		newSnapshotCmd(),
 		newRestoreCmd(),
 		newUpgradeCmd(),
 		newRelayCmd(),
