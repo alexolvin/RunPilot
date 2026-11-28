@@ -586,6 +586,9 @@ export const T = {
     duration: 'средняя длительность',
     gen: 'Ток/с',
     kv: 'KV',
+    proxy: 'Прокси',
+    proxyInFlight: 'в работе',
+    proxyTenants: 'абоненты',
   },
 
   // Центр уведомлений (11.11).

@@ -14,8 +14,8 @@ func TestActionsNonEmpty(t *testing.T) {
 			t.Errorf("SessionActions(%s) = %d, хочу 6", st, n)
 		}
 	}
-	if n := len(ServerActions(ServerUp)); n != 2 {
-		t.Errorf("ServerActions(UP) = %d, хочу 2", n)
+	if n := len(ServerActions(ServerUp)); n != 4 {
+		t.Errorf("ServerActions(UP) = %d, хочу 4", n)
 	}
 	if n := len(NodeActions()); n != 1 {
 		t.Errorf("NodeActions() = %d, хочу 1", n)
@@ -65,5 +65,21 @@ func TestDisabledActionHasReason(t *testing.T) {
 				t.Errorf("SessionActions(%s)[%s]: нет причины недоступности", st, a.ID)
 			}
 		}
+	}
+}
+
+// v0.3.0 этап 3: sleep доступно из UP/DOWN, wake — только из SLEEPING.
+func TestServerSleepWakeEnabledByState(t *testing.T) {
+	up := enabledSet(ServerActions(ServerUp))
+	if !up["sleep"] || up["wake"] {
+		t.Errorf("UP: sleep должен быть enabled, wake disabled: %v", up)
+	}
+	down := enabledSet(ServerActions(ServerDown))
+	if !down["sleep"] || down["wake"] {
+		t.Errorf("DOWN: sleep enabled, wake disabled: %v", down)
+	}
+	sleep := enabledSet(ServerActions(ServerSleeping))
+	if !sleep["wake"] || sleep["sleep"] {
+		t.Errorf("SLEEPING: wake enabled, sleep disabled: %v", sleep)
 	}
 }

@@ -128,6 +128,7 @@ func newMHarn(t *testing.T, slots int) *mHarn {
 			Name: "s", Priority: 10, Slots: slots,
 			Accept: []string{"resume", "high", "normal", "low"},
 			State:  model.ServerUp,
+			OccupiesSlot: true,
 		}}},
 		Panes: panes,
 		Dispatch: func(ctx context.Context, key model.PaneKey, m proto.Msg) (proto.Msg, error) {

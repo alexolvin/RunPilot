@@ -52,6 +52,14 @@ export function MonitoringPage() {
                 <${Sparkline} values=${(m.history || []).map((p) => p.kv)} tone=${tone} />
               </div>
             </div>
+            ${m.current && m.current.proxy
+              ? html`<div class="ext-hint">
+                ${T.monitoring.proxy}: ${String(m.current.proxy.in_flight)} ${T.monitoring.proxyInFlight}
+                ${m.current.proxy.tenants && m.current.proxy.tenants.length
+                  ? ' · ' + T.monitoring.proxyTenants + ': ' + m.current.proxy.tenants.join(', ')
+                  : ''}
+              </div>`
+              : null}
           </div>`;
         })
         : html`<${SectionEmpty} text=${T.empty.monitoring.text} />`}

@@ -270,9 +270,29 @@ func (s *Server) handleServerOp(w http.ResponseWriter, r *http.Request) {
 		s.serverOpDisable(w, name, true)
 	case "enable":
 		s.serverOpDisable(w, name, false)
+	case "sleep":
+		s.serverOpSleep(w, name, true)
+	case "wake":
+		s.serverOpSleep(w, name, false)
 	default:
 		httpError(w, http.StatusNotFound, "NOT_FOUND", "нет операции: "+op)
 	}
+}
+
+// serverOpSleep — сон/пробуждение машины прокси (v0.3.0 этап 3, SLEEPING).
+// on=true (sleep): UP/DOWN → SLEEPING. on=false (wake): SLEEPING → UP.
+func (s *Server) serverOpSleep(w http.ResponseWriter, name string, on bool) {
+	if s.mon == nil {
+		httpError(w, http.StatusServiceUnavailable, "NO_MONITOR", "монитор недоступен")
+		return
+	}
+	st, ok := s.mon.Sleep(name, on)
+	if !ok {
+		httpError(w, http.StatusNotFound, "NOT_FOUND", "нет сервера")
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]string{"server": name, "state": string(st)})
 }
 
 // serverOpUnquarantine — снять карантин (раздел 7.1 С4/С5): сервер

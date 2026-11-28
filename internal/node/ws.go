@@ -190,12 +190,23 @@ func (w *WSClient) session(ctx context.Context) (bool, error) {
 		go func() { ch <- w.node.RunGPU(connCtx, send) }()
 		gpuDone = ch
 	}
+	// proxy_load (v0.3.0 этап 3): узел читает у локального прокси запросы в
+	// работе и их абонентов → карточка сервера.
+	var proxyDone <-chan error
+	if w.node.ProxyLoadEnabled() {
+		ch := make(chan error, 1)
+		go func() { ch <- w.node.RunProxyLoad(connCtx, send) }()
+		proxyDone = ch
+	}
 
 	readErr := func(err error) (bool, error) {
 		cancelConn()
 		<-nodeDone
 		if gpuDone != nil {
 			<-gpuDone
+		}
+		if proxyDone != nil {
+			<-proxyDone
 		}
 		<-writerDone
 		return established, err

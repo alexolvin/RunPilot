@@ -40,6 +40,11 @@ type ServerView struct {
 	InputModalities []string
 	MaxModelLen     int
 
+	// v0.3.0 этап 3: внешний клиент прокси занимает слот (конфиг сервера,
+	// по умолчанию true). false — внешняя нагрузка показывается, но слоты
+	// не выводит в EXTERNAL.
+	OccupiesSlot bool
+
 	// Э6 (раздел 10 ТЗ): метрики монитора; nil = «—» в TUI.
 	Running *int     // vllm:num_requests_running
 	Waiting *int     // vllm:num_requests_waiting
@@ -613,9 +618,16 @@ func (s *Scheduler) tickServerRemoval(now time.Time) {
 // SetExternal — внешняя нагрузка сервера (monitor, раздел 5 ТЗ):
 // ext = max(0, running + waiting − inflight_gw(s)). EXTERNAL — после
 // scheduler.external_confirm_sec, обратно — после того же интервала.
+//
+// v0.3.0 этап 3: external_occupies_slot=false (конфиг сервера) — внешняя
+// нагрузка показывается на карточке, но не выводит слоты в EXTERNAL
+// (extTarget = 0). По умолчанию (true) — занимает слоты, как и раньше.
 func (s *Scheduler) SetExternal(name string, ext int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if sv, ok := s.viewOf(name); ok && !sv.OccupiesSlot {
+		ext = 0
+	}
 	s.extTarget[name] = ext
 	s.tickExternal(s.clk.Now())
 }

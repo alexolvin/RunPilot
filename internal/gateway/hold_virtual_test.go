@@ -39,6 +39,7 @@ func (a *vclockServers) List() []scheduler.ServerView {
 		out = append(out, scheduler.ServerView{
 			Name: s.Cfg.Name, Priority: s.Cfg.Priority, Slots: s.Cfg.Slots,
 			Accept: s.Cfg.Accept, State: s.State(),
+			OccupiesSlot: s.Cfg.OccupiesSlot(),
 		})
 	}
 	return out

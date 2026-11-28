@@ -23,6 +23,7 @@ func isNonWorking(path string) bool {
 		"web.bind", "web.port", "web.public_url",
 		"web.probe_timeout_sec", "web.node_op_timeout_sec", "web.update_timeout_sec",
 		"node.host", "node.tmux_sockets", "node.gpu", "node.gpu_server",
+		"node.proxy_access_log", "node.proxy_server", "node.proxy_window_sec",
 		"notify.telegram.bot_token_env":
 		return true
 	}

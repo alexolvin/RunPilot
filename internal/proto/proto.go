@@ -77,6 +77,9 @@ const (
 	KindUpdateStatus Kind = "update_status"
 	KindExternal     Kind = "external_process"
 	KindUnmanaged    Kind = "unmanaged_panes"
+	// v0.3.0 этап 3: узел читает у локального прокси запросы в работе и их
+	// абонентов (model=- — пробы/health, не абонент) → карточка сервера.
+	KindProxyLoad Kind = "proxy_load"
 	// EXEC-корень мёртв без finish (kill -9/падение): узел хоста сообщил, что
 	// PID корня исчез или время старта не совпало (SID + PID). Координатор
 	// снимает аренду + ведёт сессию в GONE (T17: слот свободен ≤ 3 с).
@@ -118,7 +121,7 @@ const (
 var AllKinds = map[Kind]bool{
 	KindHello: true, KindPanes: true, KindPane: true, KindPaneGone: true, KindGPU: true,
 	KindReply: true, KindAgentExit: true, KindNodeHealth: true, KindDirs: true,
-	KindUpdateStatus: true, KindExternal: true, KindUnmanaged: true,
+	KindUpdateStatus: true, KindExternal: true, KindUnmanaged: true, KindProxyLoad: true,
 	KindExecRootDead: true,
 	KindDispatch: true, KindSendKeys: true, KindCapture: true, KindScreen: true,
 	KindPaste: true, KindApprove: true, KindCompress: true,
@@ -169,6 +172,12 @@ type Msg struct {
 	// gpu (Э6)
 	Server string    `json:"server,omitempty"`
 	Cards  []GPUCard `json:"cards,omitempty"`
+
+	// proxy_load (v0.3.0 этап 3): запросы в работе у локального прокси + их
+	// абоненты (model=- исключён — это пробы/health). InFlight — число
+	// запросов в работе; Tenants — разные абоненты-алиасы.
+	InFlight int      `json:"in_flight,omitempty"`
+	Tenants  []string `json:"tenants,omitempty"`
 
 	// reply
 	CmdID  string `json:"cmd_id,omitempty"`

@@ -422,6 +422,7 @@ func (a *gwServers) List() []scheduler.ServerView {
 			Accept:          s.Cfg.Accept,
 			State:           s.State(),
 			InputModalities: s.Cfg.InputModalities,
+			OccupiesSlot:    s.Cfg.OccupiesSlot(),
 		}
 		if a.ctx != nil {
 			v.MaxModelLen = a.ctx.Len(s.Cfg.Name)

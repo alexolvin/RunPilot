@@ -123,6 +123,12 @@ func embeddedNode(ctx context.Context, srv *api.Server, hub *api.Hub,
 		go func() { _ = n.RunGPU(ctx, send) }()
 	}
 
+	// proxy_load (v0.3.0 этап 3): узел читает у локального прокси запросы в
+	// работе и их абонентов → карточка сервера.
+	if n.ProxyLoadEnabled() {
+		go func() { _ = n.RunProxyLoad(ctx, send) }()
+	}
+
 	if err := n.Run(ctx, send); err != nil && ctx.Err() == nil {
 		log.Warn("embedded: цикл: " + err.Error())
 	}

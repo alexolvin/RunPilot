@@ -142,3 +142,14 @@ const (
 	// tmuxConfFilePerm — права ~/.tmux.conf при удалении блока runpilot.
 	tmuxConfFilePerm = 0o644
 )
+
+// proxy_load (v0.3.0 этап 3): узел читает у прокси запросы в работе и их
+// абонентов. proxyTailBytes — сколько байтов хвоста лога читаем за цикл (лог не
+// читается целиком); proxyWindowDefaultSec — окно, если node.proxy_window_sec не
+// задано; proxyModelProbe — alias-маркер проб/health (не абонент).
+const (
+	proxyTailBytes        = 256 * 1024
+	proxyWindowDefaultSec = 60
+	proxyModelProbe       = "-"
+	proxyMinFields        = 2
+)

@@ -18,7 +18,19 @@ func NewServerHealth() ServerHealth { return ServerHealth{State: ServerUp} }
 
 // Observe применяет результат одной health-проверки.
 // Возвращает новое состояние и флаг смены состояния (DownSince ставит вызывающий).
+//
+// v0.3.0 этап 3: SLEEPING — «машина прокси авто-выключена». Её /health
+// необязательно (машинa выключена, проба падает), поэтому:
+//   - неудачная проба НЕ переводит SLEEPING в DOWN (отказ ожидаемый, не сбой);
+//   - успешная проба сразу возвращает SLEEPING в UP (машину включили) — не
+//     требуется upAfter подряд, сон снимается одним живым ответом.
 func (h ServerHealth) Observe(healthy bool, downAfter, upAfter int) (ServerHealth, bool) {
+	if h.State == ServerSleeping {
+		if healthy {
+			return ServerHealth{State: ServerUp, OKStreak: 1}, true
+		}
+		return h, false
+	}
 	if healthy {
 		h.FailStreak = 0
 		h.OKStreak++
@@ -33,6 +45,27 @@ func (h ServerHealth) Observe(healthy bool, downAfter, upAfter int) (ServerHealt
 		return ServerHealth{State: ServerDown}, true
 	}
 	return h, false
+}
+
+// SetSleeping — команда оператора: переход в SLEEPING / из него (v0.3.0 этап 3).
+// on=true: UP/DOWN → SLEEPING (машина прокси авто-выключена/будет выключена;
+// отказ ожидаем, не алертим). on=false: SLEEPING → UP (пробуждение; следующие
+// пробы подтвердят или опровергнут живость). Серия здоровья при пробуждении
+// сбрасывается.
+func (h ServerHealth) SetSleeping(on bool) (ServerHealth, bool) {
+	if on {
+		if h.State == ServerSleeping {
+			return h, false
+		}
+		if h.State != ServerUp && h.State != ServerDown {
+			return h, false
+		}
+		return ServerHealth{State: ServerSleeping}, true
+	}
+	if h.State != ServerSleeping {
+		return h, false
+	}
+	return ServerHealth{State: ServerUp}, true
 }
 
 // SetDraining — команда оператора: UP ↔ DRAINING (раздел 4).

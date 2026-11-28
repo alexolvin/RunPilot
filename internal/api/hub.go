@@ -86,6 +86,16 @@ type GPUInfo struct {
 	At     time.Time
 }
 
+// ProxyLoadInfo — нагрузка локального прокси узла (v0.3.0 этап 3): InFlight —
+// число запросов за окно, Tenants — абоненты-алиасы. По последнему сообщению
+// proxy_load; At — время приёма координатором.
+type ProxyLoadInfo struct {
+	Server   string
+	InFlight int
+	Tenants  []string
+	At       time.Time
+}
+
 // NodeHealthView — здоровье узла (N9/N10, 14.4): проблемы, расхождение часов
 // с координатором, место на диске, версия qwen — для страницы узла и [WARN].
 type NodeHealthView struct {
@@ -109,6 +119,7 @@ type Hub struct {
 	bySID     map[string]model.PaneKey         // sid → ключ панели
 	replies   map[string]chan proto.Msg        // cmd_id → канал ответа
 	gpus      map[string]*GPUInfo              // server → последняя телеметрия
+	proxyLoads map[string]*ProxyLoadInfo       // server → нагрузка прокси (v0.3.0)
 	unmanaged map[model.PaneKey]*PaneInfo      // ключ панели → отцепленная панель (узел удалён, J7)
 	// unmanagedLive — живые UNMANAGED-панели по узлам (8.3 X1): полный
 	// список каждого цикла узла; в отличие от unmanaged (J7) узлы онлайн.
@@ -126,6 +137,7 @@ func NewHub(clk clock.Clock) *Hub {
 		bySID:           map[string]model.PaneKey{},
 		replies:         map[string]chan proto.Msg{},
 		gpus:            map[string]*GPUInfo{},
+		proxyLoads:      map[string]*ProxyLoadInfo{},
 		unmanaged:       map[model.PaneKey]*PaneInfo{},
 		unmanagedLive:   map[string][]proto.UnmanagedPane{},
 		healths:         map[string]*NodeHealthView{},
@@ -174,6 +186,34 @@ func (h *Hub) GPU(server string) (GPUInfo, bool) {
 	}
 	cp := *g
 	cp.Cards = append([]proto.GPUCard(nil), g.Cards...)
+	return cp, true
+}
+
+// SetProxyLoad — proxy_load узла (v0.3.0 этап 3): server → InFlight + Tenants.
+func (h *Hub) SetProxyLoad(server string, inFlight int, tenants []string) {
+	if server == "" {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.proxyLoads[server] = &ProxyLoadInfo{
+		Server:   server,
+		InFlight: inFlight,
+		Tenants:  append([]string(nil), tenants...),
+		At:       h.clk.Now(),
+	}
+}
+
+// ProxyLoad — последняя нагрузка прокси сервера.
+func (h *Hub) ProxyLoad(server string) (ProxyLoadInfo, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	v, ok := h.proxyLoads[server]
+	if !ok {
+		return ProxyLoadInfo{}, false
+	}
+	cp := *v
+	cp.Tenants = append([]string(nil), v.Tenants...)
 	return cp, true
 }
 

@@ -292,6 +292,16 @@ type Server struct {
 	// 2 цикла W15); установка без PASS отклоняется с ответом vLLM.
 	InputModalities []string    `yaml:"input_modalities"`
 	Upstreams       Upstreams   `yaml:"upstreams"`
+	// ExternalOccupiesSlot — v0.3.0 этап 3: внешний клиент прокси (другой
+	// арендатор, не RunPilot) занимает слот. nil = по умолчанию true (внешняя
+	// нагрузка выводит слоты в EXTERNAL, RunPilot не переполняет сервер).
+	// Статическое поле мастера сервера (не рабочие настройки).
+	ExternalOccupiesSlot *bool `yaml:"external_occupies_slot,omitempty"`
+}
+
+// OccupiesSlot — занимает ли внешний клиент прокси слот (по умолчанию true).
+func (sr Server) OccupiesSlot() bool {
+	return sr.ExternalOccupiesSlot == nil || *sr.ExternalOccupiesSlot
 }
 
 type Upstreams struct {
@@ -398,6 +408,15 @@ type Node struct {
 	PulseIntervalSec int    `yaml:"pulse_interval_sec"`
 	GPU              string `yaml:"gpu"`
 	GPUServer        string `yaml:"gpu_server"`
+	// v0.3.0 этап 3: узел читает у локального прокси запросы в работе и их
+	// абонентов → карточка сервера. ProxyAccessLog — путь к логу прокси
+	// (/var/log/vllm-gate/access.log, строки `{time} {ip} model=<alias> ...`);
+	// ProxyServer — имя сервера, к которому привязывается телеметрия (как
+	// gpu_server). Пусто — читатель выключен. Пробы/health (model=-) — не
+	// абонент и не в InFlight.
+	ProxyAccessLog string `yaml:"proxy_access_log"`
+	ProxyServer    string `yaml:"proxy_server"`
+	ProxyWindowSec int    `yaml:"proxy_window_sec"`
 	// v2 (раздел 4.2): рабочие ключи.
 	OfflineAfterSec     int      `yaml:"offline_after_sec"`
 	HealthIntervalSec   int      `yaml:"health_interval_sec"`

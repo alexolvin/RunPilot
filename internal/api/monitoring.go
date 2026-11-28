@@ -21,6 +21,15 @@ type monCurrent struct {
 	GEN     *float64 `json:"gen_tok_s,omitempty"`
 	EXT     *int     `json:"ext,omitempty"`
 	Missing bool     `json:"missing"`
+	// v0.3.0 этап 3: нагрузка локального прокси узла (InFlight + Tenants) —
+	// из hub.ProxyLoad; отсутствует, если узел не шлёт proxy_load.
+	Proxy *monProxy `json:"proxy,omitempty"`
+}
+
+// monProxy — запросы прокси в работе и их абоненты (v0.3.0 этап 3).
+type monProxy struct {
+	InFlight int      `json:"in_flight"`
+	Tenants  []string `json:"tenants"`
 }
 
 // monPoint — точка истории (спарклайн; шаг = интервал метрик).
@@ -79,6 +88,12 @@ func (s *Server) handleMonitoring(w http.ResponseWriter, r *http.Request) {
 			GPU: sr.GPU, KV: sr.KV, GEN: sr.GEN,
 			EXT: sr.EXT, Missing: sr.Missing,
 		}}
+		// v0.3.0 этап 3: нагрузка прокси узла (InFlight + Tenants).
+		if s.hub != nil {
+			if pl, ok := s.hub.ProxyLoad(sr.Name); ok {
+				m.Current.Proxy = &monProxy{InFlight: pl.InFlight, Tenants: pl.Tenants}
+			}
+		}
 		// История — из монитора (окно monitor.history_window_min).
 		if s.mon != nil {
 			for _, p := range s.mon.HistoryPoints(sr.Name) {

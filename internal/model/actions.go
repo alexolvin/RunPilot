@@ -37,6 +37,9 @@ func ServerActions(st ServerState) []Action {
 	return []Action{
 		a("drain", st == ServerUp, "сервер не в выдаче"),
 		a("restore", st == ServerDraining, "сервер уже в выдаче"),
+		// v0.3.0 этап 3: сон/пробуждение машины прокси (SLEEPING ≠ DOWN).
+		a("sleep", st == ServerUp || st == ServerDown, "доступно только из UP/DOWN"),
+		a("wake", st == ServerSleeping, "сервер не спит"),
 	}
 }
 

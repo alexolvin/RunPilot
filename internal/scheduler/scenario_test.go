@@ -110,13 +110,15 @@ func newHarn(t *testing.T, servers []ServerView) *harn {
 	return &harn{t: t, clk: clk, st: st, srv: fs, panes: panes, sch: sch, cfg: cfg}
 }
 
-// srv — сервер с accept на все классы.
+// srv — сервер с accept на все классы. OccupiesSlot=true — реальный дефолт
+// (внешний клиент прокси занимает слот); тесты внешнего «не занимает» ставят
+// OccupiesSlot=false явно.
 func srv(name string, priority, slots int, accept ...string) ServerView {
 	if len(accept) == 0 {
 		accept = []string{"resume", "high", "normal", "low"}
 	}
 	return ServerView{Name: name, Priority: priority, Slots: slots,
-		Accept: accept, State: model.ServerUp}
+		Accept: accept, State: model.ServerUp, OccupiesSlot: true}
 }
 
 // --- помощники ---
