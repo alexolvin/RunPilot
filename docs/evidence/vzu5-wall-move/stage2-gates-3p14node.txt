@@ -1,0 +1,72 @@
+============================================================
+Этап 2 — evidence (perenosa koordinatora 3p14 -> vzu5-wall)
+Сгенерировано: 2026-11-28T06:57:52Z
+============================================================
+
+### Коммит этапа 2 ###
+28c945c migration vzu5-wall: перенос координатора — active_leases в state, runpilot snapshot, гейт 0 аренд, тест форвардера, rollback-to-3p14
+
+### go vet ./... (CGO_ENABLED=0) ###
+rc=0
+
+### go test -race (пакеты, затронутые переносом) ###
+ok  	runpilot/internal/api	(cached)
+ok  	runpilot/internal/gateway	60.548s
+ok  	runpilot/internal/backup	(cached)
+ok  	runpilot/cmd/runpilot	(cached)
+
+### make lint ###
+go run ./tools/lintlits
+OK: R2 — запрещённых числовых/URL/IP/хост-литералов нет
+go run ./tools/lintweb
+OK: R2 — цвета/кириллица/числа в web/ на своих местах
+go run ./tools/linthosts
+OK: в коде нет имён реальных хостов и CGNAT-адресов машин
+
+### gitleaks (findings по файлам/правилам) ###
+total: 3
+    1  internal/node/consts.go [generic-api-key]
+    2  test/e2e/w7/w7_test.go [generic-api-key]
+
+### scripts/rollback-to-3p14.sh --dry-run (env IP заданы) ###
+=== ОТКАТ координатора: 100.95.195.40 -> 100.124.155.106 (--dry-run) ===
+гейт: пропущен (dry-run)
+[dry-run] runpilot snapshot /tmp/rp-rollback-snapshot-20261128T065953Z.db
+[dry-run] scp /tmp/rp-rollback-snapshot-20261128T065953Z.db user@100.124.155.106:/tmp/rp-rollback-snapshot-20261128T065953Z.db
+[dry-run] ssh user@100.124.155.106: systemctl --user stop runpilot-gw-forward.service 2>/dev/null || true; systemctl --user stop runpilot-node.service 2>/dev/null || true; systemctl --user stop runpilot.service 2>/dev/null || true; DB=$HOME/.local/share/runpilot/runpilot.db; [ -f "$DB" ] && cp -a "$DB" "${DB}.pre-rollback-20261128T065953Z"; runpilot restore /tmp/rp-rollback-snapshot-20261128T065953Z.db
+[dry-run] ssh user@100.124.155.106: systemctl --user start runpilot.service && sleep 3 && systemctl --user is-active runpilot.service
+[dry-run] ssh admin@100.126.222.23: sed -i -E 's#^([[:space:]]*coordinator:[[:space:]]*)http://[0-9.]+:[0-9]+#\1http://100.124.155.106:8788#' $HOME/.config/runpilot/config.yaml; 
+[dry-run] ssh admin@100.126.222.23: systemctl --user is-enabled runpilot-node.service >/dev/null 2>&1      && systemctl --user restart runpilot-node.service      || systemctl --user restart runpilot.service
+[dry-run] ssh botagent@100.126.222.23: sed -i -E 's#^([[:space:]]*coordinator:[[:space:]]*)http://[0-9.]+:[0-9]+#\1http://100.124.155.106:8788#' $HOME/.config/runpilot/config.yaml; 
+[dry-run] ssh botagent@100.126.222.23: systemctl --user is-enabled runpilot-node.service >/dev/null 2>&1      && systemctl --user restart runpilot-node.service      || systemctl --user restart runpilot.service
+[dry-run] ssh user@100.95.195.40: sed -i -E 's#^([[:space:]]*coordinator:[[:space:]]*)http://[0-9.]+:[0-9]+#\1http://100.124.155.106:8788#' $HOME/.config/runpilot/config.yaml; 
+[dry-run] ssh user@100.95.195.40: systemctl --user is-enabled runpilot-node.service >/dev/null 2>&1      && systemctl --user restart runpilot-node.service      || systemctl --user restart runpilot.service
+[dry-run] (vzu5-wall, локально) systemctl --user stop+disable runpilot.service
+=== ИТОГ (dry-run) ===
+  шаги напечатаны выше; ничего не изменено
+==================================================
+
+### 3p14: node-prep (config-node.yaml + юниты; координатор НЕ тронут) ###
+--- файлы ---
+-rw-------. 1 user user 246 Nov 28 09:54 /home/user/.config/runpilot/config-node.yaml
+-rw-r--r--. 1 user user 322 Nov 28 09:56 /home/user/.config/systemd/user/runpilot-gw-forward.service
+-rw-r--r--. 1 user user 410 Nov 28 09:54 /home/user/.config/systemd/user/runpilot-node.service
+-rw-------. 1 user user 694 Oct 12 21:41 /home/user/.config/runpilot/config.yaml.bak-coord-20261128T065405Z
+-rw-------. 1 user user 135 Oct  9 15:13 /home/user/.config/runpilot/env.bak-coord-20261128T065405Z
+--- состояния (node/gw-forward disabled+inactive, coordinator active) ---
+runpilot-node          enabled=disabled active=inactive
+runpilot-gw-forward    enabled=disabled active=inactive
+runpilot               enabled=enabled active=active
+--- config-node.yaml ---
+client:
+    coordinator: http://100.95.195.40:8788
+    token_env: RUNPILOT_TOKEN
+node:
+    gpu: nvidia
+    gpu_server: 3p14
+    host: 3p14-aaa
+    project_roots_default:
+        - ~
+        - /mdisk/myhub/test
+    tmux_sockets:
+        - default
