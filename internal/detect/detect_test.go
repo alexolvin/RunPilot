@@ -138,6 +138,56 @@ func TestExtractInput(t *testing.T) {
 	}
 }
 
+func TestExtractInputAsteriskPrefix(t *testing.T) {
+	// Qwen Code 0.24.7+: маркер ввода сменился с «^>» на «*   …».
+	must := func(p string) *regexp.Regexp {
+		re, err := regexp.Compile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return re
+	}
+	r := detect.Regexps{
+		InputTop:    must(`^\*\s|^>`),
+		InputBottom: must(`^─+$`),
+		InputStrip:  must(`^>\s*|^\*\s*|^ {2}|\s+\x{200B}$|\x{200B}`),
+	}
+	cases := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{
+			"single line with * prefix",
+			"* Write the literal text A4-OK into a new file\n────────────────────────────────────────────────────────\n",
+			"Write the literal text A4-OK into a new file",
+		},
+		{
+			"multiline with * prefix and continuation",
+			"* First line of input\n  Second line continuation\n────────────────────────────────────────────────────────\n",
+			"First line of input\nSecond line continuation",
+		},
+		{
+			"empty input with * prefix (placeholder)",
+			"* \n────────────────────────────────────────────────────────\n",
+			"",
+		},
+		{
+			"legacy > prefix still works",
+			"> legacy input\n────────────────────────────────────────────────────────\n",
+			"legacy input",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			norm := detect.Normalize(tc.in, r)
+			if got := detect.ExtractInput(norm, r); got != tc.want {
+				t.Fatalf("ExtractInput = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestHashFNV1a(t *testing.T) {
 	// FNV-1a 64: известное значение для пустой строки (offset basis).
 	const fnvOffsetBasis = uint64(0xcbf29ce484222325)

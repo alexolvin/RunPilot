@@ -39,9 +39,9 @@ wait_regex: 'Initializing|Context (8[5-9]|9[0-9]|100)% used|plan mode \(shift \+
 # безопасным (busy/wait/approval определяются раньше).
 idle_regex: '^\*\s|^>'
 placeholder_regex: '^Type your message'
-input_top_regex: '^>'
+input_top_regex: '^\*\s|^>'
 input_bottom_regex: '^─+$'
-input_strip_regex: '^>\s*|^ {2}|\s+\x{200B}$|\x{200B}'
+input_strip_regex: '^>\s*|^\*\s*|^ {2}|\s+\x{200B}$|\x{200B}'
 volatile_regex: ''
 # Ввод и разрешения (v2 разделы 13.1/13.3): фиксируются фикстурами 0.24.5 (W5).
 # approval_options — варианты ответа на запрос подтверждения (id/label/keys).
