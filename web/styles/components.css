@@ -391,6 +391,21 @@
 .slot-chip[data-state="cooldown"]{background:var(--color-bg-subtle);color:var(--color-text-muted)}
 .slot-chip[data-state="ACTIVE"],.slot-chip[data-state="PENDING"]{background:var(--color-accent-subtle);color:var(--color-accent)}
 
+/* v0.3.0 B6: абоненты прокси */
+.tenant-list{display:flex;flex-wrap:wrap;gap:var(--space-2)}
+.tenant-chip{font-size:var(--font-size-xs);padding:2px 10px;border-radius:999px;white-space:nowrap}
+.tenant-chip--rp{background:var(--color-accent-subtle);color:var(--color-accent)}
+.tenant-chip--ext{background:var(--color-warning-subtle);color:var(--color-warning)}
+
+/* v0.3.0 B6: лог шлюза */
+.gate-log{max-height:280px;overflow-y:auto;font-family:var(--font-mono);font-size:var(--font-size-xs);border:1px solid var(--color-border);border-radius:var(--radius-card);padding:var(--space-2)}
+.gate-log-line{display:flex;gap:var(--space-2);padding:2px 0;border-bottom:1px solid var(--color-border);line-height:1.4}
+.gate-log-line:last-child{border-bottom:none}
+.gate-log-ts{color:var(--color-text-muted);min-width:160px;flex-shrink:0}
+.gate-log-kind{color:var(--color-accent);min-width:100px;flex-shrink:0}
+.gate-log-sid{color:var(--color-text-muted);min-width:80px;flex-shrink:0}
+.gate-log-payload{word-break:break-all}
+
 /* ---- Строки списков (В работе / Очередь / Внимание / Сессии) ---- */
 .srow-hint{margin:0 0 var(--space-2);font-size:var(--font-size-xs);color:var(--color-text-muted)}
 .srow-toggle{display:flex;align-items:center;gap:var(--space-2);margin:var(--space-4) 0 var(--space-2);font-size:var(--font-size-sm);color:var(--color-text-muted);cursor:pointer}

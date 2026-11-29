@@ -120,6 +120,7 @@ type Hub struct {
 	replies   map[string]chan proto.Msg        // cmd_id → канал ответа
 	gpus      map[string]*GPUInfo              // server → последняя телеметрия
 	proxyLoads map[string]*ProxyLoadInfo       // server → нагрузка прокси (v0.3.0)
+	proxyNode  map[string]string               // server → nodeID (кто шлёт proxy_load)
 	unmanaged map[model.PaneKey]*PaneInfo      // ключ панели → отцепленная панель (узел удалён, J7)
 	// unmanagedLive — живые UNMANAGED-панели по узлам (8.3 X1): полный
 	// список каждого цикла узла; в отличие от unmanaged (J7) узлы онлайн.
@@ -138,6 +139,7 @@ func NewHub(clk clock.Clock) *Hub {
 		replies:         map[string]chan proto.Msg{},
 		gpus:            map[string]*GPUInfo{},
 		proxyLoads:      map[string]*ProxyLoadInfo{},
+		proxyNode:       map[string]string{},
 		unmanaged:       map[model.PaneKey]*PaneInfo{},
 		unmanagedLive:   map[string][]proto.UnmanagedPane{},
 		healths:         map[string]*NodeHealthView{},
@@ -190,7 +192,9 @@ func (h *Hub) GPU(server string) (GPUInfo, bool) {
 }
 
 // SetProxyLoad — proxy_load узла (v0.3.0 этап 3): server → InFlight + Tenants.
-func (h *Hub) SetProxyLoad(server string, inFlight int, tenants []string) {
+// nodeID — идентичность узла (host:os_user), шлющего сообщение; сохраняется
+// в proxyNode для auto-SLEEPING при отключении узла.
+func (h *Hub) SetProxyLoad(nodeID, server string, inFlight int, tenants []string) {
 	if server == "" {
 		return
 	}
@@ -202,6 +206,25 @@ func (h *Hub) SetProxyLoad(server string, inFlight int, tenants []string) {
 		Tenants:  append([]string(nil), tenants...),
 		At:       h.clk.Now(),
 	}
+	if nodeID != "" {
+		h.proxyNode[server] = nodeID
+	}
+}
+
+// DropProxyLoadOfNode — снять proxy_load всех серверов, чей прокси шёл
+// через этот узел. Возвращает имена серверов (для auto-SLEEPING).
+func (h *Hub) DropProxyLoadOfNode(nodeID string) []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var removed []string
+	for srv, nID := range h.proxyNode {
+		if nID == nodeID {
+			delete(h.proxyLoads, srv)
+			delete(h.proxyNode, srv)
+			removed = append(removed, srv)
+		}
+	}
+	return removed
 }
 
 // ProxyLoad — последняя нагрузка прокси сервера.

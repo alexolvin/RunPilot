@@ -1037,6 +1037,15 @@ func (s *Server) handleNodeWS(w http.ResponseWriter, r *http.Request) {
 		}
 		// Строки external_process узла → GONE (убираются из live-списка).
 		_ = s.store.ExternalDeleteByNode(nodeID, s.clk.Now())
+		// v0.3.0 B6: auto-SLEEPING — узел с прокси отключился → сервер спит.
+		// Снимаем proxy_load и переводим сервер в SLEEPING (монитор подтвердит
+		// через /health, что машина недоступна; живой health сам разбудит).
+		for _, srv := range s.hub.DropProxyLoadOfNode(nodeID) {
+			if s.mon != nil {
+				s.mon.Sleep(srv, true)
+			}
+			s.log.Info("api: node: auto-SLEEPING (узел прокси отключился)", "node", nodeID, "server", srv)
+		}
 	}()
 	s.log.Info("api: node: подключился", "node", nodeID, "runpilot", hello.RUNPILOTVersion)
 	if s.sched != nil {
@@ -1115,7 +1124,7 @@ func (s *Server) handleNodeWS(w http.ResponseWriter, r *http.Request) {
 			s.hub.SetGPU(m.Server, nodeID, m.Cards)
 		case proto.KindProxyLoad:
 			// v0.3.0 этап 3: узел читает у прокси запросы в работе и их абонентов.
-			s.hub.SetProxyLoad(m.Server, m.InFlight, m.Tenants)
+			s.hub.SetProxyLoad(nodeID, m.Server, m.InFlight, m.Tenants)
 		case proto.KindExternal:
 			// 8.2: внешние кодеры вне tmux/runpilot.
 			s.applyExternals(nodeID, m.Externals)
@@ -1292,7 +1301,7 @@ func (s *Server) ApplyNodeMsg(nodeID string, m proto.Msg) {
 	case proto.KindGPU:
 		s.hub.SetGPU(m.Server, nodeID, m.Cards)
 	case proto.KindProxyLoad:
-		s.hub.SetProxyLoad(m.Server, m.InFlight, m.Tenants)
+		s.hub.SetProxyLoad(nodeID, m.Server, m.InFlight, m.Tenants)
 	case proto.KindExternal:
 		s.applyExternals(nodeID, m.Externals)
 	case proto.KindAgentExit, proto.KindNodeHealth, proto.KindUpdateStatus,

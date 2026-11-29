@@ -68,10 +68,13 @@ type monLatency struct {
 
 // monitoringResponse — ответ GET /api/v1/monitoring.
 type monitoringResponse struct {
-	Servers []monServer  `json:"servers"`
-	Turns   monTurns24H  `json:"turns_24h"`
-	Latency monLatency   `json:"latency"`
-	Window  string       `json:"window_min"`
+	Servers   []monServer `json:"servers"`
+	Turns     monTurns24H `json:"turns_24h"`
+	Latency   monLatency  `json:"latency"`
+	Window    string      `json:"window_min"`
+	// v0.3.0 B6: alias координатора — веб сверяет с tenants: совпадение =
+	// «RunPilot: <session>», иначе «внешний: <alias>».
+	ModelAlias string `json:"model_alias"`
 }
 
 // handleMonitoring — GET /api/v1/monitoring (раздел 11.9).
@@ -129,6 +132,7 @@ func (s *Server) handleMonitoring(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.Monitor.HistoryWindowMin > 0 {
 		resp.Window = strconv.Itoa(s.cfg.Monitor.HistoryWindowMin)
 	}
+	resp.ModelAlias = s.cfg.Profiles.Qwen.ModelAlias
 	writeJSON(w, resp)
 }
 

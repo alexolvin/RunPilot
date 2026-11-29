@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"time"
 
 	"runpilot/internal/model"
@@ -70,7 +71,9 @@ func (g *Gateway) resolvePass(ctx context.Context, sess store.SessionRecord) (*l
 		return &leaseDecision{server: srv, lease: lease}, nil
 	}
 
-	// Правило 4: удержание.
+	// Правило 4: удержание. v0.3.0 B6: если все подходящие серверы спят —
+	// попытаться разбудить (wake_url) и держать запрос в очереди.
+	g.wakeSleeping(ctx, class)
 	return g.holdPass(ctx, sess, class, constraint, nil)
 }
 
@@ -301,6 +304,37 @@ func (g *Gateway) grant(class model.QueueClass, constraint model.Constraint,
 	return nil, nil
 }
 
+// wakeSleeping — v0.3.0 B6: все подходящие серверы спят → попытка
+// пробуждения через wake_url (best-effort, таймаут 5 с). Монитор на
+// следующем health-пробе подтвердит UP и планировщик выдаст слот.
+// Без wake_url — просто лог (обход спящего сервера: запрос ждёт).
+func (g *Gateway) wakeSleeping(ctx context.Context, class model.QueueClass) {
+	for _, srv := range g.servers.All() {
+		if srv.State() != model.ServerSleeping {
+			continue
+		}
+		if !srv.Accepts(class) {
+			continue
+		}
+		if srv.Cfg.WakeURL != "" {
+			wctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			req, err := http.NewRequestWithContext(wctx, http.MethodPost, srv.Cfg.WakeURL, nil)
+			if err == nil {
+				resp, err := g.wakeHTTP.Do(req)
+				if err == nil {
+					resp.Body.Close()
+				}
+				g.log.Info("gateway: пробуждение спящего сервера (wake_url)",
+					"server", srv.Cfg.Name, "url", srv.Cfg.WakeURL, "err", err)
+			}
+			cancel()
+		} else {
+			g.log.Info("gateway: запрос ждёт спящий сервер (без wake_url, только удержание)",
+				"server", srv.Cfg.Name, "class", class.String())
+		}
+	}
+}
+
 // heldToResume — удержание завершено без слота: запись остаётся в
 // очереди с held_request=false и mode=resume (раздел 6 ТЗ).
 // request.error = HOLD_TIMEOUT, held_ms = время удержания.
@@ -311,6 +345,24 @@ func (g *Gateway) heldToResume(sid string, heldMS int64) {
 	g.heldCountDec(sid)
 	_ = g.st.QueueSetHeldRequest(sid, false, model.QueueModeResume)
 	_ = g.st.RequestError(sid, "HOLD_TIMEOUT", g.clk.Now(), heldMS)
+	// v0.3.0 B6: если удержание было из-за спящего сервера — специфичное
+	// уведомление (SLEEPING_WAIT), а не общий HOLD_TIMEOUT.
+	if sess, err := g.st.GetSession(sid); err == nil {
+		class, _ := classAndConstraint(sess)
+		for _, srv := range g.servers.All() {
+			if srv.State() == model.ServerSleeping && srv.Accepts(class) {
+				payload, _ := json.Marshal(map[string]string{
+					"reason": "SLEEPING_WAIT",
+					"server": srv.Cfg.Name,
+					"sid":    sid,
+				})
+				_ = g.st.EventRecord(model.Event{TS: g.clk.Now(), Kind: model.KindHold, SID: sid, Server: srv.Cfg.Name, Payload: payload})
+				g.log.Info("gateway: удержание истекло — сервер спит (SLEEPING_WAIT)",
+					"sid", sid, "server", srv.Cfg.Name)
+				break
+			}
+		}
+	}
 }
 
 // sessionGrantedEvents — переходы сессии при выдаче аренды

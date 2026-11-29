@@ -91,6 +91,10 @@ function ServerDetail({ name }) {
           </div>`
         : html`<${SectionEmpty} text=${T.empty.monitoring.text} />`}
     </${Section}>
+    ${mserver && mserver.current && mserver.current.proxy
+      ? ProxyAbonents({ proxy: mserver.current.proxy, modelAlias: mon ? mon.model_alias : '' })
+      : null}
+    <GateLog serverName=${name} />
     <div style=${{ marginTop: 'var(--space-5)' }} class="detail-actions">
       <${Button} variant="secondary" label=${T.servers.edit} onClick=${() => setEdit(true)} />
       <${Button} variant="secondary"
@@ -335,4 +339,49 @@ function ServerDelete({ name, used, onClose }) {
     </div>
     ${err ? html`<p class="dialog-err">${err}</p>` : null}
   </${Dialog}>`;
+}
+
+// --- v0.3.0 B6: абоненты прокси (RunPilot / внешний) ---
+// proxy: {in_flight, tenants[]}; modelAlias — alias координатора.
+function ProxyAbonents({ proxy, modelAlias }) {
+  const rows = (proxy.tenants || []).map((t) => {
+    const isRunPilot = modelAlias !== '' && t === modelAlias;
+    return html`<span class="tenant-chip ${isRunPilot ? 'tenant-chip--rp' : 'tenant-chip--ext'}">
+      ${isRunPilot ? T.servers.tenantRP : T.servers.tenantExt}${t}
+    </span>`;
+  });
+  return html`<${Section} title=${T.servers.proxyAbonents(proxy.in_flight)}>
+    ${rows.length ? html`<div class="tenant-list">${rows}</div>` : html`<${SectionEmpty} text=${T.servers.proxyNone} />`}
+  </${Section}>`;
+}
+
+// --- v0.3.0 B6: последние 50 событий шлюза для сервера ---
+function GateLog({ serverName }) {
+  const [lines, setLines] = useState(null);
+  useEffect(() => {
+    get('/api/v1/events?limit=50')
+      .then((r) => {
+        if (r.ok && Array.isArray(r.data)) {
+          const filtered = r.data.filter((e) => e.server === serverName);
+          setLines(filtered);
+        } else {
+          setLines([]);
+        }
+      })
+      .catch(() => setLines([]));
+  }, [serverName]);
+
+  if (lines === null) return null;
+  return html`<${Section} title=${T.servers.gateLog}>
+    ${lines.length
+      ? html`<div class="gate-log">
+          ${lines.slice().reverse().map((e, i) => html`<div class="gate-log-line" key=${i}>
+            <span class="gate-log-ts">${e.ts}</span>
+            <span class="gate-log-kind">${e.kind}</span>
+            <span class="gate-log-sid">${e.sid || ''}</span>
+            <span class="gate-log-payload">${e.payload ? JSON.stringify(e.payload) : ''}</span>
+          </div>`)}
+        </div>`
+      : html`<${SectionEmpty} text=${T.servers.gateLogEmpty} />`}
+  </${Section}>`;
 }

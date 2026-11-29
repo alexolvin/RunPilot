@@ -96,6 +96,9 @@ type Gateway struct {
 	// Метрики шлюза (раздел 14 ТЗ).
 	metrics *Metrics
 
+	// v0.3.0 B6: HTTP-клиент для wake_url (таймаут 5 с).
+	wakeHTTP *http.Client
+
 	// Счётчик удерживаемых запросов по sid (п.2: два параллельных запроса
 	// одной сессии). При client_gone запись очереди удаляется, только когда
 	// обрывается последний удерживаемый запрос этой sid.
@@ -179,6 +182,7 @@ func NewGateway(cfg *config.Config, st *store.Store, clk clock.Clock, log *slog.
 		inflightSID: map[int]string{},
 		lastEnd:     map[int64]time.Time{},
 		metrics:      NewMetrics(),
+		wakeHTTP:     &http.Client{Timeout: 5 * time.Second},
 		heldCount:    map[string]int{},
 		sticky:       map[string]stickyLeaseRec{},
 		stickyTimers: map[string]*time.Timer{},

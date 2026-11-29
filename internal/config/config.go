@@ -295,6 +295,10 @@ type Server struct {
 	// нагрузка выводит слоты в EXTERNAL, RunPilot не переполняет сервер).
 	// Статическое поле мастера сервера (не рабочие настройки).
 	ExternalOccupiesSlot *bool `yaml:"external_occupies_slot,omitempty"`
+	// WakeURL — v0.3.0 B6: эндпоинт пробуждения машины прокси. Когда все
+	// серверы, принимающие класс, в SLEEPING, шлюз шлёт POST сюда (best-effort,
+	// таймаут 5 с) перед удержанием. Пусто — без пробуждения (только удержание).
+	WakeURL string `yaml:"wake_url,omitempty"`
 }
 
 // OccupiesSlot — занимает ли внешний клиент прокси слот (по умолчанию true).

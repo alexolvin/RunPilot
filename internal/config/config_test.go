@@ -99,7 +99,7 @@ var configKeys = []string{
 	"servers", "servers.name", "servers.priority", "servers.slots", "servers.accept",
 	"servers.health_url", "servers.metrics_url", "servers.max_output_tokens",
 	"servers.first_byte_timeout_sec", "servers.require_direct", "servers.input_modalities",
-	"servers.external_occupies_slot",
+	"servers.external_occupies_slot", "servers.wake_url",
 	"servers.upstreams", "servers.upstreams.openai", "servers.upstreams.openai.url", "servers.upstreams.openai.model",
 	"servers.upstreams.openai.key_env",
 	"profiles", "profiles.qwen", "profiles.qwen.model_alias", "profiles.qwen.command", "profiles.qwen.client_timeout_sec",
