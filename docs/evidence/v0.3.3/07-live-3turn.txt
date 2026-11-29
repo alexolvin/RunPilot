@@ -1,0 +1,89 @@
+Задача 4: Live verification after deploy — по одной тестовой сессии на 3p14 и на vzu5,
+        по 3 хода подряд, все ходы OK, без "context canceled" в логе гейтвея.
+
+Время (UTC, из БД runpilot.db / лога координатора):
+  нога 3p14 : создан 2026-11-29 19:37:35, ходы 19:38:30 / 19:39:33 / 19:44:48
+  нога vzu5 : создан 2026-11-29 20:38:43, ходы 20:39:14 / 20:39:54 / 20:40:40
+  (локальное время vzu5-big = UTC+1: 21:38:43 / 21:39:14 / 21:39:54 / 21:40:40)
+
+Координатор: http://100.95.195.40:8788 (vzu5-wall)
+БД         : /home/user/.local/share/runpilot/runpilot.db (таблицы event, session)
+Лог гейтвея: /home/user/.local/share/runpilot/coordinator.log
+Сборка     : v0.3.3, b2ab097 (deploy см. 04-deploy.txt)
+
+Формат записи TURN_END (таблица event): kind='TURN_END', sid=<SID>,
+  payload = {"outcome":"OK","requests":<n>,"servers":"<vllm>","turn_id":<id>}
+  outcome:OK = ход завершён успешно. "servers" = vLLM-узел, обработавший запросы
+  хода (не путать с NODE — узлом, где работает tmux/qwen).
+
+====================================================================
+НОГА 1: узел 3p14 (host=3p14-aaa, os_user=user)
+====================================================================
+session: sid=P82B25YTVX  name=a4-1795981055-3p14  host=3p14-aaa
+  created_at   = 2026-11-29T19:37:35.091748923Z
+  last_turn_end= 2026-11-29T19:44:48.031262437Z
+  state        = HOLD (kill после теста)
+
+Сырые записи TURN_END (SELECT ts,payload FROM event WHERE kind='TURN_END' AND sid='P82B25YTVX'):
+  2026-11-29T19:38:30.533631161Z  {"outcome":"OK","requests":3,"servers":"vzu5","turn_id":535}
+  2026-11-29T19:39:33.533281598Z  {"outcome":"OK","requests":4,"servers":"vzu5","turn_id":536}
+  2026-11-29T19:44:48.033123772Z  {"outcome":"OK","requests":2,"servers":"3p14","turn_id":537}
+  => 3/3 outcome:OK
+
+====================================================================
+НОГА 2: узел vzu5 (host=vzu5-big, os_user=admin)
+====================================================================
+session: sid=QRHTQY30W1  name=a4-1795984723-vzu5  host=vzu5-big
+  created_at   = 2026-11-29T20:38:43.845914249Z
+  last_turn_end= 2026-11-29T20:40:40.031743389Z
+  state        = HOLD (kill после теста)
+
+Сырые записи TURN_END (SELECT ts,payload FROM event WHERE kind='TURN_END' AND sid='QRHTQY30W1'):
+  2026-11-29T20:39:14.033851815Z  {"outcome":"OK","requests":2,"servers":"3p14","turn_id":542}
+  2026-11-29T20:39:54.533229518Z  {"outcome":"OK","requests":2,"servers":"3p14","turn_id":543}
+  2026-11-29T20:40:40.033693549Z  {"outcome":"OK","requests":3,"servers":"3p14","turn_id":544}
+  => 3/3 outcome:OK
+  (vzu5-big локально, UTC+1: 21:39:14 / 21:39:54 / 21:40:40)
+
+====================================================================
+ПРОВЕРКА "context canceled" В ЛОГЕ ГЕЙТВЕЯ
+====================================================================
+# всего за день 2026-11-29:
+$ grep -ac 'context canceled' /home/user/.local/share/runpilot/coordinator.log
+0
+
+# в окне обоих тестов (19:37:00..20:41:30Z):
+0
+
+ПРОВЕРКА УРОВНЕЙ ЛОГА В ОКНАХ ТЕСТОВ:
+  нога 3p14 (19:37:30..19:45:00Z): 439 строк — INFO:1 (spawn), WARN:438, ERROR:0, context canceled:0
+  нога vzu5 (20:38:40..20:41:00Z): 138 строк — INFO:1 (spawn), WARN:137, ERROR:0, context canceled:0
+
+====================================================================
+ВЫДЕРЖКА ИЗ ЛОГА КООРДИНАТОРА ДЛЯ ЭТОГО ВРЕМЕНИ
+====================================================================
+spawn (подтверждение узла):
+  2026-11-29T19:37:35Z  api: spawn: сессия создана  sid=P82B25YTVX  node="3p14-aaa:user"      session=3p14-aaa/a4-1795981055-3p14
+  2026-11-29T20:38:43Z  api: spawn: сессия создана  sid=QRHTQY30W1  node="vzu5-big:admin"     session=vzu5-big/a4-1795984723-vzu5
+
+Доминирующий WARN в обоих окнах — периодический (1/с) ре-аутентификационный
+"конфликт имени хоста" (host=vzu5-wall, token_host=vzu5-claw) — фоновый, НЕ связан
+с ходами и НЕ является ошибкой хода (0 ERROR, 0 context canceled), например:
+  2026-11-29T20:39:14Z  WARN  api: node: конфликт имени хоста  host=vzu5-wall token_host=vzu5-claw
+(детальные события ходов — LEASE_GRANT / DISPATCH / TURN_END — в БД event, выше.)
+
+====================================================================
+ЗАМЕЧАНИЕ ПО ДРАЙВЕРУ (почему вторая итерация на vzu5)
+====================================================================
+Первые две попытки (run4, сессии 2ER6TR6G9A и Y2NQ6WVQ6G) дали 2/3: драйвер
+ждал пустого поля ввода перед 3-м ходом, но qwen 0.29.0 после хода показывает
+в поле ввода follow-up-подсказку (ghost text) — поле не "пустое", отправка
+3-го хода прерывалась. Исправление: C-u + текст промпта одной командой
+send-keys (атомарное очищение + ввод, без паузы, в которой подсказка
+перерисовывается). run5 (сессия QRHTQY30W1) — 3/3.
+
+ИТОГ: PASS
+  нога 3p14 : P82B25YTVX  3/3 outcome:OK, host=3p14-aaa            ✓
+  нога vzu5 : QRHTQY30W1  3/3 outcome:OK, host=vzu5-big:admin      ✓
+  контекст  : context canceled в логе гейтвея = 0 (день + оба окна) ✓
+  ERROR     : 0 ERROR в обоих окнах тестов                          ✓
