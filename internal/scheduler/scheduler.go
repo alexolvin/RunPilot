@@ -215,6 +215,10 @@ type Scheduler struct {
 	// уведомление «Ждёт N мин» (раз по постановке в очередь).
 	queueWaitNotified map[string]time.Time
 
+	// staleSnapNotified (v0.3.4): sid → enqueued_at, за которую уже отправлено
+	// уведомление stale_snapshot с именем узла (раз по постановке).
+	staleSnapNotified map[string]time.Time
+
 	// why: последний результат оценки записи.
 	why map[string]*whyRec
 
@@ -298,6 +302,7 @@ func New(o Options) *Scheduler {
 		lastReqEnd:        map[string]time.Time{},
 		autoSince:         map[string]time.Time{},
 		queueWaitNotified: map[string]time.Time{},
+		staleSnapNotified: map[string]time.Time{},
 		why:               map[string]*whyRec{},
 		apiAging:          map[string]int{},
 		noAsyncDispatch:   o.NoAsyncDispatch,
@@ -356,6 +361,7 @@ func (s *Scheduler) Tick() {
 	s.tickConfirm(now)
 	s.tickComplete(now)
 	s.tickQueueWait(now)
+	s.tickStaleSnapshot(now)
 	s.tickNodeLost(now)
 	s.tickJobStale(now)
 	s.tickAutoEnqueue(now)

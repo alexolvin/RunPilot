@@ -127,6 +127,7 @@ func Defaults() *Config {
 				Kinds: []string{
 					"server_fault", "oom", "emergency", "bind_alert",
 					"db_error", "external_process", "node_update",
+					"stale_snapshot",
 				},
 				Targets:             nil,
 				AllowedUserIDs:      nil,
@@ -134,9 +135,10 @@ func Defaults() *Config {
 				ExternalHoldWarnSec: 900,
 			},
 			Alerts: Alerts{
-				QueueWaitMin:    10,
-				WaitUISec:       300,
-				PromptRemindMin: 15,
+				QueueWaitMin:         10,
+				WaitUISec:            300,
+				PromptRemindMin:      15,
+				StaleSnapshotWarnSec: 60,
 			},
 		},
 		Retention: Retention{

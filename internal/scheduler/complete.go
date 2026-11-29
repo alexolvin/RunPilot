@@ -496,6 +496,48 @@ func (s *Scheduler) tickQueueWait(now time.Time) {
 	}
 }
 
+// tickStaleSnapshot — v0.3.4 (3p14): сессия в очереди с причиной
+// stale_snapshot дольше notify.alerts.stale_snapshot_warn_sec → уведомление
+// с именем узла (раз по постановке). Событие уходит в Telegram (вид
+// stale_snapshot, notify.telegram.kinds) — оператор видит, чей узел отдаёт
+// устаревшие снимки панелей. Вызывается из Tick (s.mu держится).
+func (s *Scheduler) tickStaleSnapshot(now time.Time) {
+	lim := s.cfg.Notify.Alerts.StaleSnapshotWarnSec
+	if lim <= 0 {
+		return
+	}
+	threshold := time.Duration(lim) * time.Second
+	entries, err := s.st.QueueList()
+	if err != nil {
+		return
+	}
+	sessions := s.sessionsMap()
+	for _, e := range entries {
+		sess, ok := sessions[e.SID]
+		if !ok || sess.State != model.SessionQueued ||
+			e.IneligibleReason != model.ReasonStaleSnapshot {
+			delete(s.staleSnapNotified, e.SID)
+			continue
+		}
+		waited := now.Sub(e.EnqueuedAt)
+		if waited < threshold {
+			continue
+		}
+		// Уже уведомляли за эту постановку.
+		if at, done := s.staleSnapNotified[e.SID]; done && at.Equal(e.EnqueuedAt) {
+			continue
+		}
+		node := sess.NodeID()
+		s.event(model.KindNotify, sess.SID, "", map[string]any{
+			"action": "stale_snapshot", "node": node,
+			"sid": sess.SID, "waited_sec": int(waited.Seconds()),
+		})
+		s.notifyf("runpilot: %s: stale_snapshot на узле %s (%d с) — снимок панели не обновляется",
+			sess.Name, node, int(waited.Seconds()))
+		s.staleSnapNotified[e.SID] = e.EnqueuedAt
+	}
+}
+
 // tickAutoEnqueue — автопостановка нового задания (раздел 9 ТЗ):
 // сессия IDLE, панель IDLE, ввод не пуст, хеш не меняется
 // turn.auto_enqueue_stable_sec.

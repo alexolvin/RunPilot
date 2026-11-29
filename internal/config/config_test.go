@@ -110,6 +110,7 @@ var configKeys = []string{
 	"notify.telegram.external_hold_warn_sec",
 	"notify.alerts", "notify.alerts.queue_wait_min", "notify.alerts.wait_ui_sec",
 	"notify.alerts.prompt_remind_min",
+	"notify.alerts.stale_snapshot_warn_sec",
 	"retention", "retention.requests_days", "retention.events_days",
 	"retention.gone_sessions_days", "retention.audit_days",
 	"retention.notifications_days", "retention.external_days",

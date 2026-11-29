@@ -62,7 +62,7 @@ func NewForum(tc config.Telegram, st *store.Store, exec command.Executor, log *s
 		kinds[k] = true
 	}
 	if len(kinds) == 0 {
-		for _, k := range []string{"PROMPT", "QUEUE_WAIT", "NODE_OFFLINE", "SERVER_DOWN", "SLEEPING_WAIT", "EXTERNAL_HOLD", "UPDATE_REFUSED", "CRIT"} {
+		for _, k := range []string{"PROMPT", "QUEUE_WAIT", "NODE_OFFLINE", "SERVER_DOWN", "SLEEPING_WAIT", "EXTERNAL_HOLD", "UPDATE_REFUSED", "CRIT", "stale_snapshot"} {
 			kinds[k] = true
 		}
 	}
@@ -193,8 +193,18 @@ func mapEvent(ev model.Event) (kind, text string, ok bool) {
 			return "PROMPT", "кодер ждёт подтверждения/выбора", true
 		}
 	case model.KindNotify:
-		if action, _ := p["action"].(string); action == "crash" {
+		switch action, _ := p["action"].(string); action {
+		case "crash":
 			return "CRIT", fmt.Sprintf("CRIT: %v", p["detail"]), true
+		case "stale_snapshot":
+			// v0.3.4 (3p14): снимок панели устарел дольше порога — имя узла,
+			// чтобы оператор понял, чей узел отдаёт stale_snapshot.
+			node, _ := p["node"].(string)
+			sid, _ := p["sid"].(string)
+			waited, _ := p["waited_sec"].(float64)
+			return "stale_snapshot", fmt.Sprintf(
+				"узел %s: снимок панели устарел (%.0f с) — сессия %s в очереди (stale_snapshot)",
+				node, waited, sid), true
 		}
 	}
 	return "", "", false

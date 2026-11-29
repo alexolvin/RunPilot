@@ -382,6 +382,9 @@ type Alerts struct {
 	QueueWaitMin    int `yaml:"queue_wait_min"`
 	WaitUISec       int `yaml:"wait_ui_sec"`
 	PromptRemindMin int `yaml:"prompt_remind_min"`
+	// StaleSnapshotWarnSec — сессия в очереди с причиной stale_snapshot дольше
+	// этого (сек) → уведомление с именем узла (v0.3.4, 3p14). 0 — выключено.
+	StaleSnapshotWarnSec int `yaml:"stale_snapshot_warn_sec"`
 }
 
 type Retention struct {

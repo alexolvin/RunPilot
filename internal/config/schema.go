@@ -226,6 +226,8 @@ func Schema() []SettingField {
 			"Задержка показа алерта ожидания.", ApplyNextTick),
 		intField("notify.alerts.prompt_remind_min", "min", "Уведомления", "Напоминание",
 			"Напоминание о запросе разрешения через N минут.", ApplyNextTick),
+		intField("notify.alerts.stale_snapshot_warn_sec", "s", "Уведомления", "Stale-снимок (warn)",
+			"Сессия в очереди со stale_snapshot дольше этого (сек) → уведомление с именем узла.", ApplyNextTick),
 
 		// Хранение.
 		intField("retention.requests_days", "days", "Хранение", "Запросы",

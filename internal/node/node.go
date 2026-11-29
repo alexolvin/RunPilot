@@ -406,7 +406,16 @@ func (n *Node) cycle(ctx context.Context, send func(proto.Msg) error) error {
 		n.reportAgentExit(p, send)
 		st, hash, input, err := capturePane(ctx, n.ex, n.regexps, p)
 		if err != nil {
-			continue // панель исчезла между list и capture
+			// v0.3.4 (3p14): capture временно не удался (например, сбой
+			// capture-pane в tmux 3.2a) — НЕ бросаем снимок: шлём последний
+			// известный (heartbeat), иначе координатор считает панель
+			// stale_snapshot (snapshot_max_age_sec) и сессия виснет в очереди.
+			// Если панель действительно исчезла — следующий цикл отправит
+			// pane_gone (seen уже помечен выше).
+			if pane, ok := n.snap.heartbeat(p, now); ok {
+				send(proto.PaneOf(pane))
+			}
+			continue
 		}
 		if pane, changed := n.snap.sync(p, st, hash, input, now); changed {
 			// смена состояния — отправлено.
