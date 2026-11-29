@@ -1,0 +1,13 @@
+     1	[Unit]
+     2	Description=vLLM autostop watchdog
+     3	After=vllm-pi.service
+     4	Requires=vllm-pi.service
+     5	
+     6	[Service]
+     7	Type=simple
+     8	ExecStart=/opt/club3090-local/vllm-autostop-watch.sh
+     9	Restart=on-failure
+    10	RestartSec=10
+    11	
+    12	[Install]
+    13	WantedBy=multi-user.target

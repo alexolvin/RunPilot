@@ -1,0 +1,30 @@
+# 3p14-aaa /var/log/vllm-gate/access.log — tail 20 (IP+алиас+method+path+status, без ключей)
+2026-11-29T06:15:29 100.95.195.40 model=moxmate POST /v1/chat/completions 200
+2026-11-29T06:15:29 100.95.195.40 model=- GET /v1/models 200
+2026-11-29T06:15:30 100.95.195.40 model=- GET /metrics 200
+2026-11-29T06:15:32 100.95.195.40 model=- GET /health 200
+2026-11-29T06:15:32 100.95.195.40 model=- GET /metrics 200
+2026-11-29T06:15:34 100.95.195.40 model=- GET /metrics 200
+2026-11-29T06:15:36 100.95.195.40 model=- GET /metrics 200
+2026-11-29T06:15:37 100.95.195.40 model=- GET /health 200
+2026-11-29T06:15:38 100.95.195.40 model=- GET /metrics 200
+2026-11-29T06:15:41 100.95.195.40 model=- GET /metrics 200
+2026-11-29T06:15:42 100.95.195.40 model=- GET /health 200
+2026-11-29T06:15:43 100.95.195.40 model=- GET /metrics 200
+2026-11-29T06:15:45 100.95.195.40 model=- GET /metrics 200
+2026-11-29T06:15:47 100.95.195.40 model=- GET /metrics 200
+2026-11-29T06:15:47 100.95.195.40 model=- GET /health 200
+2026-11-29T06:15:49 100.95.195.40 model=- GET /metrics 200
+2026-11-29T06:15:51 100.95.195.40 model=- GET /metrics 200
+2026-11-29T06:15:52 100.95.195.40 model=- GET /health 200
+2026-11-29T06:15:53 100.95.195.40 model=- GET /metrics 200
+2026-11-29T06:15:55 100.95.195.40 model=- GET /metrics 200
+
+# подсчёт алиасов (всё лого): model=qwencoder vs model=runpilot vs другие
+   2932 model=openclaw
+   1033 model=qwencoder
+    677 model=moxmate
+      2 model=botboss
+      1 model=propertyboss
+      1 model=other
+      1 model=nextlife

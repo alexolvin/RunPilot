@@ -1,0 +1,64 @@
+     1	defaults:
+     2	  image: vllm/vllm-openai:v0.30.0
+     3	  port: 8005
+     4	  shm_size: 16g
+     5	  restart_policy: unless-stopped
+     6	
+     7	gate:
+     8	  listen: 0.0.0.0:8004
+     9	  upstream: 127.0.0.1:8005
+    10	  internal_model_name: qwen3.8-27b
+    11	  internal_api_key: sk-int-3c8e1a5f9b2d6e0a4c7f1b8d5e9a2c6f
+    12	  external_api_key: sk-ext-7f3a9c2e1b8d4f6a0e5c8b2d9a1f4e7c
+    13	  allowed_models:
+    14	    - openclaw
+    15	    - qwencoder
+    16	    - moxmate
+    17	    - botboss
+    18	    - propertyboss
+    19	    - nextlife
+    20	    - other
+    21	  log_dir: /var/log/vllm-gate
+    22	
+    23	profiles:
+    24	
+    25	  ultrafast:
+    26	    compose: /opt/club-3090/models/qwen3.8-27b/vllm/compose/dual/autoround-int4/dflash2.yml
+    27	    container: vllm-qwen38-27b-dual-ultrafast
+    28	    gpu_memory_utilization: 0.98
+    29	    model: /opt/models/qwen3.8-27b-autoround-int4
+    30	    speculative: dflash
+    31	
+    32	  ultramax-coder:
+    33	    compose: /opt/club-3090/models/qwen3.8-27b/vllm/compose/dual/fp8/dflash2-mm-coder390.yml
+    34	    container: vllm-qwen38-27b-dual-ultramax
+    35	    gpu_memory_utilization: 0.97
+    36	    model: /opt/models/qwen3.8-27b-coder390-fp8
+    37	    speculative: dflash
+    38	    
+    39	  ultramax:
+    40	    compose: /opt/club-3090/models/qwen3.8-27b/vllm/compose/dual/fp8/dflash2.yml
+    41	    container: vllm-qwen38-27b-dual-ultramax-fp8
+    42	    gpu_memory_utilization: 0.97
+    43	    model: /opt/models/qwen3.8-27b-fp8
+    44	    speculative: dflash
+    45	    
+    46	  ultramax-huihui:
+    47	    compose: /opt/club-3090/models/qwen3.8-27b/vllm/compose/dual/fp8/dflash2.yml
+    48	    container: vllm-qwen38-27b-dual-ultramax-huihui
+    49	    gpu_memory_utilization: 0.97
+    50	    model: /opt/models/qwen3.8-27b-huihui-fp8
+    51	    speculative: dflash    
+    52	
+    53	  my-custom:
+    54	    type: docker          # или compose
+    55	    model: /opt/models/some-other-model
+    56	    quantization: auto_round
+    57	    dtype: bfloat16
+    58	    tensor_parallel_size: 2
+    59	    max_model_len: 131072
+    60	    kv_cache_dtype: fp8
+    61	    gpu_memory_utilization: 0.90
+    62	    speculative: null
+    63	    extra_args: []
+    64	    

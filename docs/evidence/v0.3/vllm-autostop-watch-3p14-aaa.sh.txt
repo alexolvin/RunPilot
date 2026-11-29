@@ -1,0 +1,35 @@
+     1	#!/bin/bash
+     2	set -uo pipefail
+     3	FLAG=/run/vllm-autostop/enabled
+     4	LIMIT_FILE=/run/vllm-autostop/idle_limit
+     5	URL=http://127.0.0.1:8004/metrics
+     6	POLL=15
+     7	
+     8	idle_since=$(date +%s)
+     9	last_sig=""
+    10	
+    11	while [[ -f "$FLAG" ]]; do
+    12	  IDLE_LIMIT=$(cat "$LIMIT_FILE" 2>/dev/null || echo 3600)
+    13	
+    14	  now=$(date +%s)
+    15	  metrics=$(curl -sf --max-time 3 "$URL" || true)
+    16	  if [[ -z "$metrics" ]]; then
+    17	    idle_since=$now
+    18	    sleep "$POLL"
+    19	    continue
+    20	  fi
+    21	  sig=$(printf '%s\n' "$metrics" | grep -v '^#' | awk '
+    22	    /vllm:(num_requests_running|num_requests_waiting|request_success_total|prompt_tokens_total|generation_tokens_total)/ { print }
+    23	  ')
+    24	  if [[ "$sig" != "$last_sig" ]]; then
+    25	    last_sig=$sig
+    26	    idle_since=$now
+    27	  elif (( now - idle_since >= IDLE_LIMIT )); then
+    28	    MINUTES=$((IDLE_LIMIT / 60))
+    29	    logger -t vllm-autostop "vLLM idle for ${MINUTES}m, shutting down"
+    30	    rm -f "$FLAG"
+    31	    shutdown -h now
+    32	    exit 0
+    33	  fi
+    34	  sleep "$POLL"
+    35	done

@@ -1,0 +1,12 @@
+     1	[Unit]
+     2	Description=vLLM autostop watchdog
+     3	After=network-online.target docker.service vllm-gate.service
+     4	
+     5	[Service]
+     6	Type=simple
+     7	ExecStart=/opt/club3090-local/vllm-autostop-watch.sh
+     8	Restart=on-failure
+     9	RestartSec=10
+    10	
+    11	[Install]
+    12	WantedBy=multi-user.target

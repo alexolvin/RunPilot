@@ -1,0 +1,164 @@
+     1	#!/usr/bin/env python3
+     2	import http.client
+     3	import json
+     4	import os
+     5	import sys
+     6	from datetime import datetime
+     7	from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+     8	import yaml
+     9	
+    10	CONFIG_PATH = "/opt/vllm/config.yaml"
+    11	
+    12	with open(CONFIG_PATH) as f:
+    13	    cfg = yaml.safe_load(f)
+    14	
+    15	GATE = cfg["gate"]
+    16	LISTEN_HOST, LISTEN_PORT = GATE["listen"].split(":")
+    17	LISTEN_PORT = int(LISTEN_PORT)
+    18	UP_HOST, UP_PORT = GATE["upstream"].split(":")
+    19	UP_PORT = int(UP_PORT)
+    20	INTERNAL_MODEL = GATE["internal_model_name"]
+    21	INTERNAL_KEY = GATE["internal_api_key"]
+    22	EXTERNAL_KEY = GATE["external_api_key"]
+    23	ALLOWED = set(GATE["allowed_models"])
+    24	LOG_DIR = GATE["log_dir"]
+    25	LOG_FILE = os.path.join(LOG_DIR, "access.log")
+    26	
+    27	os.makedirs(LOG_DIR, exist_ok=True)
+    28	
+    29	def log_access(ip, model, method, path, status):
+    30	    line = f"{datetime.now().isoformat(timespec='seconds')} {ip} model={model or '-'} {method} {path} {status}\n"
+    31	    with open(LOG_FILE, "a") as f:
+    32	        f.write(line)
+    33	
+    34	class Handler(BaseHTTPRequestHandler):
+    35	    protocol_version = "HTTP/1.1"
+    36	    timeout = 600
+    37	
+    38	    def log_message(self, fmt, *args):
+    39	        pass
+    40	
+    41	    def _reject(self, code, msg):
+    42	        body = json.dumps({"error": msg}).encode()
+    43	        self.send_response(code)
+    44	        self.send_header("Content-Type", "application/json")
+    45	        self.send_header("Content-Length", str(len(body)))
+    46	        self.end_headers()
+    47	        self.wfile.write(body)
+    48	        log_access(self.client_address[0], None, self.command, self.path, code)
+    49	
+    50	    def _read_request_body(self):
+    51	        te = self.headers.get("Transfer-Encoding", "").lower()
+    52	        if "chunked" in te:
+    53	            chunks = []
+    54	            while True:
+    55	                line = self.rfile.readline().strip()
+    56	                if not line:
+    57	                    break
+    58	                size = int(line.split(b";")[0], 16)
+    59	                if size == 0:
+    60	                    while True:
+    61	                        trailer = self.rfile.readline()
+    62	                        if not trailer or trailer in (b"\r\n", b"\n"):
+    63	                            break
+    64	                    break
+    65	                chunks.append(self.rfile.read(size))
+    66	                self.rfile.readline()
+    67	            return b"".join(chunks)
+    68	        length = int(self.headers.get("Content-Length", 0))
+    69	        return self.rfile.read(length) if length else b""
+    70	
+    71	    def _proxy(self, body):
+    72	        headers = {k: v for k, v in self.headers.items()
+    73	                   if k.lower() not in ("host", "connection", "authorization", "content-length", "transfer-encoding")}
+    74	        headers["Host"] = f"{UP_HOST}:{UP_PORT}"
+    75	        headers["Authorization"] = f"Bearer {INTERNAL_KEY}"
+    76	        if body is not None:
+    77	            headers["Content-Length"] = str(len(body))
+    78	        try:
+    79	            conn = http.client.HTTPConnection(UP_HOST, UP_PORT, timeout=600)
+    80	            conn.request(self.command, self.path, body=body, headers=headers)
+    81	            resp = conn.getresponse()
+    82	            ctype = resp.getheader("Content-Type", "")
+    83	            te = resp.getheader("Transfer-Encoding", "")
+    84	            is_stream = "text/event-stream" in ctype.lower() or "chunked" in te.lower()
+    85	            if is_stream:
+    86	                self.send_response(resp.status)
+    87	                for k, v in resp.getheaders():
+    88	                    if k.lower() not in ("transfer-encoding", "connection", "content-length"):
+    89	                        self.send_header(k, v)
+    90	                self.send_header("Transfer-Encoding", "chunked")
+    91	                self.end_headers()
+    92	                while True:
+    93	                    chunk = resp.read(4096)
+    94	                    if not chunk:
+    95	                        break
+    96	                    self.wfile.write(f"{len(chunk):x}\r\n".encode("ascii") + chunk + b"\r\n")
+    97	                    self.wfile.flush()
+    98	                self.wfile.write(b"0\r\n\r\n")
+    99	                self.wfile.flush()
+   100	                return resp.status
+   101	            data = resp.read()
+   102	            self.send_response(resp.status)
+   103	            for k, v in resp.getheaders():
+   104	                if k.lower() not in ("transfer-encoding", "connection", "content-length"):
+   105	                    self.send_header(k, v)
+   106	            self.send_header("Content-Length", str(len(data)))
+   107	            self.end_headers()
+   108	            self.wfile.write(data)
+   109	            return resp.status
+   110	        except Exception as e:
+   111	            self._reject(502, f"upstream error: {e}")
+   112	            return 502
+   113	
+   114	    def do_POST(self):
+   115	        auth = self.headers.get("Authorization", "")
+   116	        if not auth.endswith(EXTERNAL_KEY):
+   117	            self._reject(401, "invalid api key")
+   118	            return
+   119	        raw = self._read_request_body()
+   120	        try:
+   121	            payload = json.loads(raw) if raw else {}
+   122	        except Exception:
+   123	            self._reject(400, "invalid json")
+   124	            return
+   125	        model = str(payload.get("model", "")).strip()
+   126	        if not model or model not in ALLOWED:
+   127	            self._reject(400, "model name required and must be one of allowed")
+   128	            return
+   129	        payload["model"] = INTERNAL_MODEL
+   130	        new_body = json.dumps(payload).encode("utf-8")
+   131	        status = self._proxy(new_body)
+   132	        log_access(self.client_address[0], model, "POST", self.path, status)
+   133	
+   134	    def do_GET(self):
+   135	        auth = self.headers.get("Authorization", "")
+   136	        if self.path.startswith("/v1/") and not auth.endswith(EXTERNAL_KEY):
+   137	            self._reject(401, "invalid api key")
+   138	            return
+   139	        if self.path in ("/v1/models", "/v1/models/"):
+   140	            models_data = [
+   141	                {
+   142	                    "id": m,
+   143	                    "object": "model",
+   144	                    "created": int(datetime.now().timestamp()),
+   145	                    "owned_by": "vllm-gate",
+   146	                    "permission": []
+   147	                }
+   148	                for m in sorted(ALLOWED)
+   149	            ]
+   150	            body = json.dumps({"object": "list", "data": models_data}).encode("utf-8")
+   151	            self.send_response(200)
+   152	            self.send_header("Content-Type", "application/json")
+   153	            self.send_header("Content-Length", str(len(body)))
+   154	            self.end_headers()
+   155	            self.wfile.write(body)
+   156	            log_access(self.client_address[0], None, "GET", self.path, 200)
+   157	            return
+   158	        status = self._proxy(None)
+   159	        log_access(self.client_address[0], None, "GET", self.path, status)
+   160	
+   161	if __name__ == "__main__":
+   162	    server = ThreadingHTTPServer((LISTEN_HOST, LISTEN_PORT), Handler)
+   163	    print(f"vllm-gate listening on {LISTEN_HOST}:{LISTEN_PORT}", flush=True)
+   164	    server.serve_forever()

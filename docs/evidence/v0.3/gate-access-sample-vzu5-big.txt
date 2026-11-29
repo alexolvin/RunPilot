@@ -1,0 +1,25 @@
+# vzu5-big /var/log/vllm-gate/access.log — tail 20 (IP+алиас+method+path+status, без ключей)
+2026-11-29T04:15:32 100.95.195.40 model=- GET /health 200
+2026-11-29T04:15:32 100.95.195.40 model=- GET /metrics 200
+2026-11-29T04:15:35 100.95.195.40 model=- GET /metrics 200
+2026-11-29T04:15:37 100.95.195.40 model=- GET /metrics 200
+2026-11-29T04:15:37 100.95.195.40 model=- GET /health 200
+2026-11-29T04:15:39 100.95.195.40 model=- GET /metrics 200
+2026-11-29T04:15:41 100.95.195.40 model=- GET /metrics 200
+2026-11-29T04:15:42 100.95.195.40 model=- GET /health 200
+2026-11-29T04:15:43 100.95.195.40 model=- GET /metrics 200
+2026-11-29T04:15:45 100.95.195.40 model=- GET /metrics 200
+2026-11-29T04:15:46 100.95.195.40 model=moxmate POST /v1/chat/completions 200
+2026-11-29T04:15:47 100.95.195.40 model=- GET /metrics 200
+2026-11-29T04:15:47 100.95.195.40 model=- GET /health 200
+2026-11-29T04:15:49 100.95.195.40 model=- GET /metrics 200
+2026-11-29T04:15:51 100.95.195.40 model=- GET /metrics 200
+2026-11-29T04:15:52 100.95.195.40 model=- GET /health 200
+2026-11-29T04:15:53 100.95.195.40 model=- GET /metrics 200
+2026-11-29T04:15:55 100.95.195.40 model=- GET /metrics 200
+2026-11-29T04:15:55 100.95.195.40 model=moxmate POST /v1/chat/completions 200
+2026-11-29T04:15:57 100.95.195.40 model=- GET /metrics 200
+
+# подсчёт алиасов (всё лого): model=qwencoder vs model=runpilot vs другие
+    155 model=moxmate
+     53 model=qwencoder
