@@ -4,6 +4,7 @@ package api
 // координаторе/API: внешние процессы (X), конфликты sid (C12).
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -241,6 +242,60 @@ func TestTE_N7(t *testing.T) {
 	// h1 не перехвачен: прежний узел ещё в реестре.
 	if _, ok := hub.Registered("h1"); !ok {
 		t.Fatal("h1 вывалился из реестра при конфликте")
+	}
+}
+
+// TestTE_N7_RateLimit — редкий WARN при конфликте имени хоста (N7): не чаще
+// раза в 5 минут на пару (host, token_host); подавленные — счётчик suppressed
+// (не спам 1 раз/сек в координатор-лог).
+func TestTE_N7_RateLimit(t *testing.T) {
+	vclk := clock.NewVirtual(time.Now().UTC())
+	var buf bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&buf, nil))
+	s := &Server{clk: vclk, log: log}
+
+	count := func() int {
+		n := 0
+		for _, line := range strings.Split(buf.String(), "\n") {
+			if strings.Contains(line, "конфликт имени хоста") {
+				n++
+			}
+		}
+		return n
+	}
+	conflict := func() {
+		s.logHostConflict("vzu5-wall", "vzu5-claw", "", "1.2.3.4:1")
+	}
+
+	// Первый конфликт — WARN.
+	conflict()
+	if got := count(); got != 1 {
+		t.Fatalf("ожидаю 1 WARN, стало %d: %q", got, buf.String())
+	}
+
+	// 10 следующих в пределах 5 мин — подавлены (WARN не растёт).
+	for i := 0; i < 10; i++ {
+		conflict()
+	}
+	if got := count(); got != 1 {
+		t.Fatalf("ожидаю всё ещё 1 WARN (подавлено), стало %d", got)
+	}
+
+	// Через 5 минут — повторный WARN со счётчиком suppressed=10.
+	vclk.Advance(hostConflictWarnInterval)
+	conflict()
+	if got := count(); got != 2 {
+		t.Fatalf("ожидаю 2-й WARN после 5 мин, стало %d: %q", got, buf.String())
+	}
+	if !strings.Contains(buf.String(), "suppressed=10") {
+		t.Errorf("ожидаю suppressed=10 в повторном WARN: %q", buf.String())
+	}
+
+	// Другая пара (host, token_host) — независимый счёт, даёт свой первый WARN.
+	buf.Reset()
+	s.logHostConflict("other", "other2", "", "1.2.3.4:2")
+	if got := count(); got != 1 {
+		t.Fatalf("другая пара должна дать свой первый WARN, стало %d", got)
 	}
 }
 

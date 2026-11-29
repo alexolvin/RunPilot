@@ -142,6 +142,48 @@ type Server struct {
 	// выключенном MagicDNS / хосте вне /etc/hosts ssh не резолвит имя. Дефолт
 	// resolveTailnetHost (tailscale status); в тестах — nil или заглушка.
 	resolveHost func(string) (string, bool)
+
+	// hostConflictMu + hostConflict — редкий WARN при конфликте имени хоста
+	// (N7): не чаще раза в 5 минут на пару (host, token_host); подавленные
+	// — счётчик suppressed (не спам 1 раз/сек в лог).
+	hostConflictMu sync.Mutex
+	hostConflict   map[string]*hostConflictRec
+}
+
+// hostConflictRec — состояние редкого WARN конфликта имени хоста (N7).
+type hostConflictRec struct {
+	lastWarn   time.Time
+	suppressed int
+}
+
+// logHostConflict — редкий WARN при конфликте имени хоста (N7): не чаще раза
+// в hostConflictWarnInterval на пару (host, token_host); подавленные —
+// счётчик suppressed в следующем WARN.
+func (s *Server) logHostConflict(host, tokenHost, tokenOsUser, addr string) {
+	key := host + "\x00" + tokenHost
+	s.hostConflictMu.Lock()
+	if s.hostConflict == nil {
+		s.hostConflict = make(map[string]*hostConflictRec)
+	}
+	now := s.clk.Now()
+	rec, ok := s.hostConflict[key]
+	if !ok {
+		rec = &hostConflictRec{lastWarn: now}
+		s.hostConflict[key] = rec
+	} else if now.Sub(rec.lastWarn) < hostConflictWarnInterval {
+		rec.suppressed++
+		s.hostConflictMu.Unlock()
+		return // подавлено — WARN не пишем
+	}
+	suppressed := rec.suppressed
+	rec.lastWarn = now
+	rec.suppressed = 0
+	s.hostConflictMu.Unlock()
+	args := []any{"host", host, "token_host", tokenHost, "token_os_user", tokenOsUser, "addr", addr}
+	if suppressed > 0 {
+		args = append(args, "suppressed", suppressed)
+	}
+	s.log.Warn("api: node: конфликт имени хоста", args...)
 }
 
 // idemRec — кэшированный ответ первого запроса с данным Idempotency-Key.
@@ -1018,8 +1060,9 @@ func (s *Server) handleNodeWS(w http.ResponseWriter, r *http.Request) {
 	if id := tokenIdentity(r.Context()); id.host != "" {
 		identityMatch := id.host == host && (id.osUser == "" || id.osUser == hello.OsUser)
 		if !identityMatch && s.hub.HasHost(host) {
-			s.log.Warn("api: node: конфликт имени хоста", "host", host,
-				"token_host", id.host, "token_os_user", id.osUser, "addr", r.RemoteAddr)
+			// Rедкий WARN (≤1/5 мин на пару host/token_host) + счётчик
+			// подавленных — без спама раз в секунду в координатор-лог.
+			s.logHostConflict(host, id.host, id.osUser, r.RemoteAddr)
 			_ = conn.WriteControl(websocket.CloseMessage,
 				websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "HOST_CONFLICT: имя хоста занято узлом с другим токеном"),
 				time.Now().UTC().Add(time.Second))

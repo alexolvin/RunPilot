@@ -91,6 +91,10 @@ const (
 	wsBackoffMax  = 30 * time.Second
 	// wsBackoffFactor — множитель экспоненциальной задержки.
 	wsBackoffFactor = 2
+	// wsHostConflictMax — максимум экспоненциальной задержки при конфликте
+	// имени хоста (HOST_CONFLICT, N7): конфликт не исчезает сам (чужой токен
+	// на том же host) → пауза до 5 минут, а не спам переподключений раз/сек.
+	wsHostConflictMax = 5 * time.Minute
 	// wsReadDeadline — максимум молчания координатора (защита от
 	// «мёртвого» соединения; пульс узла, команды и ping обновляют канал).
 	wsReadDeadline = 2 * time.Minute

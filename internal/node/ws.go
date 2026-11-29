@@ -23,6 +23,11 @@ import (
 // затрагиваются; сессии находятся заново по @runpilot_sid.
 var ErrUpdated = errors.New("node: self-update: бинарник заменён")
 
+// errHostConflict — координатор закрыл соединение HOST_CONFLICT (конфликт
+// имени хоста, N7): имя хоста занято узлом с другим токеном. Узел уходит в
+// длинную паузу (до wsHostConflictMax), а не спамит переподключениями раз/сек.
+var errHostConflict = errors.New("node: host conflict (HOST_CONFLICT)")
+
 // WSClient — канал узла к координатору (раздел 13 ТЗ).
 type WSClient struct {
 	url        string
@@ -50,12 +55,49 @@ func NewWSClient(coordURL, token, runpilotVersion string, clk clock.Clock, log *
 	return &WSClient{url: u.String(), token: token, runpilotVersion: runpilotVersion, clk: clk, log: log, node: node}
 }
 
+// wsBackoffState — экспоненциальная задержка узла: обычная (1 → 30 с) и при
+// конфликте имени хоста (1 → 5 мин, N7). next* возвращает текущую задержку и
+// увеличивает её на следующий шаг.
+type wsBackoffState struct {
+	normal   time.Duration
+	conflict time.Duration
+}
+
+// reset — сброс обеих задержек к начальной (узел успешно зарегистрирован).
+func (s *wsBackoffState) reset() {
+	s.normal = wsBackoffBase
+	s.conflict = wsBackoffBase
+}
+
+// nextNormal — задержка перед повтором (обычная) с удвоением до wsBackoffMax.
+func (s *wsBackoffState) nextNormal() time.Duration {
+	d := s.normal
+	s.normal *= wsBackoffFactor
+	if s.normal > wsBackoffMax {
+		s.normal = wsBackoffMax
+	}
+	return d
+}
+
+// nextConflict — задержка при конфликте имени хоста с удвоением до
+// wsHostConflictMax (конфликт не исчезает сам → длинная пауза, не спам 1/с).
+func (s *wsBackoffState) nextConflict() time.Duration {
+	d := s.conflict
+	s.conflict *= wsBackoffFactor
+	if s.conflict > wsHostConflictMax {
+		s.conflict = wsHostConflictMax
+	}
+	return d
+}
+
 // Run — цикл: dial → hello → panes → read/write; переподключение
-// с экспоненциальной задержкой 1 → 30 с. Задержка сбрасывается к 1 с после
+// с экспоненциальной задержкой 1 → 30 с (обычная) и 1 → 5 мин при конфликте
+// имени хоста (HOST_CONFLICT, N7). Обычная задержка сбрасывается к 1 с после
 // успешного hello (узел был зарегистрирован — следующий обрыв перекрывается
 // быстрой первой попыткой, а не накопленными 30 с). Возвращает ошибку ctx.
 func (w *WSClient) Run(ctx context.Context) error {
-	backoff := wsBackoffBase
+	var bo wsBackoffState
+	bo.reset()
 	for {
 		established, err := w.session(ctx)
 		if errors.Is(err, ErrUpdated) {
@@ -64,20 +106,25 @@ func (w *WSClient) Run(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if err != nil {
-			w.log.Warn("node: канал: " + err.Error())
+		var d time.Duration
+		if errors.Is(err, errHostConflict) {
+			// N7: имя хоста занято узлом с другим токеном — конфликт не
+			// исчезает сам; длинная пауза (до 5 мин), а не спам раз в секунду.
+			d = bo.nextConflict()
+			w.log.Error("node: конфликт имени хоста (HOST_CONFLICT): имя занято узлом с другим токеном; пауза перед повтором", "backoff", d)
+		} else {
+			if err != nil {
+				w.log.Warn("node: канал: " + err.Error())
+			}
+			if established {
+				// Успешный hello — сброс обеих задержек к начальной (1 с),
+				// чтобы рестарт координатора не копился.
+				bo.reset()
+			}
+			d = bo.nextNormal()
 		}
-		if established {
-			// Успешный hello — узел был зарегистрирован; сбрасываем задержку
-			// к начальной (1 с), чтобы рестарт координатора не копился в 30 с.
-			backoff = wsBackoffBase
-		}
-		if err := w.waitBackoff(ctx, backoff); err != nil {
+		if err := w.waitBackoff(ctx, d); err != nil {
 			return err
-		}
-		backoff *= wsBackoffFactor
-		if backoff > wsBackoffMax {
-			backoff = wsBackoffMax
 		}
 	}
 }
@@ -217,6 +264,13 @@ func (w *WSClient) session(ctx context.Context) (bool, error) {
 		_ = conn.SetReadDeadline(time.Now().Add(wsReadDeadline))
 		msgType, data, err := conn.ReadMessage()
 		if err != nil {
+			// N7: координатор закрыл с HOST_CONFLICT — имя хоста занято
+			// узлом с другим токеном → длинная пауза (до 5 мин), не спам 1/с.
+			var cerr *websocket.CloseError
+			if errors.As(err, &cerr) && cerr.Code == websocket.ClosePolicyViolation &&
+				strings.HasPrefix(cerr.Text, "HOST_CONFLICT") {
+				return readErr(fmt.Errorf("%w: %s", errHostConflict, cerr.Text))
+			}
 			return readErr(fmt.Errorf("read: %w", err))
 		}
 		// Двоичные кадры (вывод PTY) не используются — терминал убран (v0.3.0).

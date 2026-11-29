@@ -91,6 +91,11 @@ const (
 	// скачивание бинарника + install + systemd. 5 мин достаточно для tailnet.
 	enrollInstallTimeout = 5 * time.Minute
 
+	// hostConflictWarnInterval — период повторного WARN при конфликте имени
+	// хоста (N7): не чаще раза за это время на пару (host, token_host);
+	// промежуточные конфликты лишь увеличивают счётчик suppressed (анти-спам).
+	hostConflictWarnInterval = 5 * time.Minute
+
 	// Медиа-пробы (цикл W15, этап 2). Генерация — ffmpeg drawtext (DejaVu).
 	// mediaProbeFontPath — шрифт для чисел на кадре (системный DejaVu).
 	mediaProbeFontPath = "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans-Bold.ttf"

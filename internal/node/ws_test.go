@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -205,5 +206,138 @@ func TestWSClientBackoffResetOnHello(t *testing.T) {
 	}
 	if !got8 {
 		t.Fatal("8-е подключение не произошло за 2 с вирт. времени — backoff не сброшен к 1 с")
+	}
+}
+
+// TestWSBackoffStateCaps — экспоненциальные задержки узла: обычная кап 30 с,
+// при конфликте имени хоста кап 5 мин (N7). next* возвращает текущее значение
+// и увеличивает его на следующий шаг.
+func TestWSBackoffStateCaps(t *testing.T) {
+	var s wsBackoffState
+	s.reset()
+	// Обычная: 1→2→4→8→16→30 (кап)→30…
+	normal := []time.Duration{}
+	for i := 0; i < 7; i++ {
+		normal = append(normal, s.nextNormal())
+	}
+	for i, d := range normal {
+		if d > wsBackoffMax {
+			t.Fatalf("nextNormal[%d]=%v > кап %v", i, d, wsBackoffMax)
+		}
+	}
+	if normal[5] != wsBackoffMax || normal[6] != wsBackoffMax {
+		t.Fatalf("обычная задержка не сходится в кап 30 с: %v", normal)
+	}
+
+	// Конфликт: 1→2→4→…→кап 5 мин.
+	s.reset()
+	conf := []time.Duration{}
+	for i := 0; i < 12; i++ {
+		conf = append(conf, s.nextConflict())
+	}
+	if conf[len(conf)-1] != wsHostConflictMax {
+		t.Fatalf("конфликт-задержка не сходится в кап 5 мин: %v", conf)
+	}
+	for i := 1; i < len(conf); i++ {
+		if conf[i] < conf[i-1] || conf[i] > wsHostConflictMax {
+			t.Fatalf("конфликт-задержки некорректны: %v", conf)
+		}
+	}
+
+	// reset возвращает обе задержки к 1 с.
+	s.reset()
+	if s.nextConflict() != wsBackoffBase || s.nextNormal() != wsBackoffBase {
+		t.Fatalf("после reset задержки должны быть %v", wsBackoffBase)
+	}
+}
+
+// TestWSClientHostConflictBackoff — N7: координатор закрывает соединение
+// HOST_CONFLICT → узел идёт в экспоненциальную паузу (1→2→4→… с, кап 5 мин),
+// а НЕ спамит переподключениями раз в секунду и не останавливается на капе
+// 30 с (как при обычном обрыве). Проверено по вирт. времени: задержка между
+// попытками монотонно растёт и к 8-й попытке > 45 с.
+func TestWSClientHostConflictBackoff(t *testing.T) {
+	clk := clock.NewVirtual(time.Unix(0, 0).UTC())
+	var mu sync.Mutex
+	var times []time.Time
+	up := websocket.Upgrader{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		times = append(times, clk.Now())
+		mu.Unlock()
+		c, err := up.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		// hello + panes, затем закрываем с HOST_CONFLICT (как координатор N7).
+		for i := 0; i < 2; i++ {
+			if _, _, err := c.ReadMessage(); err != nil {
+				return
+			}
+		}
+		_ = c.WriteControl(websocket.CloseMessage,
+			websocket.FormatCloseMessage(websocket.ClosePolicyViolation,
+				"HOST_CONFLICT: имя хоста занято узлом с другим токеном"),
+			time.Now().Add(time.Second))
+		_ = c.Close()
+	}))
+	defer srv.Close()
+
+	withSelftest(t, func(_ context.Context, _ string, _ time.Duration) error { return nil })
+	ex := &fakeExec{}
+	n := newTestNode(t, ex)
+	ws := NewWSClient("ws"+srv.URL[len("http"):], "tok", "old", clk, wsTestLog, n)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { _ = ws.Run(ctx) }()
+
+	// advanceUntil — сдвигать вирт. часы (шаги 100 мс), пока не будет `want`
+	// попыток. maxV — предел вирт. времени на ожидание.
+	advanceUntil := func(want int, maxV time.Duration) {
+		t.Helper()
+		start := clk.Now()
+		realDeadline := time.Now().Add(15 * time.Second)
+		for time.Now().Before(realDeadline) {
+			mu.Lock()
+			got := len(times)
+			mu.Unlock()
+			if got >= want {
+				return
+			}
+			if clk.Now().Sub(start) >= maxV {
+				t.Fatalf("попыток=%d, хочу %d, за %s вирт. времени", got, want, maxV)
+			}
+			clk.Advance(100 * time.Millisecond)
+			time.Sleep(5 * time.Millisecond)
+		}
+		mu.Lock()
+		got := len(times)
+		mu.Unlock()
+		t.Fatalf("попыток=%d, хочу %d", got, want)
+	}
+
+	// 8 попыток: рост 1→2→4→8→16→32→64 с (кап конфликта 5 мин, не 30 с).
+	advanceUntil(8, 150*time.Second)
+
+	mu.Lock()
+	if len(times) < 8 {
+		mu.Unlock()
+		t.Fatalf("попыток=%d, хочу >=8", len(times))
+	}
+	// Задержки между попытками монотонно растут (экспонента).
+	for i := 2; i < len(times); i++ {
+		g1 := times[i-1].Sub(times[i-2])
+		g2 := times[i].Sub(times[i-1])
+		if g2 < g1 {
+			mu.Unlock()
+			t.Fatalf("задержки не растут: gap[%d]=%v < gap[%d]=%v", i, g2, i-1, g1)
+		}
+	}
+	gap := times[7].Sub(times[6])
+	mu.Unlock()
+	// К 8-й попытке задержка >> 30 с (нормальный кап) — узел в режиме конфликта.
+	if gap <= 45*time.Second {
+		t.Fatalf("задержка при конфликте gap[7]=%v, ожидал >45 с (нормальный кап 30 с)", gap)
 	}
 }
