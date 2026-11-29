@@ -1,0 +1,34 @@
+задача 3: 4/4 бинарника = финальный HEAD, vcs.modified=false; все узлы подключены
+время (UTC): 2026-11-29T22:47:36Z (vcs), 2026-11-29T22:48Z (узлы)
+финальный HEAD (work tree): 120e6a45ec1412609b3083ed5fcd607c4140cda1
+ожидаемый sha256 бинарника: 8fd4d049251174bd54d865af7ee4364e8dec5e876dd85dc4870acf664144b46c
+
+=== подключённые узлы (GET /api/v1/nodes, 100.95.195.40:8788) ===
+  vzu5-wall:user    tmux next-3.4  sockets=[default]           (встроенный узел координатора)
+  vzu5-big:admin    tmux 3.5a      sockets=[default,rp-test]
+  vzu5-big:botagent tmux 3.5a      sockets=[default]
+  3p14-aaa:user     tmux 3.2a      sockets=[default,rp-test]
+  всего узлов: 4; у всех version_mismatch=false, unmanaged=0
+  прим.: внешнего runpilot-node на vzu5-wall в списке НЕТ (остановлен+выключен,
+        задача 1b) — хост vzu5-wall обслуживает только встроенный узел.
+
+=== vcs.revision / vcs.modified / sha256 по бинарникам ===
+--- coordinator (vzu5-wall) /home/user/.local/bin/runpilot ---
+        build   vcs.revision=120e6a45ec1412609b3083ed5fcd607c4140cda1
+        build   vcs.time=2026-11-29T22:32:56Z
+        build   vcs.modified=false
+        sha256  8fd4d049251174bd54d865af7ee4364e8dec5e876dd85dc4870acf664144b46c
+--- node 3p14-aaa (user@100.124.155.106) ---
+        build   vcs.revision=120e6a45ec1412609b3083ed5fcd607c4140cda1
+        build   vcs.modified=false
+        sha256  8fd4d049251174bd54d865af7ee4364e8dec5e876dd85dc4870acf664144b46c
+--- node vzu5-big (botagent@100.126.222.23) ---
+        build   vcs.revision=120e6a45ec1412609b3083ed5fcd607c4140cda1
+        build   vcs.modified=false
+        sha256  8fd4d049251174bd54d865af7ee4364e8dec5e876dd85dc4870acf664144b46c
+--- node vzu5-big (admin@100.126.222.23, нет go — sha256 + version) ---
+        sha256  8fd4d049251174bd54d865af7ee4364e8dec5e876dd85dc4870acf664144b46c
+        runpilot version -> 2026.12.46
+
+ИТОГ: 4/4 бинарника = финальный HEAD 120e6a45…, vcs.modified=false, sha256 8fd4d049…
+      (совпадает с собранным ./runpilot). Все 4 узла online, version_mismatch=false.

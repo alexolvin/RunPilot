@@ -1,0 +1,30 @@
+=== Task 1d: 30-min zero host-name conflict window ===
+Window: 2026-11-29T22:39:19Z → 2026-11-29T23:09:19Z (30 min)
+Restart: coordinator restarted at 22:39:19Z (after hostname fix commit)
+Check performed: 23:09:41Z
+
+Method: grep coordinator.log for conflict/host_name/hostname in window.
+
+Result: 19 log lines in window, 0 conflict lines.
+
+All log lines in window:
+  22:39:19 [INFO] browser: остановлен
+  22:39:19 [INFO] serve: остановлен
+  22:39:19 [INFO] serve: слушает
+  22:39:19 [INFO] serve: координатор запущен
+  22:39:19 [INFO] serve: слушает
+  22:39:19 [INFO] serve: слушает
+  22:39:19 [INFO] embedded: узел хоста подключен
+  22:39:20 [INFO] api: node: подключился (3 nodes connected)
+  22:40:40 [INFO] api: node: подключился (3p14-aaa:user reconnected)
+  22:40:48 [INFO] api: node: подключился (vzu5-big:admin reconnected)
+  22:46:56 [INFO] api: node: подключился (vzu5-big:botagent reconnected)
+  23:00:27 [INFO] api: spawn: сессия создана (a4-d1 smoke test)
+  23:04:29 [INFO] api: spawn: сессия создана (a4-d1 batch)
+  23:05:18 [INFO] api: spawn: сессия создана (a4-d2)
+  23:06:05 [INFO] api: spawn: сессия создана (a4-d3)
+  23:06:57 [INFO] api: spawn: сессия создана (a4-d4)
+  23:07:42 [INFO] api: spawn: сессия создана (a4-d5)
+
+Last conflict before window: 22:37:58Z (pre-restart)
+RESULT: PASS — 0 conflicts in 30-min window

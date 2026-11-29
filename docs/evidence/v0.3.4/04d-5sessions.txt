@@ -1,0 +1,59 @@
+=== Task 2d: 5 consecutive test sessions on 3p14-aaa:user ===
+Start: 2026-11-29T23:04:29Z
+Method: spawn → wait TUI(8s) → ssh send-keys prompt+Enter → enqueue → wait TURN_END → close
+
+
+### Session 1: a4-d1 (BHD05ME2PK)
+Spawn: 2026-11-29T23:04:29.287Z → {"name":"a4-d1","node":"3p14-aaa:user","pane":"%0","sid":"BHD05ME2PK"}
+SendKeys: 2026-11-29T23:04:37.330Z (prompt + Enter via ssh)
+Enqueue: 2026-11-29T23:04:40.056Z → HTTP 400 {"code":"BAD_PRIO","detail":"неизвестный класс: auto"}
+LeaseGranted: 2026-11-29T23:04:38.376797481Z
+TURN_END: 2026-11-29T23:05:15.724993262Z {"outcome":"OK","requests":1,"servers":"3p14","turn_id":546}
+
+
+### Session 2: a4-d2 (M50YVFRDMT)
+Spawn: 2026-11-29T23:05:18.566Z → {"name":"a4-d2","node":"3p14-aaa:user","pane":"%0","sid":"M50YVFRDMT"}
+SendKeys: 2026-11-29T23:05:26.607Z (prompt + Enter via ssh)
+Enqueue: 2026-11-29T23:05:29.372Z → HTTP 400 {"code":"BAD_PRIO","detail":"неизвестный класс: auto"}
+LeaseGranted: 2026-11-29T23:05:27.693782367Z
+TURN_END: 2026-11-29T23:06:02.724827198Z {"outcome":"OK","requests":1,"servers":"3p14","turn_id":547}
+
+
+### Session 3: a4-d3 (4VF9DH8M0E)
+Spawn: 2026-11-29T23:06:05.852Z → {"name":"a4-d3","node":"3p14-aaa:user","pane":"%0","sid":"4VF9DH8M0E"}
+SendKeys: 2026-11-29T23:06:13.895Z (prompt + Enter via ssh)
+Enqueue: 2026-11-29T23:06:16.636Z → HTTP 400 {"code":"BAD_PRIO","detail":"неизвестный класс: auto"}
+LeaseGranted: 2026-11-29T23:06:14.954270148Z
+TURN_END: 2026-11-29T23:06:54.724918229Z {"outcome":"OK","requests":1,"servers":"3p14","turn_id":548}
+
+
+### Session 4: a4-d4 (WVZACC3JMY)
+Spawn: 2026-11-29T23:06:57.159Z → {"name":"a4-d4","node":"3p14-aaa:user","pane":"%0","sid":"WVZACC3JMY"}
+SendKeys: 2026-11-29T23:07:05.199Z (prompt + Enter via ssh)
+Enqueue: 2026-11-29T23:07:07.941Z → HTTP 400 {"code":"BAD_PRIO","detail":"неизвестный класс: auto"}
+LeaseGranted: 2026-11-29T23:07:06.259636616Z
+TURN_END: 2026-11-29T23:07:39.22626431Z {"outcome":"OK","requests":1,"servers":"3p14","turn_id":549}
+
+
+### Session 5: a4-d5 (18AA37QCTK)
+Spawn: 2026-11-29T23:07:42.409Z → {"name":"a4-d5","node":"3p14-aaa:user","pane":"%0","sid":"18AA37QCTK"}
+SendKeys: 2026-11-29T23:07:50.449Z (prompt + Enter via ssh)
+Enqueue: 2026-11-29T23:07:53.193Z → HTTP 400 {"code":"BAD_PRIO","detail":"неизвестный класс: auto"}
+LeaseGranted: 2026-11-29T23:07:51.509868343Z
+TURN_END: 2026-11-29T23:08:35.225082005Z {"outcome":"OK","requests":1,"servers":"3p14","turn_id":550}
+
+
+End: 2026-11-29T23:08:37Z
+
+=== Summary (batch, by SID) ===
+a4-d1 (BHD05ME2PK): ts=2026-11-29T23:05:15.724993262Z outcome=OK requests=1 turn_id=546
+a4-d2 (M50YVFRDMT): ts=2026-11-29T23:06:02.724827198Z outcome=OK requests=1 turn_id=547
+a4-d3 (4VF9DH8M0E): ts=2026-11-29T23:06:54.724918229Z outcome=OK requests=1 turn_id=548
+a4-d4 (WVZACC3JMY): ts=2026-11-29T23:07:39.22626431Z outcome=OK requests=1 turn_id=549
+a4-d5 (18AA37QCTK): ts=2026-11-29T23:08:35.225082005Z outcome=OK requests=1 turn_id=550
+
+Note: enqueue HTTP returned 400 BAD_PRIO (unknown class "auto") for all 5 sessions,
+but each session was dispatched via the coordinator's detection loop (lease granted
+~1s after send-keys, before the HTTP enqueue call arrived). All 5 completed normally.
+
+Smoke test (prior to batch): a4-d1 (RR9QXE71PK) turn_id=545 at 23:01:33Z, outcome=OK.

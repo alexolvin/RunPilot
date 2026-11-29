@@ -1,0 +1,27 @@
+задача 3: node vzu5-big (botagent) — deploy/upgrade-node.sh <sha> user@100.95.195.40
+время (UTC): 2026-11-29T22:46:52Z
+метод: scp upgrade-node.sh -> /home/botagent/.upgrade-node.sh, затем bash /home/botagent/.upgrade-node.sh <sha> <coord> (на узле)
+ожидаемый sha256: 8fd4d049251174bd54d865af7ee4364e8dec5e876dd85dc4870acf664144b46c
+--------------------------------------------------
+==> 1/6 получение бинарника
+==> 2/6 сверка SHA256
+    ожидаемо: 8fd4d049251174bd54d865af7ee4364e8dec5e876dd85dc4870acf664144b46c
+    фактично: 8fd4d049251174bd54d865af7ee4364e8dec5e876dd85dc4870acf664144b46c
+==> 3/6 предпроверка: doctor новым бинарником (до замены)
+    PASS
+==> 4/6 бэкап + атомарная замена: /home/botagent/.local/bin/runpilot
+    бэкап: /home/botagent/.local/bin/runpilot.bak-20261129T224656Z
+    версия: 120e6a45ec1412609b3083ed5fcd607c4140cda1
+==> 5/6 рестарт: runpilot-node
+    runpilot-node: active
+==> 6/6 doctor после рестарта
+
+==================================================
+ИТОГ: PASS
+  версия   : 120e6a45ec1412609b3083ed5fcd607c4140cda1
+  SHA256   : 8fd4d049251174bd54d865af7ee4364e8dec5e876dd85dc4870acf664144b46c
+  бинарник : /home/botagent/.local/bin/runpilot
+  бэкап    : /home/botagent/.local/bin/runpilot.bak-20261129T224656Z
+==================================================
+--------------------------------------------------
+выходной код deploy: 0
