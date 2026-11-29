@@ -93,6 +93,8 @@ func seedWorld(st *store.Store, hub *api.Hub, now time.Time, profile string) sch
 		return seedW7Node(st, hub, now)
 	case "w7-untested":
 		return seedW7Untested(st, hub, now)
+	case "b6":
+		return seedB6(st, hub, now)
 	default:
 		return seedNormal(st, hub, now)
 	}
@@ -471,5 +473,40 @@ func seedW7Untested(st *store.Store, hub *api.Hub, now time.Time) *standServers 
 	addQueue(st, newSID(idx), model.ClassNormal, "", now.Add(-queueWait(0)))
 	seedTurns(st, now, nTurnN, []string{nSrvOne})
 	seedEvents(st, now, nEventN, views)
+	return &standServers{views: views}
+}
+
+// seedB6 — v0.3.0 B6: SLEEPING + proxy tenants + gate events.
+// srv-01 UP (2 tenants: qwen-rp + ext-coder), srv-03 SLEEPING (1 tenant).
+func seedB6(st *store.Store, hub *api.Hub, now time.Time) *standServers {
+	views := []scheduler.ServerView{
+		srvView(nSrvOne, nOnePrio, nOneSlots, model.ServerUp, nOneKV, nOneGen, nOneGPU),
+		srvView(nSrvThree, nTwoPrio, nTwoSlots, model.ServerSleeping, 0, 0, 0),
+	}
+	seedNode(hub, nNodeHost, nNodeIP, nNodeVer, []string{nSockA})
+
+	// Proxy load: srv-01 has 2 tenants (one matches model_alias → RunPilot),
+	// srv-03 has 1.
+	hub.SetProxyLoad(nNodeHost, nSrvOne, 2, []string{"qwen3.6-27b", "ext-coder"})
+	hub.SetProxyLoad(nNodeHost, nSrvThree, 1, []string{"ext-coder"})
+
+	var idx int
+	next := func() int { idx++; return idx }
+	// Working session on srv-01.
+	sid1 := addSession(st, next(), "task-run-1", nNodeHost, model.SessionRunning, model.ClassNormal, "", now)
+	addLease(st, sid1, nSrvOne, nLeaseSlotA, now)
+
+	// Gate events for srv-03 (SLEEPING_WAIT) and srv-01 (LEASE_GRANT).
+	addEvent(st, model.KindHold, newSID(3001), nSrvThree,
+		map[string]any{"reason": "SLEEPING_WAIT", "server": nSrvThree, "sid": "SS0003001"},
+		now.Add(-30*time.Second))
+	addEvent(st, model.KindLeaseGrant, newSID(3001), nSrvOne,
+		map[string]any{"candidates": []string{nSrvOne}, "origin": "DISPATCH", "server": nSrvOne, "slot": 1},
+		now.Add(-60*time.Second))
+	addEvent(st, model.KindServerState, "", nSrvThree,
+		map[string]any{"from": "UP", "to": "SLEEPING"},
+		now.Add(-90*time.Second))
+
+	seedTurns(st, now, nTurnN, []string{nSrvOne, nSrvThree})
 	return &standServers{views: views}
 }

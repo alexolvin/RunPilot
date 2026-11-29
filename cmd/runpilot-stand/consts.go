@@ -22,6 +22,7 @@ const (
 	// Серверы профиля «normal».
 	nSrvOne  = "srv-01"
 	nSrvTwo  = "srv-02"
+	nSrvThree = "srv-03"
 	nOneSlots = 4
 	nTwoSlots = 2
 	nOnePrio  = 10

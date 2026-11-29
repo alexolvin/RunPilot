@@ -74,6 +74,13 @@ B6 BYPASS PASS: запрос пошёл на up (обход спящего sleep
 Данные для карточки: `GET /api/v1/monitoring` → `servers[].current.proxy`
 + `model_alias`. Лог: `GET /api/v1/events?limit=50` → фильтр по `server`.
 
+Скриншоты (стенд `runpilot-stand -scenario b6`, headless Chrome):
+
+- `b6-server-sleeping.png` — srv-03 (SLEEPING), абонент «внешний: ext-coder»,
+  лог шлюза с SLEEPING_WAIT.
+- `b6-server-up.png` — srv-01 (UP), абоненты «RunPilot: qwen3.6-27b» и
+  «внешний: ext-coder», лог шлюза с LEASE_GRANT.
+
 ## Auto-SLEEPING при обрыве узла
 
 `internal/api/hub.go`: `proxyNode map[string]string` отслеживает, какой
