@@ -1,0 +1,9 @@
+=== RUN   TestForum_RealPromptDelivery
+    b1_real_test.go:40: B1-б: фейковый проект /tmp/b1prompt-fakeproj-2519581470
+    b1_real_test.go:75: B1-б: реальный PROMPT sendMessage message_id=681 (чат -1004292530645, тема 1)
+B1_PROMPT_MESSAGE_ID=681
+    b1_real_test.go:88: B1-в: повтор редактирует то же сообщение message_id=681 (editMessageText)
+B1_COALESCE_EDIT_MESSAGE_ID=681
+--- PASS: TestForum_RealPromptDelivery (0.62s)
+PASS
+ok  	runpilot/internal/notify	0.628s

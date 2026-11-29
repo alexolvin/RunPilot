@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -172,5 +173,72 @@ func TestForum_CallbackAllowedAndRefused(t *testing.T) {
 	}
 	if !ref {
 		t.Error("foreign user: callback_refused не записан")
+	}
+}
+
+// TestForum_CoalesceEditsSameMessage — повтор того же события (ключ
+// kind|sid|server) в окне coalesce редактирует ПРЕДЫДУЩЕЕ сообщение
+// (editMessageText), а не шлёт новое (sendMessage). Первое — sendMessage,
+// второе — editMessageText на ТОТ ЖЕ message_id, с обновлённым текстом.
+func TestForum_CoalesceEditsSameMessage(t *testing.T) {
+	type call struct {
+		method string
+		body   map[string]any
+	}
+	var calls []call
+	var mu sync.Mutex
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// метод — в пути /bot<token>/<method>.
+		parts := strings.Split(r.URL.Path, "/")
+		method := parts[len(parts)-1]
+		var b map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&b)
+		mu.Lock()
+		calls = append(calls, call{method: method, body: b})
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true,"result":{"message_id":42}}`))
+	}))
+	t.Cleanup(ts.Close)
+	st, err := store.Open(filepath.Join(t.TempDir(), "db"))
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	f := &Forum{
+		token:    "test-token",
+		base:     ts.URL,
+		targets:  []config.Target{{ChatID: -1004292530645, ThreadID: 1}},
+		allowed:  map[int64]bool{187636719: true},
+		kinds:    map[string]bool{"PROMPT": true},
+		coalesce: 3 * time.Second,
+		st:       st,
+		exec:     fakeExec{},
+		log:      slog.New(slog.DiscardHandler),
+		client:   ts.Client(),
+		lastMsg:  map[string]int{},
+	}
+	ctx := context.Background()
+	// первое: новое сообщение.
+	f.coalesceSend(ctx, "PROMPT", "кодер ждёт", "S1", "")
+	// второе (тот же ключ, в окне coalesce): редактирование.
+	f.coalesceSend(ctx, "PROMPT", "кодер ждёт (2)", "S1", "")
+	mu.Lock()
+	got := append([]call(nil), calls...)
+	mu.Unlock()
+	if len(got) != 2 {
+		t.Fatalf("вызовов: %d, хочу 2 (sendMessage + editMessageText), got=%+v", len(got), got)
+	}
+	if got[0].method != "sendMessage" {
+		t.Errorf("[0] метод=%s, хочу sendMessage", got[0].method)
+	}
+	if got[1].method != "editMessageText" {
+		t.Errorf("[1] метод=%s, хочу editMessageText", got[1].method)
+	}
+	if mid, _ := got[1].body["message_id"].(float64); mid != 42 {
+		t.Errorf("edit: message_id=%v, хочу 42 (то же, что вернул sendMessage)", got[1].body["message_id"])
+	}
+	if got[1].body["text"] != "кодер ждёт (2)" {
+		t.Errorf("edit: text=%v, хочу обновлённый текст", got[1].body["text"])
 	}
 }
