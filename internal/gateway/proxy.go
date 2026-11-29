@@ -204,6 +204,13 @@ func (g *Gateway) transportFor(srv *Server) *http.Transport {
 	}
 	t := &http.Transport{
 		ResponseHeaderTimeout: time.Duration(srv.Cfg.FirstByteTimeoutSec) * time.Second,
+		// Каждый генерирующий запрос — на собственном TCP-соединении:
+		// cancelConn и реестр inflightClose связаны с контекстом/ид запроса,
+		// ОТКРЫВШЕГО соединение. При переиспользовании (keep-alive) пул
+		// выдаёт подключение первого запроса второму — Read второго получает
+		// «context canceled» первого, а CancelSID(A) рвёт соединение, на
+		// котором уже идёт сессия B.
+		DisableKeepAlives: true,
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			c, err := (&net.Dialer{Timeout: dialTimeout}).DialContext(ctx, network, addr)
 			if err != nil {

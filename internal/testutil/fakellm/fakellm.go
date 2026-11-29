@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -41,6 +42,9 @@ type Server struct {
 
 	requests    int
 	sseRequests int
+	// conns — число принятых TCP-соединений (отдельно от requests: при
+	// keep-alive несколько запросов идут на одном соединении).
+	conns int
 	// lastModel — модель из тела последнего генерирующего запроса
 	// (проверка подмены шлюзом).
 	lastModel string
@@ -99,9 +103,37 @@ func (s *Server) handleSetDelays(w http.ResponseWriter, r *http.Request) {
 // Start — fakellm с моделью model на случайном порту.
 func Start(model string) *Server {
 	s := New(model)
-	s.Server = httptest.NewServer(s.mux)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		panic(err)
+	}
+	// Счётчик принятых TCP-соединений (обёртка listener): отдельно от
+	// Requests(), который считает генерирующие запросы.
+	s.Server = httptest.NewUnstartedServer(s.mux)
+	s.Server.Listener = &countingListener{l: ln, s: s}
+	s.Server.Start()
 	return s
 }
+
+// countingListener — обёртка net.Listener: каждый accept++ счётчика conns.
+type countingListener struct {
+	l net.Listener
+	s *Server
+}
+
+func (c *countingListener) Accept() (net.Conn, error) {
+	conn, err := c.l.Accept()
+	if err != nil {
+		return nil, err
+	}
+	c.s.mu.Lock()
+	c.s.conns++
+	c.s.mu.Unlock()
+	return conn, nil
+}
+
+func (c *countingListener) Addr() net.Addr  { return c.l.Addr() }
+func (c *countingListener) Close() error    { return c.l.Close() }
 
 // SetModel — модель для /v1/models.
 func (s *Server) SetModel(m string) {
@@ -171,6 +203,13 @@ func (s *Server) Requests() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.requests
+}
+
+// Connections — число принятых TCP-соединений.
+func (s *Server) Connections() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.conns
 }
 
 // SSEChunks — число SSE-запросов (stream: true).

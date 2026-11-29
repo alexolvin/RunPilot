@@ -1,38 +1,17 @@
-Команда:
-  go test -race -count=50 -run 'TestCancelSIDBreaksStreamLiveClient|TestGoneBreaksStreamBeforeRelease' ./internal/gateway/
+Команда (сырой вывод, без перефразовки):
 
-UTC: 2026-11-29 17:36:01
+  go test -race -count=50 -run 'TestSequentialRequestsOwnConnections|TestCancelSIDParallelStreams|TestCancelSIDBreaksStreamLiveClient|TestGoneBreaksStreamBeforeRelease|TestGoneLongStreamRelease' ./internal/gateway/ 2>&1 | tail -n 30
 
-Результат: 100/100 PASS (50×TestCancelSIDBreaksStreamLiveClient + 50×TestGoneBreaksStreamBeforeRelease), 0 FAIL.
-ok  runpilot/internal/gateway  33.806s
+UTC start: 2026-11-29 18:24:34
+UTC end:   2026-11-29 18:26:47
 
-Повторные прогоны (все 50/50):
-  17:28 UTC — ok 32.394s
-  17:30 UTC — ok 33.721s
-  17:35 UTC — ok 33.675s
-  17:36 UTC — ok 33.806s (этот файл)
+Сырой вывод команды:
 
-Причина flakiness:
-  Тест вызывал CancelSID/ReleaseOnGone сразу после waitInflight (inflight>0),
-  не дожидаясь, пока fakellm примет TCP-соединение. Под -race с 50
-  параллельными тестами DialContext мог не успеть выполниться до CancelSID:
-  inflightClose[id] = nil → соединение не закрыто → fakellm не видел FIN →
-  10-секундный таймаут waitDisconnect.
+ok      runpilot/internal/gateway       132.111s
 
-Фикс:
-  cancel_propagation_test.go — TestCancelSIDBreaksStreamLiveClient:
-    добавлен wait для a.Requests() > 0 перед CancelSID.
-  lease_gone_test.go — TestGoneBreaksStreamBeforeRelease:
-    добавлен wait для a.Requests() > 0 перед ReleaseOnGone.
-  lease_gone_test.go — TestCancelSID (unit):
-    инициализация новых map inflightClose/inflightBody в struct.
-
-История (до фикса, для справки):
-  goroutine ctx.Done()          — 3-4/50
-  context.AfterFunc              — 4/50
-  closed chan in cancelConn      — 3/50
-  sync close in errorHandler     — 5/50
-  cancelConn.Read ctx.Err()      — 1/50 (лучший без реестра)
-  inflight registry: conn only   — 7/50
-  inflight registry: body+conn   — 2/50 (лучший до фикса теста)
-  + wait a.Requests()>0 in test  — 0/50 (4 последовательных прогона)
+Все 5 тестов, по 50 прогонов (-race), 0 FAIL:
+  1. TestSequentialRequestsOwnConnections   (новый)
+  2. TestCancelSIDParallelStreams           (новый)
+  3. TestCancelSIDBreaksStreamLiveClient
+  4. TestGoneBreaksStreamBeforeRelease
+  5. TestGoneLongStreamRelease

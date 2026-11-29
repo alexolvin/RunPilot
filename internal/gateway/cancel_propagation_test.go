@@ -253,3 +253,120 @@ func TestGoneLongStreamRelease(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 }
+
+// --- keep-alive: каждый генерирующий запрос на своём соединении ---
+//
+// До фикса транспорт апстрима переиспользовал TCP-соединения (keep-alive):
+// cancelConn и реестр inflightClose связаны с контекстом/ид запроса, ОТКРЫВШЕГО
+// соединение, и после его завершения пул выдавал это соединение другому
+// запросу — Read второго возвращал «context canceled» первого, а CancelSID(A)
+// рвал соединение, на котором уже шла сессия B. DisableKeepAlives: true —
+// каждый запрос на своём соединении.
+
+// mkLease — аренда сессии на слоте (t.Fatal при ошибке).
+func mkLease(t *testing.T, st *store.Store, sid string, slot int) {
+	t.Helper()
+	if _, err := st.LeaseCreate(model.Lease{
+		SID: sid, Server: "a", Slot: slot, State: model.LeaseActive,
+		Origin: model.LeaseOriginDispatch, GrantedAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// startStreamBody — потоковый запрос в полёте; по завершении (успех/обрыв)
+// в чан уходит весь прочитанный тело.
+func startStreamBody(t *testing.T, ts, sid string) <-chan string {
+	t.Helper()
+	ch := make(chan string, 1)
+	go func() {
+		body := ""
+		resp, err := http.Post(ts+"/s/"+sid+"/v1/chat/completions",
+			"application/json", strings.NewReader(chatBody("runpilot", `"stream":true`)))
+		if err == nil {
+			raw, _ := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			body = string(raw)
+		}
+		ch <- body
+	}()
+	return ch
+}
+
+// TestSequentialRequestsOwnConnections — два последовательных запроса сессии
+// A и один запрос сессии B: все 200, каждый на собственном TCP-соединении
+// (fakellm Connections() == 3). До фикса (keep-alive) повторный запрос шёл на
+// соединении первого → «context canceled».
+func TestSequentialRequestsOwnConnections(t *testing.T) {
+	a := fakellm.Start("srv-model")
+	defer a.Close()
+	t.Setenv("RUNPILOT_TEST_KEY", "secret-key")
+	st, _, ts := testEnv(t, []config.Server{srvCfg("a", 10, 2, a.URL, "RUNPILOT_TEST_KEY")})
+
+	sa := mkSession(t, st, model.SessionRunning)
+	sb := mkSession(t, st, model.SessionRunning)
+	mkLease(t, st, sa, 1)
+	mkLease(t, st, sb, 2)
+
+	do := func(sid string) int {
+		resp, _ := postJSON(t, ts.URL+"/s/"+sid+"/v1/chat/completions", chatBody("runpilot", ""))
+		return resp.StatusCode
+	}
+	// A, A, B — по порядку.
+	if c := do(sa); c != http.StatusOK {
+		t.Fatalf("A-1: %d, хочу 200", c)
+	}
+	if c := do(sa); c != http.StatusOK {
+		t.Fatalf("A-2: %d, хочу 200", c)
+	}
+	if c := do(sb); c != http.StatusOK {
+		t.Fatalf("B-1: %d, хочу 200", c)
+	}
+	// Каждый запрос — на собственном соединении (DisableKeepAlives).
+	if n := a.Connections(); n != 3 {
+		t.Errorf("fakellm Connections()=%d, хочу 3 (по одному соединению на запрос)", n)
+	}
+}
+
+// TestCancelSIDParallelStreams — параллельные длинные потоки A и B:
+// CancelSID(A) рвёт поток A, поток B доходит до [DONE] (своё соединение,
+// не затронуто отменой чужой сессии).
+func TestCancelSIDParallelStreams(t *testing.T) {
+	a := fakellm.Start("srv-model")
+	defer a.Close()
+	a.SetDelays(0, 10*time.Millisecond, 100) // ~1 с на поток
+	t.Setenv("RUNPILOT_TEST_KEY", "secret-key")
+	st, gw, ts := testEnv(t, []config.Server{srvCfg("a", 10, 2, a.URL, "RUNPILOT_TEST_KEY")})
+
+	sa := mkSession(t, st, model.SessionRunning)
+	sb := mkSession(t, st, model.SessionRunning)
+	mkLease(t, st, sa, 1)
+	mkLease(t, st, sb, 2)
+
+	bodyA := startStreamBody(t, ts.URL, sa)
+	bodyB := startStreamBody(t, ts.URL, sb)
+	waitInflight(t, gw, sa)
+	waitInflight(t, gw, sb)
+
+	// Оба потока приняты fakellm (соединения установлены, идёт генерация).
+	deadline := time.Now().Add(3 * time.Second)
+	for a.SSERequests() < 2 {
+		if time.Now().After(deadline) {
+			t.Fatal("fakellm не принял оба потока")
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+
+	gw.CancelSID(sa)
+
+	// A оборван: [DONE] нет.
+	bA := <-bodyA
+	if strings.Contains(bA, "[DONE]") {
+		t.Errorf("поток A завершён [DONE] после CancelSID(A) — отмена не сработала")
+	}
+	// B дошёл до конца: [DONE] есть.
+	bB := <-bodyB
+	if !strings.Contains(bB, "[DONE]") {
+		t.Errorf("поток B не дошёл до [DONE] — CancelSID(A) рвёт чужое соединение")
+	}
+}

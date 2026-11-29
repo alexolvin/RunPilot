@@ -1,6 +1,7 @@
-Задача 5: Live verification on vzu5-big:botagent
+Задача 5 (предыдущий заказ): Live verification on vzu5-big:botagent
 
-UTC: 2026-11-29 18:58–18:59
+Время: 2026-11-29 18:58–18:59 — ЛОКАЛЬНОЕ время vzu5-big (UTC+1); в UTC 17:58–17:59.
+(Время в tmux-выводах — локальное vzu5-big, UTC+1.)
 
 Координатор: http://100.95.195.40:8788
 Узел: vzu5-big:botagent (100.126.222.23)
