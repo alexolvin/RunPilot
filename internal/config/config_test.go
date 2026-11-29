@@ -119,6 +119,7 @@ var configKeys = []string{
 	"node.offline_after_sec", "node.health_interval_sec",
 	"node.project_roots_default", "node.project_dir_match", "node.state_dir",
 	"node.tmux_bin",
+	"node.tests", "node.tests.allowed_dirs", "node.tests.socket",
 	"web", "web.bind", "web.port", "web.public_url",
 	"web.session_ttl_days", "web.login_rate_per_min",
 	"web.server_metrics_interval_ms", "web.paste_verify_sec", "web.paste_max_kb",

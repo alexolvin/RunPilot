@@ -126,6 +126,59 @@ func (n *Node) spawnSocket() string {
 	return ""
 }
 
+// testSocket — tmux-сокет для тестовых сессий (v0.3.2).
+func (n *Node) testSocket() string {
+	if s := n.cfg.Node.Tests.Socket; s != "" {
+		return s
+	}
+	return "rp-test"
+}
+
+// testSession — тестовая сессия: flag или префикс имени.
+func isTestSession(name string, test bool) bool {
+	if test {
+		return true
+	}
+	for _, p := range []string{"acc-", "test-", "diag-", "hold-", "a4-"} {
+		if strings.HasPrefix(name, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// validateTestDir — каталог тестовой сессии: должен быть в node.tests.allowed_dirs.
+// Пусто — DIR_FORBIDDEN (нет разрешённых каталогов).
+func (n *Node) validateTestDir(dir string) string {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return proto.ResDirForbidden
+	}
+	if abs, err = filepath.EvalSymlinks(abs); err != nil {
+		return proto.ResDirForbidden
+	}
+	if fi, err := os.Stat(abs); err != nil || !fi.IsDir() {
+		return proto.ResDirForbidden
+	}
+	dirs := n.cfg.Node.Tests.AllowedDirs
+	if len(dirs) == 0 {
+		return proto.ResDirForbidden
+	}
+	for _, d := range dirs {
+		adr, err := filepath.Abs(expandTilde(d))
+		if err != nil {
+			continue
+		}
+		if adr, err = filepath.EvalSymlinks(adr); err != nil {
+			continue
+		}
+		if withinDir(adr, abs) {
+			return ""
+		}
+	}
+	return proto.ResDirForbidden
+}
+
 func (n *Node) spawn(ctx context.Context, m proto.Msg) (*Reply, error) {
 	// Агент: только профиль узла (qwen). Пусто = профиль узла.
 	if m.Agent != "" && m.Agent != n.prof.Name {
@@ -134,7 +187,16 @@ func (n *Node) spawn(ctx context.Context, m proto.Msg) (*Reply, error) {
 	if code := n.validateDir(m.Dir); code != "" {
 		return &Reply{CmdID: m.CmdID, Result: code, Detail: m.Dir}, nil
 	}
-	socket := n.spawnSocket()
+	test := isTestSession(m.Name, m.Test)
+	var socket string
+	if test {
+		if code := n.validateTestDir(m.Dir); code != "" {
+			return &Reply{CmdID: m.CmdID, Result: code, Detail: m.Dir}, nil
+		}
+		socket = n.testSocket()
+	} else {
+		socket = n.spawnSocket()
+	}
 	if tmuxSessionExists(ctx, n.ex, socket, m.Name) {
 		return &Reply{CmdID: m.CmdID, Result: proto.ResTmuxSessionExists, Detail: m.Name}, nil
 	}

@@ -432,6 +432,17 @@ type Node struct {
 	// TmuxBin — абсолютный путь к бинарнику tmux (v0.3.2). Пусто — "tmux"
 	// из PATH. На vzu5-big: /usr/local/bin/tmux (3.5a из исходников).
 	TmuxBin string `yaml:"tmux_bin"`
+	// Tests — тестовые сессии (v0.3.2): разрешённые каталоги и отдельный
+	// tmux-сокет.
+	Tests NodeTests `yaml:"tests"`
+}
+
+// NodeTests — параметры тестовых сессий (v0.3.2): каталоги + сокет.
+type NodeTests struct {
+	// AllowedDirs — разрешённые каталоги для тестовых сессий (тесты/стенд).
+	AllowedDirs []string `yaml:"allowed_dirs"`
+	// Socket — tmux-сокет для тестовых сессий (отдельный от default).
+	Socket string `yaml:"socket"`
 }
 
 // Faults — параметры обработки отказов серверов (v2 раздел 4.2).

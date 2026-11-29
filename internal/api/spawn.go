@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
-	"strings"
 	"text/template"
 	"time"
 
@@ -22,7 +21,8 @@ import (
 	"runpilot/internal/store"
 )
 
-// testDirPrefix — допустимый каталог для тестовых сессий (test=true).
+// testDirPrefix — допустимый каталог для test=true в run/exec (координатор).
+// Spawn не проверяет (узел авторитетен); run/exec — координатор.
 const testDirPrefix = "/mdisk/myhub/test"
 
 // SpawnRequest — POST /api/v1/sessions/spawn.
@@ -49,12 +49,6 @@ func (s *Server) handleSpawn(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Dir == "" {
 		httpError(w, http.StatusBadRequest, "BAD_REQUEST", "dir обязателен")
-		return
-	}
-	// Тестовая сессия (test=true) — только /mdisk/myhub/test.
-	if req.Test && !strings.HasPrefix(req.Dir, testDirPrefix) {
-		httpError(w, http.StatusBadRequest, "DIR_FORBIDDEN",
-			"тестовая сессия: каталог вне "+testDirPrefix)
 		return
 	}
 	if req.Name == "" {
@@ -105,6 +99,7 @@ func (s *Server) handleSpawn(w http.ResponseWriter, r *http.Request) {
 	m.SID = newSID
 	// R0 ТЗ Relay §3: qwen_session_id → --session-id/--chat-recording.
 	m.QwenSessionID = qwenSID
+	m.Test = req.Test
 	// item 3: размер контекста (min по серверам) → contextWindowSize кодера.
 	m.ContextWindow = s.MinContextWindow()
 	// W15 этап 3: модальности пула (пересечение) → modalities кодера.

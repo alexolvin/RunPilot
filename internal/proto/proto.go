@@ -221,6 +221,9 @@ type Msg struct {
 	Agent string `json:"agent,omitempty"`
 	// QwenSessionID — UUIDv4 (ТЗ Relay §3): --session-id / --resume / --chat-recording.
 	QwenSessionID string `json:"qwen_session_id,omitempty"`
+	// Test — тестовая сессия (v0.3.2): каталог из node.tests.allowed_dirs,
+	// сокет node.tests.socket (никогда default).
+	Test bool `json:"test,omitempty"`
 
 	// turn_report / read_report_file (ТЗ Relay §2). Path — файл отчёта.
 	Path string `json:"path,omitempty"`

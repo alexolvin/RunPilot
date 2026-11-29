@@ -593,28 +593,13 @@ func httpCode(t *testing.T, url string) int {
 	return resp.StatusCode
 }
 
-// Тестовая сессия (test=true) — только /mdisk/myhub/test.
+// Тестовая сессия (test=true) — координатор передаёт flag узлу.
 func TestSpawnTestSessionDirForbidden(t *testing.T) {
-	ts, st, hub := testServer(t)
-	addFakeNode(t, hub, "n1", proto.ResSpawned, "%0")
+	ts, _, hub := testServer(t)
+	cap := addFakeNode(t, hub, "n1", proto.ResSpawned, "%0")
 
-	// test=true с каталогом вне /mdisk/myhub/test → 400.
+	// test=true → координатор передаёт flag узлу (узел авторитетен).
 	resp, err := httpPostJSON(t, ts.URL+"/api/v1/sessions/spawn", map[string]any{
-		"name": "acc-bad", "dir": "/mdisk/myhub/RunPilot", "test": true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	io.Copy(io.Discard, resp.Body)
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusBadRequest {
-		t.Fatalf("test=true dir=/mdisk/myhub/RunPilot = %d, хочу 400", resp.StatusCode)
-	}
-	if live, err := st.FindLiveByName("acc-bad"); err == nil && live.SID != "" {
-		t.Error("acc-bad: сессия не должна быть создана")
-	}
-
-	// test=true с каталогом /mdisk/myhub/test → 201.
-	resp, err = httpPostJSON(t, ts.URL+"/api/v1/sessions/spawn", map[string]any{
 		"name": "acc-ok", "dir": "/mdisk/myhub/test", "test": true})
 	if err != nil {
 		t.Fatal(err)
@@ -622,30 +607,25 @@ func TestSpawnTestSessionDirForbidden(t *testing.T) {
 	io.Copy(io.Discard, resp.Body)
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusCreated {
-		t.Fatalf("test=true dir=/mdisk/myhub/test = %d, хочу 201", resp.StatusCode)
+		t.Fatalf("test=true: %d, хочу 201", resp.StatusCode)
+	}
+	if !cap.Test {
+		t.Error("coordinator не передал test=true узлу")
 	}
 
-	// test=false (отсутствует) с каталогом вне /mdisk/myhub/test → 201.
+	// test=false → flag не передаётся (false = default).
+	cap2 := addFakeNode(t, hub, "n2", proto.ResSpawned, "%0")
 	resp, err = httpPostJSON(t, ts.URL+"/api/v1/sessions/spawn", map[string]any{
-		"name": "prod-sess", "dir": "/mdisk/myhub/RunPilot"})
+		"name": "prod-sess", "dir": "/mdisk/myhub/RunPilot", "node": "n2"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	io.Copy(io.Discard, resp.Body)
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusCreated {
-		t.Fatalf("prod-sess dir=/mdisk/myhub/RunPilot = %d, хочу 201", resp.StatusCode)
+		t.Fatalf("test=false: %d, хочу 201", resp.StatusCode)
 	}
-
-	// test=false с именем test-bot и каталогом вне /mdisk/myhub/test → 201.
-	resp, err = httpPostJSON(t, ts.URL+"/api/v1/sessions/spawn", map[string]any{
-		"name": "test-bot", "dir": "/mdisk/myhub/RunPilot"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	io.Copy(io.Discard, resp.Body)
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusCreated {
-		t.Fatalf("test-bot (без test=true) dir=/mdisk/myhub/RunPilot = %d, хочу 201", resp.StatusCode)
+	if cap2.Test {
+		t.Error("coordinator передал test=true без причины")
 	}
 }

@@ -202,6 +202,80 @@ func TestSpawnTmuxSessionExists(t *testing.T) {
 	}
 }
 
+// TestSpawnTestSessionForbiddenDir — тестовая сессия (flag) в каталоге
+// project_roots, но вне node.tests.allowed_dirs → DIR_FORBIDDEN.
+func TestSpawnTestSessionForbiddenDir(t *testing.T) {
+	dir := t.TempDir()
+	ex := &fakeExec{}
+	ex.respond = func(name string, args ...string) (string, error) {
+		return "", errors.New("unexpected")
+	}
+	n := newTestNode(t, ex)
+	n.SetProjectRoots([]string{dir})
+	// allowed_dirs — НЕ dir.
+	n.cfg.Node.Tests.AllowedDirs = []string{"/tmp/rp-test-not-exist"}
+
+	m := proto.New(proto.KindSpawn)
+	m.CmdID = "c1"
+	m.Name = "test-x"
+	m.Dir = dir
+	m.SID = "SS00000001"
+	m.Test = true
+	rep, _ := n.Handle(context.Background(), m)
+	if rep.Result != proto.ResDirForbidden {
+		t.Fatalf("Result = %q, хочу DIR_FORBIDDEN (detail=%q)", rep.Result, rep.Detail)
+	}
+	// tmux new-session не вызывался.
+	if ex.callCount("new-session") != 0 {
+		t.Error("spawn не должен был вызывать tmux new-session")
+	}
+}
+
+// TestSpawnTestSessionUsesRPTSocket — тестовая сессия в allowed_dirs →
+// tmux -L rp-test (не -L default).
+func TestSpawnTestSessionUsesRPTSocket(t *testing.T) {
+	dir := t.TempDir()
+	ex := &fakeExec{}
+	ex.respond = func(name string, args ...string) (string, error) {
+		s := strings.Join(args, " ")
+		switch {
+		case strings.Contains(s, "has-session"):
+			return "", errors.New("no session")
+		case strings.Contains(s, "new-session"):
+			return "", nil
+		case strings.Contains(s, "list-panes"):
+			return "%0\n", nil
+		case strings.Contains(s, "set-option"):
+			return "", nil
+		}
+		return "", nil
+	}
+	n := newTestNode(t, ex)
+	n.SetProjectRoots([]string{dir})
+	// Разрешённый тестовый каталог.
+	n.cfg.Node.Tests.AllowedDirs = []string{dir}
+	n.cfg.Node.Tests.Socket = "rp-test"
+
+	m := proto.New(proto.KindSpawn)
+	m.CmdID = "c1"
+	m.Name = "test-y"
+	m.Dir = dir
+	m.SID = "SS00000001"
+	m.Test = true
+	rep, _ := n.Handle(context.Background(), m)
+	if rep.Result != proto.ResSpawned {
+		t.Fatalf("Result = %q, хочу SPAWNED (detail=%q)", rep.Result, rep.Detail)
+	}
+	// tmux вызывался с -L rp-test (тестовый сокет).
+	if !ex.callContains("-L", "rp-test") {
+		t.Error("spawn тестовой сессии должен использовать -L rp-test")
+	}
+	// -L default НЕ использовался.
+	if ex.callContains("-L", "default") {
+		t.Error("spawn тестовой сессии не должен использовать -L default")
+	}
+}
+
 // --- list_dirs ---
 
 func TestListDirs(t *testing.T) {

@@ -167,6 +167,10 @@ func Defaults() *Config {
 			ProxyAccessLog:      "",
 			ProxyServer:         "",
 			ProxyWindowSec:      300,
+			Tests: NodeTests{
+				AllowedDirs: []string{},
+				Socket:      "rp-test",
+			},
 		},
 		Faults: Faults{
 			WindowSec:       300,

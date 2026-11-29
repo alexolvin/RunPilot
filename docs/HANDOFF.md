@@ -151,3 +151,27 @@ runpilot doctor       # проверки PASS/FAIL/WARN
 ## Артефакты
 
 `docs/evidence/<задача>/` — README + вывод тестов/проверок.
+
+## Правила git
+
+- `git push --force` и `git push --force-with-lease` запрещены для `main`
+  и для опубликованных тегов.
+- Тег переносится только если `git ls-remote --tags origin` показывает,
+  что он не опубликован (отсутствует на remote).
+
+## Правило 3: тестовые сессии
+
+Тестовые сессии (имена `acc-*`, `test-*`, `diag-*`, `hold-*`, `a4-*` и любые,
+созданные тестами/стендом, `test=true`) спавнятся только в разрешённых
+тестовых каталогах (настройка `node.tests.allowed_dirs` по узлам):
+
+| Узел | Тестовые каталоги |
+|---|---|
+| 3p14-aaa | `/mdisk/myhub/test` |
+| vzu5-wall | `/home/user/myhub/test` |
+| vzu5-big (botagent) | `/home/botagent/rp-test` |
+| vzu5-big (admin) | `/home/admin/rp-test` |
+
+Вне разрешённых каталогов — `DIR_FORBIDDEN`. Тестовые сессии используют
+только отдельный tmux-сокет `-L rp-test` (настройка `node.tests.socket`),
+никогда не `default`.
