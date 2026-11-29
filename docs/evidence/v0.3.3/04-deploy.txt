@@ -1,0 +1,28 @@
+Задача 4: Deploy at 0 leases
+
+UTC: 2026-11-29 17:50–17:54
+
+Бинарник:
+  vcs.revision: e916b72200451658ac7d6af15c5e4a6ebd23be42
+  vcs.modified: false
+  sha256: a5335dc65ae3963c474e89260cc25149fe540d80a3ca18adaefb0701eef7d220
+
+Гейт «0 активных аренд»: active_leases=0 (http://100.95.195.40:8788)
+
+Координатор (vzu5-wall):
+  deploy-coordinator.sh ./runpilot → PASS
+  бэкап: /home/user/.local/bin/runpilot.bak-20261129T175034Z
+  dist_dir: /home/user/.local/share/runpilot/dist/runpilot (sha256 совпадает)
+
+Узлы (upgrade-node.sh, LOCAL_BIN режим):
+  3p14-aaa (user):       PASS  бэкап /home/user/.local/bin/runpilot.bak-20261129T175115Z
+  vzu5-big (admin):      PASS  бэкап /home/admin/.local/bin/runpilot.bak-20261129T175403Z
+  vzu5-big (botagent):   PASS  бэкап /home/botagent/.local/bin/runpilot.bak-20261129T175441Z
+
+Пост-выкат (17:54 UTC):
+  Координатор видит 4 узла, все active:
+    vzu5-wall (user)
+    vzu5-big (admin)
+    vzu5-big (botagent)
+    3p14-aaa (user)
+  active_leases=0
