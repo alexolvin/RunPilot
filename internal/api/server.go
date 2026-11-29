@@ -684,11 +684,18 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	// Тестовая сессия (test=true) — только /mdisk/myhub/test.
-	if req.Test && req.Dir != "" && !strings.HasPrefix(req.Dir, testDirPrefix) {
-		httpError(w, http.StatusBadRequest, "DIR_FORBIDDEN",
-			"тестовая сессия: каталог вне "+testDirPrefix)
-		return
+	// Тестовая сессия — каталог в allowed_dirs узла (координаторная проверка).
+	if req.Test && req.Dir != "" {
+		node, ok := s.hub.Node(req.Host)
+		if !ok {
+			httpError(w, http.StatusServiceUnavailable, "NO_NODE",
+				fmt.Sprintf("узел %s не подключён", req.Host))
+			return
+		}
+		if code, detail := checkTestDir(req.Dir, node.TestDirs); code != "" {
+			httpError(w, http.StatusBadRequest, code, detail)
+			return
+		}
 	}
 
 	prio := req.Prio
@@ -1019,7 +1026,7 @@ func (s *Server) handleNodeWS(w http.ResponseWriter, r *http.Request) {
 	s.hub.Register(&NodeInfo{
 		Host: host, OsUser: hello.OsUser, HostIP: hello.HostIP,
 		RUNPILOTVersion: hello.RUNPILOTVersion, TmuxVersion: hello.TmuxVersion,
-		OS: hello.OS, Sockets: hello.Sockets, Conn: lc,
+		OS: hello.OS, Sockets: hello.Sockets, TestDirs: hello.TestDirs, Conn: lc,
 	})
 	// Миграция старых сессий (os_user пуст) на идентичность узла host:os_user.
 	if err := s.store.MigrateSessionOsUser(host, hello.OsUser); err != nil {

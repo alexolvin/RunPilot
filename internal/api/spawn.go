@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
+	"strings"
 	"text/template"
 	"time"
 
@@ -21,9 +22,40 @@ import (
 	"runpilot/internal/store"
 )
 
-// testDirPrefix — допустимый каталог для test=true в run/exec (координатор).
-// Spawn не проверяет (узел авторитетен); run/exec — координатор.
-const testDirPrefix = "/mdisk/myhub/test"
+// checkTestDir — координаторная проверка каталога тестовой сессии.
+// Возвращает ("", nil) при OK; (code, nil) при отказе.
+// nodeDirs — node.tests.allowed_dirs узла (из hello).
+func checkTestDir(dir string, nodeDirs []string) (string, string) {
+	if len(nodeDirs) == 0 {
+		return proto.ResTestDirsNotConfigured, "тестовые каталоги не настроены (node.tests.allowed_dirs)"
+	}
+	clean := filepath.Clean(dir)
+	for _, d := range nodeDirs {
+		if withinDir(filepath.Clean(d), clean) {
+			return "", ""
+		}
+	}
+	return proto.ResDirForbidden, "каталог " + clean + " вне разрешённых тестовых каталогов"
+}
+
+// withinDir — p внутри root (после filepath.Clean).
+func withinDir(root, p string) bool {
+	root, p = filepath.Clean(root), filepath.Clean(p)
+	if p == root {
+		return true
+	}
+	return len(p) > len(root) && strings.HasPrefix(p, root+"/")
+}
+
+// isTestSessionName — имя похоже на тестовую сессию (префиксы).
+func isTestSessionName(name string) bool {
+	for _, p := range []string{"acc-", "test-", "diag-", "hold-", "a4-"} {
+		if strings.HasPrefix(name, p) {
+			return true
+		}
+	}
+	return false
+}
 
 // SpawnRequest — POST /api/v1/sessions/spawn.
 type SpawnRequest struct {
@@ -71,6 +103,13 @@ func (s *Server) handleSpawn(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusServiceUnavailable, "NO_NODE",
 			fmt.Sprintf("узел %s отключился", nodeID))
 		return
+	}
+	// Координаторная проверка: тестовая сессия — каталог в allowed_dirs узла.
+	if (req.Test || isTestSessionName(req.Name)) && req.Dir != "" {
+		if code, detail := checkTestDir(req.Dir, node.TestDirs); code != "" {
+			httpError(w, http.StatusBadRequest, code, detail)
+			return
+		}
 	}
 
 	newSID, err := sid.New()

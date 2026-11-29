@@ -65,6 +65,8 @@ type NodeInfo struct {
 	TmuxVersion string
 	OS          string
 	Sockets     []string
+	// TestDirs — разрешённые каталоги тестовых сессий узла (hello).
+	TestDirs    []string
 	Conn        NodeConn
 }
 

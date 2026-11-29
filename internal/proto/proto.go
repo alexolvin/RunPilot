@@ -33,8 +33,9 @@ const (
 	ResTmuxSessionExists = "TMUX_SESSION_EXISTS"
 	ResAgentNotFound = "AGENT_NOT_FOUND"
 	ResRespawned    = "RESPAWNED"
-	ResDirForbidden = "DIR_FORBIDDEN"
-	ResDirNotFound  = "DIR_NOT_FOUND"
+	ResDirForbidden   = "DIR_FORBIDDEN"
+	ResDirNotFound    = "DIR_NOT_FOUND"
+	ResTestDirsNotConfigured = "TEST_DIRS_NOT_CONFIGURED"
 	ResPrecheckFailed = "PRECHECK_FAILED" // W13 этап 7: предпроверка (409)
 	ResKilled         = "KILLED"
 	ResProcessChanged = "PROCESS_CHANGED"
@@ -149,6 +150,9 @@ type Msg struct {
 	OS          string   `json:"os,omitempty"`
 	Sockets     []string `json:"sockets,omitempty"`
 	Features    []string `json:"features,omitempty"` // proto 2: spawn/paste/pty/update/external/agent_run
+	// TestDirs — разрешённые каталоги тестовых сессий (node.tests.allowed_dirs)
+	// для проверки координатором (до диспатча).
+	TestDirs    []string `json:"test_dirs,omitempty"`
 
 	// panes
 	Panes []Pane `json:"panes,omitempty"`

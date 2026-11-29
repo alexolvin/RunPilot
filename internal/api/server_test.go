@@ -464,7 +464,8 @@ func TestHubDispatchRoundTrip(t *testing.T) {
 
 // test=true и каталог вне /mdisk/myhub/test → 400 DIR_FORBIDDEN (run).
 func TestRunTestDirForbidden(t *testing.T) {
-	ts, st, _ := testServer(t)
+	ts, st, hub := testServer(t)
+	hub.Register(&NodeInfo{Host: "h1", TestDirs: []string{"/mdisk/myhub/test"}})
 	// test=true, dir вне /mdisk/myhub/test → 400.
 	body := map[string]any{"name": "test-run", "host": "h1", "host_ip": "127.0.0.1", "profile": "qwen", "test": true, "dir": "/mdisk/myhub/RunPilot"}
 	status, m := doJSON(t, "POST", ts.URL+"/api/v1/run", body)

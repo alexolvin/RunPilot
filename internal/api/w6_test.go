@@ -593,30 +593,67 @@ func httpCode(t *testing.T, url string) int {
 	return resp.StatusCode
 }
 
-// Тестовая сессия (test=true) — координатор передаёт flag узлу.
-func TestSpawnTestSessionDirForbidden(t *testing.T) {
+// Тестовая сессия: координаторная проверка allowed_dirs + передача flag узлу.
+func TestSpawnTestSessionDirCheck(t *testing.T) {
 	ts, _, hub := testServer(t)
-	cap := addFakeNode(t, hub, "n1", proto.ResSpawned, "%0")
 
-	// test=true → координатор передаёт flag узлу (узел авторитетен).
+	// Узел с TestDirs — координаторная проверка проходит.
+	cap := addFakeNode(t, hub, "n1", proto.ResSpawned, "%0")
+	n1, _ := hub.Node("n1")
+	n1.TestDirs = []string{"/mdisk/myhub/test"}
+
+	// test=true, dir в TestDirs → 201, flag передан узлу.
 	resp, err := httpPostJSON(t, ts.URL+"/api/v1/sessions/spawn", map[string]any{
-		"name": "acc-ok", "dir": "/mdisk/myhub/test", "test": true})
+		"name": "acc-ok", "dir": "/mdisk/myhub/test", "node": "n1", "test": true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	io.Copy(io.Discard, resp.Body)
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusCreated {
-		t.Fatalf("test=true: %d, хочу 201", resp.StatusCode)
+		t.Fatalf("test=true allowed: %d, хочу 201", resp.StatusCode)
 	}
 	if !cap.Test {
 		t.Error("coordinator не передал test=true узлу")
 	}
 
-	// test=false → flag не передаётся (false = default).
-	cap2 := addFakeNode(t, hub, "n2", proto.ResSpawned, "%0")
+	// test=true, dir ВНЕ TestDirs → 400 DIR_FORBIDDEN.
 	resp, err = httpPostJSON(t, ts.URL+"/api/v1/sessions/spawn", map[string]any{
-		"name": "prod-sess", "dir": "/mdisk/myhub/RunPilot", "node": "n2"})
+		"name": "acc-bad", "dir": "/mdisk/myhub/RunPilot", "node": "n1", "test": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("test=true forbidden: %d, хочу 400 (%s)", resp.StatusCode, body)
+	}
+	if !strings.Contains(string(body), "DIR_FORBIDDEN") {
+		t.Fatalf("ожидал DIR_FORBIDDEN: %s", body)
+	}
+
+	// Узел без TestDirs (пусто) → 400 TEST_DIRS_NOT_CONFIGURED.
+	addFakeNode(t, hub, "n2", proto.ResSpawned, "%0")
+	resp, err = httpPostJSON(t, ts.URL+"/api/v1/sessions/spawn", map[string]any{
+		"name": "acc-nodirs", "dir": "/mdisk/myhub/test", "node": "n2", "test": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("пусто allowed_dirs: %d, хочу 400 (%s)", resp.StatusCode, body)
+	}
+	if !strings.Contains(string(body), "TEST_DIRS_NOT_CONFIGURED") {
+		t.Fatalf("ожидал TEST_DIRS_NOT_CONFIGURED: %s", body)
+	}
+
+	// test=false → без проверки, flag не передаётся.
+	cap2 := addFakeNode(t, hub, "n3", proto.ResSpawned, "%0")
+	n3, _ := hub.Node("n3")
+	n3.TestDirs = []string{"/mdisk/myhub/test"}
+	resp, err = httpPostJSON(t, ts.URL+"/api/v1/sessions/spawn", map[string]any{
+		"name": "prod-sess", "dir": "/anywhere", "node": "n3"})
 	if err != nil {
 		t.Fatal(err)
 	}

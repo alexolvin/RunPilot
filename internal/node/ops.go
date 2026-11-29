@@ -148,8 +148,12 @@ func isTestSession(name string, test bool) bool {
 }
 
 // validateTestDir — каталог тестовой сессии: должен быть в node.tests.allowed_dirs.
-// Пусто — DIR_FORBIDDEN (нет разрешённых каталогов).
+// Пусто — TEST_DIRS_NOT_CONFIGURED (тестовые сессии запрещены).
 func (n *Node) validateTestDir(dir string) string {
+	dirs := n.cfg.Node.Tests.AllowedDirs
+	if len(dirs) == 0 {
+		return proto.ResTestDirsNotConfigured
+	}
 	abs, err := filepath.Abs(dir)
 	if err != nil {
 		return proto.ResDirForbidden
@@ -158,11 +162,7 @@ func (n *Node) validateTestDir(dir string) string {
 		return proto.ResDirForbidden
 	}
 	if fi, err := os.Stat(abs); err != nil || !fi.IsDir() {
-		return proto.ResDirForbidden
-	}
-	dirs := n.cfg.Node.Tests.AllowedDirs
-	if len(dirs) == 0 {
-		return proto.ResDirForbidden
+		return proto.ResDirNotFound
 	}
 	for _, d := range dirs {
 		adr, err := filepath.Abs(expandTilde(d))

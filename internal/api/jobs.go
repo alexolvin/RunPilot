@@ -13,10 +13,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	"runpilot/internal/model"
@@ -106,11 +106,18 @@ func (s *Server) handleJobCreate(w http.ResponseWriter, r *http.Request) {
 	} else if req.Prefer != "" {
 		c = model.Constraint{Kind: model.ConstraintPrefer, Server: req.Prefer}
 	}
-	// Тестовая сессия (test=true) — только /mdisk/myhub/test.
-	if req.Test && req.Dir != "" && !strings.HasPrefix(req.Dir, testDirPrefix) {
-		httpError(w, http.StatusBadRequest, "DIR_FORBIDDEN",
-			"тестовая сессия: каталог вне "+testDirPrefix)
-		return
+	// Тестовая сессия — каталог в allowed_dirs узла (координаторная проверка).
+	if req.Test && req.Dir != "" {
+		node, ok := s.hub.Node(req.Host)
+		if !ok {
+			httpError(w, http.StatusServiceUnavailable, "NO_NODE",
+				fmt.Sprintf("узел %s не подключён", req.Host))
+			return
+		}
+		if code, detail := checkTestDir(req.Dir, node.TestDirs); code != "" {
+			httpError(w, http.StatusBadRequest, code, detail)
+			return
+		}
 	}
 
 	newSID, err := sid.New()

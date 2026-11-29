@@ -378,7 +378,7 @@ func Schema() []SettingField {
 		stringField("node.tmux_bin", "", "Узлы", "Путь к tmux",
 			"Абсолютный путь к tmux (пусто — tmux из PATH).", ApplyNextTick),
 		listField("node.tests.allowed_dirs", "Узлы", "Тестовые каталоги",
-			"Разрешённые каталоги для тестовых сессий (пусто — только project_roots).", ApplyNextTick),
+			"Разрешённые каталоги для тестовых сессий (пусто — тестовые сессии запрещены).", ApplyNextTick),
 		stringField("node.tests.socket", "", "Узлы", "Тестовый сокет",
 			"tmux-сокет для тестовых сессий (отдельный от default).", ApplyNextTick),
 		stringField("node.proxy_metrics_url", "", "Узлы", "Метрики прокси",

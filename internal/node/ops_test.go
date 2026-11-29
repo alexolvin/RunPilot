@@ -276,6 +276,98 @@ func TestSpawnTestSessionUsesRPTSocket(t *testing.T) {
 	}
 }
 
+// TestSpawnTestSessionDirsNotConfigured — пустые allowed_dirs →
+// TEST_DIRS_NOT_CONFIGURED.
+func TestSpawnTestSessionDirsNotConfigured(t *testing.T) {
+	dir := t.TempDir()
+	ex := &fakeExec{}
+	ex.respond = func(name string, args ...string) (string, error) {
+		return "", errors.New("unexpected")
+	}
+	n := newTestNode(t, ex)
+	n.SetProjectRoots([]string{dir})
+	// allowed_dirs пустой.
+	n.cfg.Node.Tests.AllowedDirs = []string{}
+
+	m := proto.New(proto.KindSpawn)
+	m.CmdID = "c1"
+	m.Name = "test-x"
+	m.Dir = dir
+	m.SID = "SS00000001"
+	m.Test = true
+	rep, _ := n.Handle(context.Background(), m)
+	if rep.Result != proto.ResTestDirsNotConfigured {
+		t.Fatalf("Result = %q, хочу TEST_DIRS_NOT_CONFIGURED (detail=%q)", rep.Result, rep.Detail)
+	}
+}
+
+// TestSpawnTestSessionPathTraversal — /allowed/../outside → DIR_FORBIDDEN.
+func TestSpawnTestSessionPathTraversal(t *testing.T) {
+	root := t.TempDir()
+	allowed := filepath.Join(root, "test")
+	outside := filepath.Join(root, "outside")
+	for _, d := range []string{allowed, outside} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ex := &fakeExec{}
+	ex.respond = func(name string, args ...string) (string, error) {
+		return "", errors.New("unexpected")
+	}
+	n := newTestNode(t, ex)
+	n.SetProjectRoots([]string{root})
+	n.cfg.Node.Tests.AllowedDirs = []string{allowed}
+
+	// Запрашиваем outside через ../ из allowed.
+	m := proto.New(proto.KindSpawn)
+	m.CmdID = "c1"
+	m.Name = "test-trav"
+	m.Dir = filepath.Join(allowed, "..", "outside")
+	m.SID = "SS00000002"
+	m.Test = true
+	rep, _ := n.Handle(context.Background(), m)
+	if rep.Result != proto.ResDirForbidden {
+		t.Fatalf("Result = %q, хочу DIR_FORBIDDEN (detail=%q)", rep.Result, rep.Detail)
+	}
+}
+
+// TestSpawnTestSessionSymlinkEscape — симлинк из allowed каталога, указывающий
+// наружу → DIR_FORBIDDEN.
+func TestSpawnTestSessionSymlinkEscape(t *testing.T) {
+	root := t.TempDir()
+	allowed := filepath.Join(root, "test")
+	outside := filepath.Join(root, "outside")
+	for _, d := range []string{allowed, outside} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Симлинк в allowed → outside.
+	link := filepath.Join(allowed, "leak")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Skipf("symlink: %v", err)
+	}
+	ex := &fakeExec{}
+	ex.respond = func(name string, args ...string) (string, error) {
+		return "", errors.New("unexpected")
+	}
+	n := newTestNode(t, ex)
+	n.SetProjectRoots([]string{root})
+	n.cfg.Node.Tests.AllowedDirs = []string{allowed}
+
+	m := proto.New(proto.KindSpawn)
+	m.CmdID = "c1"
+	m.Name = "test-sym"
+	m.Dir = link // симлинк в allowed, но указывает на outside
+	m.SID = "SS00000003"
+	m.Test = true
+	rep, _ := n.Handle(context.Background(), m)
+	if rep.Result != proto.ResDirForbidden {
+		t.Fatalf("Result = %q, хочу DIR_FORBIDDEN (detail=%q)", rep.Result, rep.Detail)
+	}
+}
+
 // --- list_dirs ---
 
 func TestListDirs(t *testing.T) {

@@ -256,10 +256,11 @@ func TestJobFinish(t *testing.T) {
 
 // test=true и каталог вне /mdisk/myhub/test → 400 DIR_FORBIDDEN (exec).
 func TestJobCreateTestDirForbidden(t *testing.T) {
-	ts, st, _ := jobTestServer(t, "")
+	ts, st, srv := jobTestServer(t, "")
+	srv.hub.Register(&NodeInfo{Host: "h1", TestDirs: []string{"/mdisk/myhub/test"}})
 	// test=true, dir вне /mdisk/myhub/test → 400.
 	status, out := jobReq(t, ts, "", http.MethodPost, "/api/v1/jobs",
-		map[string]any{"name": "test-exec", "dir": "/mdisk/myhub/RunPilot", "test": true})
+		map[string]any{"name": "test-exec", "host": "h1", "dir": "/mdisk/myhub/RunPilot", "test": true})
 	if status != http.StatusBadRequest || out["code"] != "DIR_FORBIDDEN" {
 		t.Fatalf("exec test=true dir=/mdisk/myhub/RunPilot = %d %v, хочу 400 DIR_FORBIDDEN", status, out)
 	}
@@ -269,13 +270,13 @@ func TestJobCreateTestDirForbidden(t *testing.T) {
 	}
 	// test=true, dir=/mdisk/myhub/test → 201.
 	status, _ = jobReq(t, ts, "", http.MethodPost, "/api/v1/jobs",
-		map[string]any{"name": "test-exec-ok", "dir": "/mdisk/myhub/test", "test": true})
+		map[string]any{"name": "test-exec-ok", "host": "h1", "dir": "/mdisk/myhub/test", "test": true})
 	if status != http.StatusCreated {
 		t.Fatalf("exec test=true dir=/mdisk/myhub/test = %d, хочу 201", status)
 	}
 	// test=false, dir=/mdisk/myhub/RunPilot → 201 (обычная сессия).
 	status, _ = jobReq(t, ts, "", http.MethodPost, "/api/v1/jobs",
-		map[string]any{"name": "normal-exec", "dir": "/mdisk/myhub/RunPilot"})
+		map[string]any{"name": "normal-exec", "host": "h1", "dir": "/mdisk/myhub/RunPilot"})
 	if status != http.StatusCreated {
 		t.Fatalf("exec test=false dir=/mdisk/myhub/RunPilot = %d, хочу 201", status)
 	}
