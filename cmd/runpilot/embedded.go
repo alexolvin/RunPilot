@@ -74,6 +74,7 @@ func embeddedNode(ctx context.Context, srv *api.Server, hub *api.Hub,
 		TmuxVersion: node.TmuxVersion(ctx, ex),
 		OS:          node.OS(),
 		Sockets:     cfg.Node.TmuxSockets,
+		TestDirs:      cfg.Node.Tests.AllowedDirs,
 		Conn:        im,
 	}
 	nodeID := info.ID()
