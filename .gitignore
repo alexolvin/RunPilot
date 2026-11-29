@@ -1,5 +1,6 @@
 # --- build output / binaries ---
 /runpilot
+/runpilot-debug
 /runpilot-mockcoder
 /runpilot-stand
 /runpilot-fakellm
