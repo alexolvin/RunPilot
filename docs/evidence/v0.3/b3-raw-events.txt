@@ -1,0 +1,15 @@
+=== RUN   TestB3QueueHoldHandoff
+    te_test.go:360: B3 [held] B: state=QUEUED queue_reason="no_up_server"
+    te_test.go:373: B3 [leased] B: state=DISPATCHING lease_slot=1 (слот освобождён A → выдан B)
+    te_test.go:377: B3 RAW_EVENTS n=8
+    te_test.go:379: B3 EV 01 kind=QUEUE_SKIP sid=B server= payload={"prev":"","reason":"no_up_server"}
+    te_test.go:379: B3 EV 02 kind=LEASE_RELEASE sid=A server=s payload={"reason":"AGENT_EXITED","server":"s","slot":1}
+    te_test.go:379: B3 EV 03 kind=TURN_END sid=A server=s payload={"outcome":"LOST","requests":0,"turn_id":1}
+    te_test.go:379: B3 EV 04 kind=SESSION_STATE sid=A server= payload={"from":"RUNNING","to":"HOLD"}
+    te_test.go:379: B3 EV 05 kind=HOLD sid=A server= payload={"reason":"AGENT_EXITED"}
+    te_test.go:379: B3 EV 06 kind=SESSION_STATE sid=B server= payload={"from":"QUEUED","to":"DISPATCHING"}
+    te_test.go:379: B3 EV 07 kind=LEASE_GRANT sid=B server=s payload={"candidates":["s"],"origin":"DISPATCH","rule":"priority","server":"s","slot":1}
+    te_test.go:379: B3 EV 08 kind=DISPATCH sid=B server=s payload={"expect_hash":1,"mode":"submit","pane_id":"p-B"}
+--- PASS: TestB3QueueHoldHandoff (0.04s)
+PASS
+ok  	runpilot/internal/scheduler	0.043s

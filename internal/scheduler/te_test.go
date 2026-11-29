@@ -336,6 +336,50 @@ func TestTE_C7(t *testing.T) {
 
 // TestTE_N2 — узел вернулся: после NodeLost+снимания аренды и NodeSeen
 // оператор resume → сессия снова выдана в аренду.
+// TestB3QueueHoldHandoff — Б3: две сессии на одном сервере (1 слот). A держит
+// слот (аренда), B в очереди (eligible) и УДЕРЖИВАЕТСЯ (нет аренды, есть
+// ineligible_reason). После освобождения слота A (AgentExit) B получает аренду
+// в том же слоте. Сырые события (EventList) дампятся через t.Log для фиксации
+// в evidence (docs/evidence/v0.3/b3-raw-events.txt).
+func TestB3QueueHoldHandoff(t *testing.T) {
+	h := newHarn(t, []ServerView{srv("s", 10, 1)}) // 1 слот
+	runningWithLease(t, h, "A", "host", "s")        // A: RUNNING + аренда слота 1
+	h.addSession("B", "B", "host", model.SessionQueued, model.ClassNormal, model.NoConstraint)
+	h.idlePane("B", "host")
+	h.enqueue("B", model.ClassNormal, model.NoConstraint, model.QueueModeSubmit)
+
+	// Блок 1: B удерживается в очереди — слот занят A, аренды у B нет.
+	h.advance(3 * time.Second)
+	h.tick()
+	if _, ok := h.leaseOf("B"); ok {
+		t.Fatalf("B получил аренду, пока A держит слот (слотов 1)")
+	}
+	if reason := h.queueReason("B"); reason == "" {
+		t.Fatalf("B в очереди без ineligible_reason: удержание в гейтвее не зафиксировано")
+	}
+	t.Logf("B3 [held] B: state=%s queue_reason=%q", h.sessionState("B"), h.queueReason("B"))
+
+	// Блок 2: A завершает ход (AgentExit) — аренда A освобождается.
+	h.sch.AgentExit("A", 137)
+	h.advance(3 * time.Second)
+	h.tick()
+	ls, ok := h.leaseOf("B")
+	if !ok {
+		t.Fatalf("B не получил аренду после освобождения слота A")
+	}
+	if st := h.sessionState("B"); st != model.SessionRunning && st != model.SessionDispatching {
+		t.Fatalf("B: state=%s, хочу RUNNING/DISPATCHING (дизпатч после освобождения слота)", st)
+	}
+	t.Logf("B3 [leased] B: state=%s lease_slot=%d (слот освобождён A → выдан B)", h.sessionState("B"), ls.Slot)
+
+	// Сырые события: вся EventList (kind, sid, server, payload).
+	evs, _ := h.st.EventList(0, 200)
+	t.Logf("B3 RAW_EVENTS n=%d", len(evs))
+	for i, e := range evs {
+		t.Logf("B3 EV %02d kind=%s sid=%s server=%s payload=%s", i+1, e.Kind, e.SID, e.Server, string(e.Payload))
+	}
+}
+
 func TestTE_N2(t *testing.T) {
 	h := newHarn(t, []ServerView{srv("s", 10, 1)})
 	runningWithLease(t, h, "s1", "h1", "s")
