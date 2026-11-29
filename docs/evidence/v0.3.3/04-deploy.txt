@@ -1,28 +1,105 @@
-Задача 4: Deploy at 0 leases
+Задача 3: Deploy at 0 leases — coordinator + все узлы (syre v0.3.3)
 
-UTC: 2026-11-29 17:50–17:54
+Время (UTC):
+  сборка:         2026-11-29 18:33:24
+  координатор:    2026-11-29 18:33:32 → 18:33:35
+  узел 3p14:      2026-11-29 18:34:47 → 18:35:07
+  узел admin:     2026-11-29 18:35:13 → 18:35:20
+  узел botagent:  2026-11-29 18:35:32 → 18:35:39
+  vcs-захват:     2026-11-29 18:35:49
 
-Бинарник:
-  vcs.revision: e916b72200451658ac7d6af15c5e4a6ebd23be42
-  vcs.modified: false
-  sha256: a5335dc65ae3963c474e89260cc25149fe540d80a3ca18adaefb0701eef7d220
+Финальный код HEAD: b2ab09781ef42622ae8233d03537c53e9182bb59
+  (git --no-pager log -1 → b2ab097 «Гейтве: DisableKeepAlives — каждый запрос на своём соединении»)
 
-Гейт «0 активных аренд»: active_leases=0 (http://100.95.195.40:8788)
+Бинарник (сборка make build из чистого дерева, ./runpilot):
+  go version -m ./runpilot:
+        build   vcs.revision=b2ab09781ef42622ae8233d03537c53e9182bb59
+        build   vcs.time=2026-11-29T18:32:07Z
+        build   vcs.modified=false
+  sha256: b663a4d8db253ee62b47640c27191f8ef30a7292c5cc42c282edfdeac9761790
 
-Координатор (vzu5-wall):
-  deploy-coordinator.sh ./runpilot → PASS
-  бэкап: /home/user/.local/bin/runpilot.bak-20261129T175034Z
-  dist_dir: /home/user/.local/share/runpilot/dist/runpilot (sha256 совпадает)
+--------------------------------------------------------------------
+Координатор (vzu5-wall) — deploy/deploy-coordinator.sh ./runpilot:
+--------------------------------------------------------------------
+гейт «0 активных аренд»: active_leases=0 (http://100.95.195.40:8788)
+vcs.revision: b2ab09781ef42622ae8233d03537c53e9182bb59
+vcs.modified: false
+бэкап: /home/user/.local/bin/runpilot.bak-20261129T183332Z
+бинарник: b663a4d8db253ee62b47640c27191f8ef30a7292c5cc42c282edfdeac9761790
+dist_dir : /home/user/.local/share/runpilot/dist/runpilot (sha256 b663a4d8db253ee62b47640c27191f8ef30a7292c5cc42c282edfdeac9761790)
 
-Узлы (upgrade-node.sh, LOCAL_BIN режим):
-  3p14-aaa (user):       PASS  бэкап /home/user/.local/bin/runpilot.bak-20261129T175115Z
-  vzu5-big (admin):      PASS  бэкап /home/admin/.local/bin/runpilot.bak-20261129T175403Z
-  vzu5-big (botagent):   PASS  бэкап /home/botagent/.local/bin/runpilot.bak-20261129T175441Z
+==================================================
+ИТОГ: PASS
+  vcs.revision: b2ab09781ef42622ae8233d03537c53e9182bb59
+  бинарник    : /home/user/.local/bin/runpilot
+  dist_dir    : /home/user/.local/share/runpilot/dist/runpilot
+  бэкап       : /home/user/.local/bin/runpilot.bak-20261129T183332Z
+==================================================
 
-Пост-выкат (17:54 UTC):
-  Координатор видит 4 узла, все active:
-    vzu5-wall (user)
-    vzu5-big (admin)
-    vzu5-big (botagent)
-    3p14-aaa (user)
-  active_leases=0
+--------------------------------------------------------------------
+Узлы — deploy/upgrade-node.sh <sha> <coord_host> (LOCAL_BIN режим:
+scp координатор→узел, бинарник ставится только при совпадении SHA256):
+--------------------------------------------------------------------
+3p14-aaa (user@100.124.155.106):
+==> 2/6 сверка SHA256
+    ожидаемо: b663a4d8db253ee62b47640c27191f8ef30a7292c5cc42c282edfdeac9761790
+    фактично: b663a4d8db253ee62b47640c27191f8ef30a7292c5cc42c282edfdeac9761790
+==> 3/6 предпроверка: doctor новым бинарником (до замены)
+    PASS
+==> 4/6 бэкап + атомарная замена: /home/user/.local/bin/runpilot
+    бэкап: /home/user/.local/bin/runpilot.bak-20261129T183503Z
+    версия: b2ab09781ef42622ae8233d03537c53e9182bb59
+==> 5/6 рестарт: runpilot-node
+    runpilot-node: active
+ИТОГ: PASS
+
+vzu5-big (admin@100.126.222.23):
+==> 2/6 сверка SHA256  (oжидаемо/фактично = b663a4d8…90)
+==> 3/6 предпроверка: doctor новым бинарником (до замены)
+    PASS
+==> 4/6 бэкап + атомарная замена: /home/admin/.local/bin/runpilot
+    бэкап: /home/admin/.local/bin/runpilot.bak-20261129T183517Z
+    версия: 2026.12.46   (на узле нет go — версия из `runpilot version`)
+==> 5/6 рестарт: runpilot-node
+    runpilot-node: active
+ИТОГ: PASS
+
+vzu5-big (botagent@100.126.222.23):
+==> 2/6 сверка SHA256  (oжидаемо/фактично = b663a4d8…90)
+==> 3/6 предпроверка: doctor новым бинарником (до замены)
+    PASS
+==> 4/6 бэкап + атомарная замена: /home/botagent/.local/bin/runpilot
+    бэкап: /home/botagent/.local/bin/runpilot.bak-20261129T183536Z
+    версия: b2ab09781ef42622ae8233d03537c53e9182bb59
+==> 5/6 рестарт: runpilot-node
+    runpilot-node: active
+ИТОГ: PASS
+
+--------------------------------------------------------------------
+go version -m | grep vcs — координатор + бинарники узлов (18:35:49 UTC):
+--------------------------------------------------------------------
+coordinator (vzu5-wall) /home/user/.local/bin/runpilot:
+        build   vcs=git
+        build   vcs.revision=b2ab09781ef42622ae8233d03537c53e9182bb59
+        build   vcs.time=2026-11-29T18:32:07Z
+        build   vcs.modified=false
+node 3p14-aaa (user) /home/user/.local/bin/runpilot:
+        build   vcs=git
+        build   vcs.revision=b2ab09781ef42622ae8233d03537c53e9182bb59
+        build   vcs.time=2026-11-29T18:32:07Z
+        build   vcs.modified=false
+node vzu5-big (botagent) /home/botagent/.local/bin/runpilot:
+        build   vcs=git
+        build   vcs.revision=b2ab09781ef42622ae8233d03537c53e9182bb59
+        build   vcs.time=2026-11-29T18:32:07Z
+        build   vcs.modified=false
+node vzu5-big (admin) /home/admin/.local/bin/runpilot:
+    (на узле нет go — бинарник скопирован на координатор, sha256 совпадает:
+     b663a4d8db253ee62b47640c27191f8ef30a7292c5cc42c282edfdeac9761790)
+        build   vcs=git
+        build   vcs.revision=b2ab09781ef42622ae8233d03537c53e9182bb59
+        build   vcs.time=2026-11-29T18:32:07Z
+        build   vcs.modified=false
+
+ИТОГ: 4/4 бинарника = финальный HEAD b2ab09781ef…, vcs.modified=false.
+Гейт «0 активных аренд» пройден (active_leases=0) до выката координатора.
