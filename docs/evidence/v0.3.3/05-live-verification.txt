@@ -1,0 +1,68 @@
+Задача 5: Live verification on vzu5-big:botagent
+
+UTC: 2026-11-29 18:58–18:59
+
+Координатор: http://100.95.195.40:8788
+Узел: vzu5-big:botagent (100.126.222.23)
+node.tests.allowed_dirs: [/home/botagent/rp-test]
+
+--- tmux -L rp-test ls (before) ---
+no server running on /tmp/tmux-1001/rp-test
+--- tmux -L default ls (before) ---
+no server running on /tmp/tmux-1001/default
+
+--- S2: spawn a4-guard dir=/srv/botboss (не в allowed_dirs) ---
+$ curl -sS -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+    -d '{"name":"a4-guard","node":"vzu5-big:botagent","dir":"/srv/botboss","test":true,"profile":"qwen"}' \
+    http://100.95.195.40:8788/api/v1/sessions/spawn
+HTTP 400
+{"code":"DIR_FORBIDDEN","detail":"каталог /srv/botboss вне разрешённых тестовых каталогов"}
+
+--- S3: spawn a4-guard без dir (ожидается DIR_REQUIRED) ---
+$ curl -sS -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+    -d '{"name":"a4-guard","node":"vzu5-big:botagent","test":true,"profile":"qwen"}' \
+    http://100.95.195.40:8788/api/v1/sessions/spawn
+HTTP 400
+{"code":"DIR_REQUIRED","detail":"каталог обязателен для тестовой сессии"}
+
+--- S4: run a4-guard2 (префикс a4-, без test=true) dir=/srv/botboss ---
+$ curl -sS -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+    -d '{"name":"a4-guard2","host":"vzu5-big:botagent","dir":"/srv/botboss","profile":"qwen"}' \
+    http://100.95.195.40:8788/api/v1/run
+HTTP 400
+{"code":"DIR_FORBIDDEN","detail":"каталог /srv/botboss вне разрешённых тестовых каталогов"}
+
+--- S5: spawn a4-guard dir=/home/botagent/rp-test (допустимый каталог) ---
+$ curl -sS -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+    -d '{"name":"a4-guard","node":"vzu5-big:botagent","dir":"/home/botagent/rp-test","test":true,"profile":"qwen"}' \
+    http://100.95.195.40:8788/api/v1/sessions/spawn
+HTTP 201
+{"name":"a4-guard","node":"vzu5-big:botagent","pane":"%0","sid":"3S6749RVVE"}
+
+--- tmux -L rp-test ls (после spawn) ---
+a4-guard: 1 windows (created Sun Nov 29 18:58:36 2026)
+--- tmux -L default ls (после spawn) ---
+no server running on /tmp/tmux-1001/default
+
+--- S6: close /close 3S6749RVVE ---
+$ curl -sS -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+    -d '{"line":"/close 3S6749RVVE"}' \
+    http://100.95.195.40:8788/api/v1/command
+HTTP 200
+{"code":"OK","text":"закрыта: "}
+
+Сессия удалена из состояния координатора (GET /state → не найдена).
+
+--- tmux -L rp-test ls (final, после kill-session) ---
+no server running on /tmp/tmux-1001/rp-test
+--- tmux -L default ls (final) ---
+no server running on /tmp/tmux-1001/default
+
+default не тронут (no server running) — тестовые сессии не попадают на default-сокет.
+
+ИТОГ: 5/5 сценариев PASS.
+  S2: DIR_FORBIDDEN ✓
+  S3: DIR_REQUIRED  ✓
+  S4: DIR_FORBIDDEN (по имени, без test=true) ✓
+  S5: SPAWNED, tmux на rp-test ✓
+  S6: close → сессия удалена из координатора, default нетронут ✓
