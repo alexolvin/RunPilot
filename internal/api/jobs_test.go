@@ -257,10 +257,10 @@ func TestJobFinish(t *testing.T) {
 // test=true и каталог вне /mdisk/myhub/test → 400 DIR_FORBIDDEN (exec).
 func TestJobCreateTestDirForbidden(t *testing.T) {
 	ts, st, srv := jobTestServer(t, "")
-	srv.hub.Register(&NodeInfo{Host: "h1", TestDirs: []string{"/mdisk/myhub/test"}})
+	srv.hub.Register(&NodeInfo{Host: "h1", OsUser: "osuser", TestDirs: []string{"/mdisk/myhub/test"}})
 	// test=true, dir вне /mdisk/myhub/test → 400.
 	status, out := jobReq(t, ts, "", http.MethodPost, "/api/v1/jobs",
-		map[string]any{"name": "test-exec", "host": "h1", "dir": "/mdisk/myhub/RunPilot", "test": true})
+		map[string]any{"name": "test-exec", "host": "h1:osuser", "dir": "/mdisk/myhub/RunPilot", "test": true})
 	if status != http.StatusBadRequest || out["code"] != "DIR_FORBIDDEN" {
 		t.Fatalf("exec test=true dir=/mdisk/myhub/RunPilot = %d %v, хочу 400 DIR_FORBIDDEN", status, out)
 	}
@@ -270,14 +270,57 @@ func TestJobCreateTestDirForbidden(t *testing.T) {
 	}
 	// test=true, dir=/mdisk/myhub/test → 201.
 	status, _ = jobReq(t, ts, "", http.MethodPost, "/api/v1/jobs",
-		map[string]any{"name": "test-exec-ok", "host": "h1", "dir": "/mdisk/myhub/test", "test": true})
+		map[string]any{"name": "test-exec-ok", "host": "h1:osuser", "dir": "/mdisk/myhub/test", "test": true})
 	if status != http.StatusCreated {
 		t.Fatalf("exec test=true dir=/mdisk/myhub/test = %d, хочу 201", status)
 	}
 	// test=false, dir=/mdisk/myhub/RunPilot → 201 (обычная сессия).
 	status, _ = jobReq(t, ts, "", http.MethodPost, "/api/v1/jobs",
-		map[string]any{"name": "normal-exec", "host": "h1", "dir": "/mdisk/myhub/RunPilot"})
+		map[string]any{"name": "normal-exec", "host": "h1:osuser", "dir": "/mdisk/myhub/RunPilot"})
 	if status != http.StatusCreated {
 		t.Fatalf("exec test=false dir=/mdisk/myhub/RunPilot = %d, хочу 201", status)
+	}
+}
+
+// Пустой Dir у тестовой сессии (jobs) → 400 DIR_REQUIRED.
+func TestJobCreateTestSessionEmptyDir(t *testing.T) {
+	ts, _, srv := jobTestServer(t, "")
+	srv.hub.Register(&NodeInfo{Host: "h1", OsUser: "osuser", TestDirs: []string{"/mdisk/myhub/test"}})
+	// test=true, dir="" → 400 DIR_REQUIRED.
+	status, out := jobReq(t, ts, "", http.MethodPost, "/api/v1/jobs",
+		map[string]any{"name": "test-empty", "host": "h1:osuser", "dir": "", "test": true})
+	if status != http.StatusBadRequest || out["code"] != "DIR_REQUIRED" {
+		t.Fatalf("exec test=true dir='': %d %v, хочу 400 DIR_REQUIRED", status, out)
+	}
+	// Тестовое имя (pref "a4-"), dir="" → 400 DIR_REQUIRED.
+	status, out = jobReq(t, ts, "", http.MethodPost, "/api/v1/jobs",
+		map[string]any{"name": "a4-empty", "host": "h1:osuser", "dir": ""})
+	if status != http.StatusBadRequest || out["code"] != "DIR_REQUIRED" {
+		t.Fatalf("exec name=a4-* dir='': %d %v, хочу 400 DIR_REQUIRED", status, out)
+	}
+}
+
+// Тестовое имя без test=true (jobs) → проверка каталога как тестовая.
+func TestJobCreateTestNameWithoutFlag(t *testing.T) {
+	ts, st, srv := jobTestServer(t, "")
+	srv.hub.Register(&NodeInfo{Host: "h1", OsUser: "osuser", TestDirs: []string{"/mdisk/myhub/test"}})
+	// name="diag-noflag" (pref "diag-"), test=false, dir вне TestDirs → 400 DIR_FORBIDDEN.
+	status, out := jobReq(t, ts, "", http.MethodPost, "/api/v1/jobs",
+		map[string]any{"name": "diag-noflag", "host": "h1:osuser", "dir": "/mdisk/myhub/RunPilot"})
+	if status != http.StatusBadRequest || out["code"] != "DIR_FORBIDDEN" {
+		t.Fatalf("exec name=diag-* dir=вне: %d %v, хочу 400 DIR_FORBIDDEN", status, out)
+	}
+	if live, err := st.FindLiveByName("diag-noflag"); err == nil && live.SID != "" {
+		t.Error("diag-noflag: сессия не должна быть создана")
+	}
+}
+
+// Неподключённый узел (jobs) → 503 NO_NODE.
+func TestJobCreateNonExistentNode(t *testing.T) {
+	ts, _, _ := jobTestServer(t, "")
+	status, out := jobReq(t, ts, "", http.MethodPost, "/api/v1/jobs",
+		map[string]any{"name": "test-nx", "host": "ghost:osuser", "dir": "/mdisk/myhub/test", "test": true})
+	if status != http.StatusServiceUnavailable || out["code"] != "NO_NODE" {
+		t.Fatalf("exec host=ghost:osuser: %d %v, хочу 503 NO_NODE", status, out)
 	}
 }

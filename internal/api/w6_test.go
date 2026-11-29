@@ -666,3 +666,41 @@ func TestSpawnTestSessionDirCheck(t *testing.T) {
 		t.Error("coordinator передал test=true без причины")
 	}
 }
+
+// Пустой Dir у тестовой сессии (spawn) → 400 DIR_REQUIRED.
+func TestSpawnTestSessionEmptyDir(t *testing.T) {
+	ts, _, hub := testServer(t)
+	addFakeNode(t, hub, "n1", proto.ResSpawned, "%0")
+	n1, _ := hub.Node("n1")
+	n1.TestDirs = []string{"/mdisk/myhub/test"}
+
+	// test=true, dir="" → 400 DIR_REQUIRED.
+	resp, err := httpPostJSON(t, ts.URL+"/api/v1/sessions/spawn", map[string]any{
+		"name": "acc-empty", "dir": "", "node": "n1", "test": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("spawn test=true dir='': %d, хочу 400 (%s)", resp.StatusCode, body)
+	}
+	if !strings.Contains(string(body), "DIR_REQUIRED") {
+		t.Fatalf("ожидал DIR_REQUIRED: %s", body)
+	}
+
+	// Тестовое имя (pref "a4-"), dir="" → 400 DIR_REQUIRED.
+	resp, err = httpPostJSON(t, ts.URL+"/api/v1/sessions/spawn", map[string]any{
+		"name": "a4-empty", "dir": "", "node": "n1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("spawn name=a4-* dir='': %d, хочу 400 (%s)", resp.StatusCode, body)
+	}
+	if !strings.Contains(string(body), "DIR_REQUIRED") {
+		t.Fatalf("ожидал DIR_REQUIRED: %s", body)
+	}
+}

@@ -465,9 +465,9 @@ func TestHubDispatchRoundTrip(t *testing.T) {
 // test=true и каталог вне /mdisk/myhub/test → 400 DIR_FORBIDDEN (run).
 func TestRunTestDirForbidden(t *testing.T) {
 	ts, st, hub := testServer(t)
-	hub.Register(&NodeInfo{Host: "h1", TestDirs: []string{"/mdisk/myhub/test"}})
+	hub.Register(&NodeInfo{Host: "h1", OsUser: "osuser", TestDirs: []string{"/mdisk/myhub/test"}})
 	// test=true, dir вне /mdisk/myhub/test → 400.
-	body := map[string]any{"name": "test-run", "host": "h1", "host_ip": "127.0.0.1", "profile": "qwen", "test": true, "dir": "/mdisk/myhub/RunPilot"}
+	body := map[string]any{"name": "test-run", "host": "h1:osuser", "host_ip": "127.0.0.1", "profile": "qwen", "test": true, "dir": "/mdisk/myhub/RunPilot"}
 	status, m := doJSON(t, "POST", ts.URL+"/api/v1/run", body)
 	if status != http.StatusBadRequest || m["code"] != "DIR_FORBIDDEN" {
 		t.Fatalf("run test=true dir=/mdisk/myhub/RunPilot = %d %v, хочу 400 DIR_FORBIDDEN", status, m)
@@ -477,15 +477,58 @@ func TestRunTestDirForbidden(t *testing.T) {
 		t.Error("test-run: сессия не должна быть создана")
 	}
 	// test=true, dir=/mdisk/myhub/test → 201.
-	body = map[string]any{"name": "test-run-ok", "host": "h1", "host_ip": "127.0.0.1", "profile": "qwen", "test": true, "dir": "/mdisk/myhub/test"}
+	body = map[string]any{"name": "test-run-ok", "host": "h1:osuser", "host_ip": "127.0.0.1", "profile": "qwen", "test": true, "dir": "/mdisk/myhub/test"}
 	status, _ = doJSON(t, "POST", ts.URL+"/api/v1/run", body)
 	if status != http.StatusCreated {
 		t.Fatalf("run test=true dir=/mdisk/myhub/test = %d, хочу 201", status)
 	}
 	// test=false, dir=/mdisk/myhub/RunPilot → 201 (обычная сессия).
-	body = map[string]any{"name": "normal-run", "host": "h1", "host_ip": "127.0.0.1", "profile": "qwen", "dir": "/mdisk/myhub/RunPilot"}
+	body = map[string]any{"name": "normal-run", "host": "h1:osuser", "host_ip": "127.0.0.1", "profile": "qwen", "dir": "/mdisk/myhub/RunPilot"}
 	status, _ = doJSON(t, "POST", ts.URL+"/api/v1/run", body)
 	if status != http.StatusCreated {
 		t.Fatalf("run test=false dir=/mdisk/myhub/RunPilot = %d, хочу 201", status)
+	}
+}
+
+// Пустой Dir у тестовой сессии (run) → 400 DIR_REQUIRED.
+func TestRunTestSessionEmptyDir(t *testing.T) {
+	ts, _, hub := testServer(t)
+	hub.Register(&NodeInfo{Host: "h1", OsUser: "osuser", TestDirs: []string{"/mdisk/myhub/test"}})
+	// test=true, dir="" → 400 DIR_REQUIRED.
+	body := map[string]any{"name": "test-empty", "host": "h1:osuser", "host_ip": "127.0.0.1", "profile": "qwen", "test": true, "dir": ""}
+	status, m := doJSON(t, "POST", ts.URL+"/api/v1/run", body)
+	if status != http.StatusBadRequest || m["code"] != "DIR_REQUIRED" {
+		t.Fatalf("run test=true dir='': %d %v, хочу 400 DIR_REQUIRED", status, m)
+	}
+	// Тестовое имя (pref "a4-"), dir="" → 400 DIR_REQUIRED.
+	body = map[string]any{"name": "a4-empty", "host": "h1:osuser", "host_ip": "127.0.0.1", "profile": "qwen", "dir": ""}
+	status, m = doJSON(t, "POST", ts.URL+"/api/v1/run", body)
+	if status != http.StatusBadRequest || m["code"] != "DIR_REQUIRED" {
+		t.Fatalf("run name=a4-* dir='': %d %v, хочу 400 DIR_REQUIRED", status, m)
+	}
+}
+
+// Тестовое имя без test=true (run) → проверка каталога как тестовая.
+func TestRunTestNameWithoutFlag(t *testing.T) {
+	ts, st, hub := testServer(t)
+	hub.Register(&NodeInfo{Host: "h1", OsUser: "osuser", TestDirs: []string{"/mdisk/myhub/test"}})
+	// name="test-noflag" (pref "test-"), test=false, dir вне TestDirs → 400 DIR_FORBIDDEN.
+	body := map[string]any{"name": "test-noflag", "host": "h1:osuser", "host_ip": "127.0.0.1", "profile": "qwen", "dir": "/mdisk/myhub/RunPilot"}
+	status, m := doJSON(t, "POST", ts.URL+"/api/v1/run", body)
+	if status != http.StatusBadRequest || m["code"] != "DIR_FORBIDDEN" {
+		t.Fatalf("run name=test-* dir=вне: %d %v, хочу 400 DIR_FORBIDDEN", status, m)
+	}
+	if live, err := st.FindLiveByName("test-noflag"); err == nil && live.SID != "" {
+		t.Error("test-noflag: сессия не должна быть создана")
+	}
+}
+
+// Неподключённый узел (run) → 503 NO_NODE.
+func TestRunNonExistentNode(t *testing.T) {
+	ts, _, _ := testServer(t)
+	body := map[string]any{"name": "test-nx", "host": "ghost:osuser", "host_ip": "127.0.0.1", "profile": "qwen", "test": true, "dir": "/mdisk/myhub/test"}
+	status, m := doJSON(t, "POST", ts.URL+"/api/v1/run", body)
+	if status != http.StatusServiceUnavailable || m["code"] != "NO_NODE" {
+		t.Fatalf("run host=ghost:osuser: %d %v, хочу 503 NO_NODE", status, m)
 	}
 }

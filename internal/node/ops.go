@@ -134,17 +134,12 @@ func (n *Node) testSocket() string {
 	return "rp-test"
 }
 
-// testSession — тестовая сессия: flag или префикс имени.
+// testSession — тестовая сессия: flag или префикс имени (единый список в proto).
 func isTestSession(name string, test bool) bool {
 	if test {
 		return true
 	}
-	for _, p := range []string{"acc-", "test-", "diag-", "hold-", "a4-"} {
-		if strings.HasPrefix(name, p) {
-			return true
-		}
-	}
-	return false
+	return proto.IsTestSessionName(name)
 }
 
 // validateTestDir — каталог тестовой сессии: должен быть в node.tests.allowed_dirs.
@@ -184,10 +179,13 @@ func (n *Node) spawn(ctx context.Context, m proto.Msg) (*Reply, error) {
 	if m.Agent != "" && m.Agent != n.prof.Name {
 		return &Reply{CmdID: m.CmdID, Result: proto.ResAgentNotFound, Detail: m.Agent}, nil
 	}
+	test := isTestSession(m.Name, m.Test)
+	if test && m.Dir == "" {
+		return &Reply{CmdID: m.CmdID, Result: proto.ResDirRequired, Detail: "каталог обязателен для тестовой сессии"}, nil
+	}
 	if code := n.validateDir(m.Dir); code != "" {
 		return &Reply{CmdID: m.CmdID, Result: code, Detail: m.Dir}, nil
 	}
-	test := isTestSession(m.Name, m.Test)
 	var socket string
 	if test {
 		if code := n.validateTestDir(m.Dir); code != "" {

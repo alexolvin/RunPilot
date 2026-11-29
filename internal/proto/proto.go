@@ -6,6 +6,7 @@ package proto
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -36,6 +37,7 @@ const (
 	ResDirForbidden   = "DIR_FORBIDDEN"
 	ResDirNotFound    = "DIR_NOT_FOUND"
 	ResTestDirsNotConfigured = "TEST_DIRS_NOT_CONFIGURED"
+	ResDirRequired           = "DIR_REQUIRED"
 	ResPrecheckFailed = "PRECHECK_FAILED" // W13 этап 7: предпроверка (409)
 	ResKilled         = "KILLED"
 	ResProcessChanged = "PROCESS_CHANGED"
@@ -60,6 +62,19 @@ const (
 	ResExtForbidden  = "EXT_FORBIDDEN"
 	ResTooLarge      = "TOO_LARGE"
 )
+
+// TestSessionPrefixes — префиксы имён тестовых сессий (единый источник).
+var TestSessionPrefixes = []string{"acc-", "test-", "diag-", "hold-", "a4-"}
+
+// IsTestSessionName — имя похоже на тестовую сессию (по префиксу).
+func IsTestSessionName(name string) bool {
+	for _, p := range TestSessionPrefixes {
+		if strings.HasPrefix(name, p) {
+			return true
+		}
+	}
+	return false
+}
 
 // Kind — значения поля type.
 type Kind string

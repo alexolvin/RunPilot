@@ -47,14 +47,9 @@ func withinDir(root, p string) bool {
 	return len(p) > len(root) && strings.HasPrefix(p, root+"/")
 }
 
-// isTestSessionName — имя похоже на тестовую сессию (префиксы).
+// isTestSessionName — имя похоже на тестовую сессию (префиксы из proto).
 func isTestSessionName(name string) bool {
-	for _, p := range []string{"acc-", "test-", "diag-", "hold-", "a4-"} {
-		if strings.HasPrefix(name, p) {
-			return true
-		}
-	}
-	return false
+	return proto.IsTestSessionName(name)
 }
 
 // SpawnRequest — POST /api/v1/sessions/spawn.
@@ -80,7 +75,11 @@ func (s *Server) handleSpawn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Dir == "" {
-		httpError(w, http.StatusBadRequest, "BAD_REQUEST", "dir обязателен")
+		if req.Test || (req.Name != "" && isTestSessionName(req.Name)) {
+			httpError(w, http.StatusBadRequest, proto.ResDirRequired, "каталог обязателен для тестовой сессии")
+		} else {
+			httpError(w, http.StatusBadRequest, "BAD_REQUEST", "dir обязателен")
+		}
 		return
 	}
 	if req.Name == "" {
@@ -105,7 +104,7 @@ func (s *Server) handleSpawn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Координаторная проверка: тестовая сессия — каталог в allowed_dirs узла.
-	if (req.Test || isTestSessionName(req.Name)) && req.Dir != "" {
+	if req.Test || isTestSessionName(req.Name) {
 		if code, detail := checkTestDir(req.Dir, node.TestDirs); code != "" {
 			httpError(w, http.StatusBadRequest, code, detail)
 			return

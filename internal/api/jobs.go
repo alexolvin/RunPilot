@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"runpilot/internal/model"
+	"runpilot/internal/proto"
 	"runpilot/internal/sid"
 	"runpilot/internal/store"
 )
@@ -107,7 +108,11 @@ func (s *Server) handleJobCreate(w http.ResponseWriter, r *http.Request) {
 		c = model.Constraint{Kind: model.ConstraintPrefer, Server: req.Prefer}
 	}
 	// Тестовая сессия — каталог в allowed_dirs узла (координаторная проверка).
-	if req.Test && req.Dir != "" {
+	if req.Test || isTestSessionName(req.Name) {
+		if req.Dir == "" {
+			httpError(w, http.StatusBadRequest, proto.ResDirRequired, "каталог обязателен для тестовой сессии")
+			return
+		}
 		node, ok := s.hub.Node(req.Host)
 		if !ok {
 			httpError(w, http.StatusServiceUnavailable, "NO_NODE",
