@@ -92,6 +92,8 @@ func New(cfg *config.Config, prof *profiles.Qwen, ex Execer, clk clock.Clock, lo
 	if err != nil {
 		return nil, err
 	}
+	// v0.3.2: node.tmux_bin — подмена пути к tmux (vzu5-big: /usr/local/bin/tmux).
+	ex = NewTmuxExecer(ex, cfg.Node.TmuxBin)
 	n := &Node{
 		cfg:      cfg,
 		prof:     prof,

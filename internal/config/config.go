@@ -429,6 +429,9 @@ type Node struct {
 	// StateDir — каталог состояния узла (W15 этап 3): per-сессии
 	// <state_dir>/qwen/<sid>/system-settings.json (модальности + контекст).
 	StateDir string `yaml:"state_dir"`
+	// TmuxBin — абсолютный путь к бинарнику tmux (v0.3.2). Пусто — "tmux"
+	// из PATH. На vzu5-big: /usr/local/bin/tmux (3.5a из исходников).
+	TmuxBin string `yaml:"tmux_bin"`
 }
 
 // Faults — параметры обработки отказов серверов (v2 раздел 4.2).

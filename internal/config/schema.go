@@ -375,6 +375,8 @@ func Schema() []SettingField {
 			"Подстрока для фильтра каталогов в диалоге (пусто — все).", ApplyNewSession),
 		stringField("node.state_dir", "", "Узлы", "Каталог состояния",
 			"Каталог per-сессии system-settings.json (<state_dir>/qwen/<sid>/).", ApplyNextTick),
+		stringField("node.tmux_bin", "", "Узлы", "Путь к tmux",
+			"Абсолютный путь к tmux (пусто — tmux из PATH).", ApplyNextTick),
 		stringField("node.proxy_metrics_url", "", "Узлы", "Метрики прокси",
 			"URL /metrics локального прокси (vLLM Prometheus).", ApplyNextTick),
 

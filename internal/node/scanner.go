@@ -35,6 +35,36 @@ func (CmdExecer) OutputInput(ctx context.Context, name, input string, args ...st
 	return cmd.Output()
 }
 
+// TmuxExecer — обёртка над Execer, подставляющая путь к tmux-бинарнику
+// (node.tmux_bin, v0.3.2). Все вызовы с name == "tmux" используют bin;
+// остальные (ps и т.д.) передаются без изменений.
+type TmuxExecer struct {
+	inner Execer
+	bin   string
+}
+
+// NewTmuxExecer создаёт обёртку; bin — абсолютный путь ("" — без обёртки).
+func NewTmuxExecer(inner Execer, bin string) Execer {
+	if bin == "" {
+		return inner
+	}
+	return &TmuxExecer{inner: inner, bin: bin}
+}
+
+func (t *TmuxExecer) Output(ctx context.Context, name string, args ...string) ([]byte, error) {
+	if name == "tmux" {
+		name = t.bin
+	}
+	return t.inner.Output(ctx, name, args...)
+}
+
+func (t *TmuxExecer) OutputInput(ctx context.Context, name, input string, args ...string) ([]byte, error) {
+	if name == "tmux" {
+		name = t.bin
+	}
+	return t.inner.OutputInput(ctx, name, input, args...)
+}
+
 // paneFormat — формат list-panes (раздел 7 ТЗ). @runpilot_exit — код завершения
 // кодера (7.3 C1): обёртка agent-run ставит его при выходе qwen.
 // pane_current_path — cwd панели (8.3 X1): каталог UNMANAGED-панели в вебе.

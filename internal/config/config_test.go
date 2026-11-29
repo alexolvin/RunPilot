@@ -118,6 +118,7 @@ var configKeys = []string{
 	"node.gpu_server", "node.proxy_metrics_url", "node.proxy_access_log", "node.proxy_server", "node.proxy_window_sec",
 	"node.offline_after_sec", "node.health_interval_sec",
 	"node.project_roots_default", "node.project_dir_match", "node.state_dir",
+	"node.tmux_bin",
 	"web", "web.bind", "web.port", "web.public_url",
 	"web.session_ttl_days", "web.login_rate_per_min",
 	"web.server_metrics_interval_ms", "web.paste_verify_sec", "web.paste_max_kb",
