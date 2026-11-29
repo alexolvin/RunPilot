@@ -32,6 +32,16 @@ func (s *Server) unregisterSSE(id int64) {
 	s.sseMu.Unlock()
 }
 
+// serverMetricsTicker — тикер живой загрузки серверов (nil, если интервал
+// не задан). SERVER_METRICS шлётся всем SSE-клиентам (живой поток, не БД).
+func (s *Server) serverMetricsTicker() *time.Ticker {
+	ms := s.cfg.Web.ServerMetricsIntervalMS
+	if ms <= 0 {
+		return nil
+	}
+	return time.NewTicker(time.Duration(ms) * time.Millisecond)
+}
+
 // sseEvent — тело события SSE (приложение Б ТЗ). Клиент обязан показать
 // неизвестный kind как сырой JSON и не падать (R4: события — единственный
 // источник изменений, без опроса REST).
@@ -144,36 +154,20 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	keepAlive := time.NewTicker(sseKeepAliveSec * time.Second)
 	defer keepAlive.Stop()
 
-	// Живые экраны (15.4): подписка ?screens=<t>,<t> — раз в
-	// web.screen_interval_ms снимок панели (ANSI) → событие SCREEN.
-	// screenCh nil — подписки нет (этот case не срабатывает).
-	screenSIDs := s.parseScreens(r.URL.Query().Get("screens"))
-	var screenCh <-chan time.Time
-	if tick := s.screenTicker(); tick != nil {
-		defer tick.Stop()
-		screenCh = tick.C
-	}
 	// Живая загрузка серверов: раз в web.server_metrics_interval_ms событие
 	// SERVER_METRICS (снимок ServersView) → клиент обновляет карточки серверов
-	// без полного ресинка /state. Не пишется в БД (живой поток, как SCREEN).
+	// без полного ресинка /state. Не пишется в БД (живой поток).
 	var serverMetricsCh <-chan time.Time
 	if tick := s.serverMetricsTicker(); tick != nil {
 		defer tick.Stop()
 		serverMetricsCh = tick.C
 	}
-	// connNxt — общий счётчик per-connection событий (SCREEN, SERVER_METRICS):
-	// единая возрастающая последовательность id, без коллизий между видами.
+	// connNxt — счётчик per-connection событий (SERVER_METRICS): единая
+	// возрастающая последовательность id.
 	connNxt := maxID
 	nextConnID := func() int64 {
 		connNxt++
 		return connNxt
-	}
-	sendScreen := func(f screenFrame, sid string) {
-		id := nextConnID()
-		payload, _ := json.Marshal(f)
-		ev := model.Event{ID: id, Kind: model.KindScreen, SID: sid, TS: s.clk.Now(), Payload: payload}
-		fmt.Fprintf(w, "id: %d\ndata: %s\n\n", id, encodeSSE(ev))
-		flusher.Flush()
 	}
 	sendServerMetrics := func() {
 		if s.sched == nil {
@@ -204,12 +198,6 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 			fmt.Fprint(w, ": keep-alive\n\n")
 			flusher.Flush()
 		case <-poll.C:
-		case <-screenCh:
-			for _, sid := range screenSIDs {
-				if f, ok := s.captureScreen(ctx, sid); ok {
-					sendScreen(f, sid)
-				}
-			}
 		case <-serverMetricsCh:
 			sendServerMetrics()
 		}

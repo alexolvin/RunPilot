@@ -89,7 +89,6 @@ const (
 	KindDispatch    Kind = "dispatch"
 	KindSendKeys    Kind = "send_keys"
 	KindCapture     Kind = "capture"
-	KindScreen      Kind = "screen"
 	KindPaste       Kind = "paste"
 	KindApprove     Kind = "approve"
 	KindCompress    Kind = "compress"
@@ -123,7 +122,7 @@ var AllKinds = map[Kind]bool{
 	KindReply: true, KindAgentExit: true, KindNodeHealth: true, KindDirs: true,
 	KindUpdateStatus: true, KindExternal: true, KindUnmanaged: true, KindProxyLoad: true,
 	KindExecRootDead: true,
-	KindDispatch: true, KindSendKeys: true, KindCapture: true, KindScreen: true,
+	KindDispatch: true, KindSendKeys: true, KindCapture: true,
 	KindPaste: true, KindApprove: true, KindCompress: true,
 	KindSetStatus: true, KindSetSummary: true, KindDrain: true,
 	KindSpawn: true, KindRespawn: true, KindKillSession: true, KindReleasePane: true,
@@ -299,8 +298,7 @@ type Pane struct {
 	SID          string `json:"sid,omitempty"`
 	State        string `json:"state"`
 	Hash         uint64 `json:"hash"`
-	StableSince  string `json:"stable_since"`            // RFC3339, часы узла
-	InputPreview string `json:"input_preview,omitempty"` // первые 80 символов
+	StableSince  string `json:"stable_since"` // RFC3339, часы узла
 	InputEmpty   bool   `json:"input_empty"`
 	AgentVersion string `json:"agent_version,omitempty"`
 	// Терминал (13.4 ТЗ): tmux-сессия и сокет панели — для pty_open.

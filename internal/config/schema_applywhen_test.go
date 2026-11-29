@@ -34,7 +34,6 @@ func TestSchemaApplyWhen(t *testing.T) {
 		{"node.project_dir_match", ApplyNewSession},
 		// Строка 7: web — для новых соединений и сессий браузера.
 		{"web.session_ttl_days", ApplyNewConn},
-		{"web.screen_interval_ms", ApplyNewConn},
 		{"web.paste_max_kb", ApplyNewConn},
 	}
 	for _, c := range cases {

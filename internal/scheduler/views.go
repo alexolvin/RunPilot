@@ -22,7 +22,6 @@ type QueueRow struct {
 	Why      string `json:"why,omitempty"`
 	WaitSec  int    `json:"wait_sec"`
 	Attempts int    `json:"attempts"`
-	Prompt   string `json:"prompt,omitempty"` // первые 80 символов ввода (раздел 7 ТЗ)
 	Actions  []model.Action `json:"actions"`  // v2 15.2
 	// п.6: удержание — веб показывает бейдж HELD и таймер (now − held_since).
 	Held      bool       `json:"held,omitempty"`

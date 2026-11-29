@@ -176,7 +176,7 @@ export function QueuePage() {
             ${hold.map((x) => {
               const why = x.state === 'HOLD'
                 ? whyText(s.meta, 'hold', x.hold_reason)
-                : (s.panes[x.sid] && s.panes[x.sid].input_preview) || T.queue.promptWait;
+                : T.queue.promptWait;
               return SessionRow({ s: x, meta: s.meta, why });
             })}
           </div>`

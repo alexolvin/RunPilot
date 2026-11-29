@@ -79,7 +79,6 @@ type ProtoPane struct {
 	State        string `json:"state"`
 	Hash         uint64 `json:"hash"`
 	StableSince  string `json:"stable_since"`
-	InputPreview string `json:"input_preview,omitempty"`
 	InputEmpty   bool   `json:"input_empty"`
 	AgentVersion string `json:"agent_version,omitempty"`
 }

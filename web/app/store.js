@@ -34,7 +34,7 @@ let S = {
   servers: [],
   nodes: [],
   gateway: null, // {url, model_alias} — эндпоинт шлюза (W9 доп-3c)
-  panes: {}, // sid → {state, input_empty, input_preview, host, tmux_session, socket} (W5: карточка + подключение снаружи)
+  panes: {}, // sid → {state, input_empty, host, tmux_session, socket} (W5: карточка + подключение снаружи)
   unmanaged: [], // 8.3 X1: «вне runpilot» — {pane_id, session, dir, cmd, host}
   externals: [], // 8.2: «внешние кодеры» (live-список) — {host, pid, exe, flags, source, target, status}
   closed: [], // GONE-сессии (показываются по фильтру «Показать закрытые»)
@@ -147,7 +147,7 @@ function paneMap(data) {
     if (pane.sid) {
       m[pane.sid] = {
         state: pane.state, input_empty: !!pane.input_empty,
-        input_preview: pane.input_preview || '', host: p.Host || p.host || '',
+        host: p.Host || p.host || '',
         tmux_session: pane.tmux_session || '', socket: pane.socket || '',
       };
     }

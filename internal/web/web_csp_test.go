@@ -28,7 +28,7 @@ func importmapBody(t *testing.T, rel string) string {
 // TestCSPImportMapHash — регрессия (W9): hash importmap в CSP соответствует
 // телу, и тела в index.html/login.html идентичны (один hash покрывает оба).
 // Без этой проверки изменение importmap МОЛЧА блокирует CSP: не резолвятся
-// bare-импорты (preact/@xterm) и всё веб-приложение не стартует — страница
+// bare-импорты (preact/htm) и всё веб-приложение не стартует — страница
 // загрузки жива (её hash совпадает), а приложение — нет, что легко пропустить.
 // Пересчёт hash:
 //

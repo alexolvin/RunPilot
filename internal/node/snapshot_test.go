@@ -1,7 +1,6 @@
 package node
 
 import (
-	"strings"
 	"testing"
 	"time"
 
@@ -91,9 +90,6 @@ func TestSnapshotInputChangeSends(t *testing.T) {
 	}
 	if p.InputEmpty {
 		t.Fatal("ввод непустой: input_empty = true")
-	}
-	if !strings.Contains(p.InputPreview, "тестовый промпт") {
-		t.Fatalf("input_preview = %q", p.InputPreview)
 	}
 }
 

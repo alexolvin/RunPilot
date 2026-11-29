@@ -167,7 +167,6 @@ type Web struct {
 	SessionTTLDays  int    `yaml:"session_ttl_days"`
 	LoginRatePerMin int    `yaml:"login_rate_per_min"`
 	// v2 (раздел 4.2): рабочие ключи веб-подсистемы.
-	ScreenIntervalMS      int `yaml:"screen_interval_ms"`
 	ServerMetricsIntervalMS int `yaml:"server_metrics_interval_ms"`
 	PasteVerifySec        int `yaml:"paste_verify_sec"`
 	PasteMaxKB            int `yaml:"paste_max_kb"`
@@ -175,7 +174,6 @@ type Web struct {
 	DirsMax               int `yaml:"dirs_max"`
 	SSEReplay             int `yaml:"sse_replay"`
 	SSEClientsMax         int `yaml:"sse_clients_max"`
-	ScreensPerClientMax   int `yaml:"screens_per_client_max"`
 	UndoSec               int `yaml:"undo_sec"`
 	PageSize              int `yaml:"page_size"`
 	IdempotencyTTLSec     int `yaml:"idempotency_ttl_sec"`
@@ -593,7 +591,6 @@ func (c *Config) Validate() error {
 		"faults.quarantine_sec":          c.Faults.QuarantineSec,
 		"faults.flap_count":              c.Faults.FlapCount,
 		"faults.flap_window_sec":         c.Faults.FlapWindowSec,
-		"web.screen_interval_ms":         c.Web.ScreenIntervalMS,
 		"web.server_metrics_interval_ms": c.Web.ServerMetricsIntervalMS,
 		"web.paste_verify_sec":           c.Web.PasteVerifySec,
 		"web.paste_max_kb":               c.Web.PasteMaxKB,
@@ -601,7 +598,6 @@ func (c *Config) Validate() error {
 		"web.dirs_max":                   c.Web.DirsMax,
 		"web.sse_replay":                 c.Web.SSEReplay,
 		"web.sse_clients_max":            c.Web.SSEClientsMax,
-		"web.screens_per_client_max":     c.Web.ScreensPerClientMax,
 		"web.undo_sec":                   c.Web.UndoSec,
 		"web.page_size":                  c.Web.PageSize,
 		"web.idempotency_ttl_sec":        c.Web.IdempotencyTTLSec,

@@ -120,9 +120,6 @@ const (
 	// dialogSettle — пауза перед переснятием после шага диалога (ТЗ Relay §12.2).
 	dialogSettle = 150 * time.Millisecond
 
-	// dimsFields — число полей «ширина высота» из display-message (screen).
-	dimsFields = 2
-
 	// binVersionTimeout — таймаут <bin> version (W12: сверка версии при self-update).
 	binVersionTimeout = binVersionTimeoutSec * time.Second
 

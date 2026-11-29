@@ -54,7 +54,7 @@ const (
 //   printf '%s' '<тело>' | openssl dgst -sha256 -binary | openssl base64 -A
 // Регрессионная проверка «hash == тело importmap» — TestCSPImportMapHash.
 const csp = "default-src 'self'; connect-src 'self'; img-src 'self' data:; " +
-	"font-src 'self'; script-src-elem 'self' 'sha256-KmgfA2MRZFHH1i6FTDy9bKsDsG/BZ8yJ94fff5obgeQ='; " +
+	"font-src 'self'; script-src-elem 'self' 'sha256-e1PA4B9SjN1kog5ALriyNG98CXvf4/fOJsu4euwZDyA='; " +
 	"frame-ancestors 'none'"
 
 // Server — веб-слушатель.

@@ -144,19 +144,15 @@ func (s *snapshotter) PaneBySID(sid string) (PaneInfo, bool) {
 	return PaneInfo{}, false
 }
 
-// paneMsg — сообщение pane для координатора.
+// paneMsg — сообщение pane для координатора (содержимое панели не передаётся
+// — только состояние; v0.3.0 Этап 2).
 func paneMsg(info PaneInfo, st detect.State, hash uint64, input string, stableSince time.Time, agentVer string) proto.Pane {
-	preview := input
-	if len([]rune(preview)) > inputPreviewLen {
-		preview = string([]rune(preview)[:inputPreviewLen])
-	}
 	return proto.Pane{
 		PaneID:       info.PaneID,
 		SID:          info.SID,
 		State:        st.String(),
 		Hash:         hash,
 		StableSince:  proto.StableSince(stableSince),
-		InputPreview: preview,
 		InputEmpty:   strings.TrimSpace(input) == "",
 		AgentVersion: agentVer,
 		Session:      info.Session,

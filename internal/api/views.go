@@ -105,11 +105,6 @@ func (s *Server) handleQueue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows := s.sched.QueueView()
-	for i := range rows {
-		if info, ok := s.hub.PaneBySID(rows[i].SID); ok {
-			rows[i].Prompt = info.Pane.InputPreview
-		}
-	}
 	writeJSON(w, rows)
 }
 

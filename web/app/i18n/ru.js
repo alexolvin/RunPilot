@@ -368,10 +368,6 @@ export const T = {
     actions: 'Действия',
     history: 'История ходов',
     historyEmpty: 'Ходов пока нет',
-    screen: 'Экран кодера',
-    screenLive: 'обновляется в реальном времени',
-    screenEmpty: 'Экран недоступен (узел офлайн?)',
-    openTerminal: 'Открыть терминал',
     // Живой просмотр вкладки браузера (ТЗ Relay §8).
     browserView: 'Живой просмотр',
     browserViewOpen: 'Открыть просмотр',

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
@@ -80,7 +79,8 @@ func NewCommandRunner(ex Execer, re detect.Regexps, p Profile, resumeWait time.D
 	return &CommandRunner{ex: ex, re: re, profile: p, resumeWait: resumeWait, sleep: time.Sleep}
 }
 
-// Reply — ответ на команду координатора. Cols/Rows — для KindScreen,
+// Reply — ответ на команду координатора. Cols/Rows — размеры панели (живой
+// экран удалён в v0.3.0 Этап 2, значения не заполняются),
 // Roots — project_roots узла в ответе list_dirs (поле proto.Msg.ProjectRoots
 // существует с v2 — старые узлы просто не заполняют его, omitempty),
 // TurnReport — разобранный ход (ТЗ Relay, turn_report).
@@ -125,8 +125,6 @@ func (c *CommandRunner) HandleCommand(ctx context.Context, socket string, m prot
 		return c.sendKeys(ctx, socket, m)
 	case proto.KindCapture:
 		return c.captureLines(ctx, socket, m)
-	case proto.KindScreen:
-		return c.screen(ctx, socket, m)
 	case proto.KindPaste:
 		return c.paste(ctx, socket, m)
 	case proto.KindDialogAnswer:
@@ -287,28 +285,6 @@ func (c *CommandRunner) captureLines(ctx context.Context, socket string, m proto
 		lines = lines[len(lines)-m.Lines:]
 	}
 	return &Reply{CmdID: m.CmdID, Result: ResSent, Detail: strings.Join(lines, "\n")}, nil
-}
-
-// screen — ANSI-снимок панели для живого экрана (раздел 15.4 ТЗ, v2):
-// `tmux capture-pane -e -p -J -t <pane>` (с ANSI) + размеры окна.
-func (c *CommandRunner) screen(ctx context.Context, socket string, m proto.Msg) (*Reply, error) {
-	ansiOut, err := c.ex.Output(ctx, "tmux", tmuxArgs(socket, "capture-pane", "-e", "-p", "-J", "-t", m.PaneID)...)
-	if err != nil {
-		return &Reply{CmdID: m.CmdID, Result: ResPaneGone}, nil
-	}
-	cols, rows := 0, 0
-	if dims, derr := c.ex.Output(ctx, "tmux", tmuxArgs(socket, "display-message", "-p", "-t", m.PaneID, "#{pane_width} #{pane_height}")...); derr == nil {
-		parts := strings.Fields(string(dims))
-		if len(parts) == dimsFields {
-			if v, e := strconv.Atoi(parts[0]); e == nil {
-				cols = v
-			}
-			if v, e := strconv.Atoi(parts[1]); e == nil {
-				rows = v
-			}
-		}
-	}
-	return &Reply{CmdID: m.CmdID, Result: ResSent, Detail: string(ansiOut), Cols: cols, Rows: rows}, nil
 }
 
 // setOption — `tmux set-option -p -t <pane> <опция> <текст>`.

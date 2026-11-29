@@ -416,7 +416,6 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /api/v1/sessions", s.handleSessions)
 	mux.HandleFunc("GET /api/v1/sessions/{sid}/why", s.handleWhy)
 	mux.HandleFunc("GET /api/v1/sessions/{t}/peek", s.handlePeek)
-	mux.HandleFunc("GET /api/v1/sessions/{t}/screen", s.handleScreen)
 	mux.HandleFunc("POST /api/v1/sessions/{t}/enqueue", s.handleEnqueue)
 	mux.HandleFunc("POST /api/v1/sessions/{t}/dequeue", s.handleDequeue)
 	mux.HandleFunc("POST /api/v1/sessions/{t}/requeue", s.handleRequeue)

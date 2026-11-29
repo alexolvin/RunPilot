@@ -15,6 +15,20 @@ import (
 	"runpilot/internal/store"
 )
 
+// resolveSID — целевое обозначение (sid или имя) → sid ("" если не найдено).
+func (s *Server) resolveSID(t string) string {
+	if t == "" {
+		return ""
+	}
+	if r, err := s.store.GetSession(t); err == nil {
+		return r.SID
+	}
+	if r, err := s.store.FindLiveByName(t); err == nil {
+		return r.SID
+	}
+	return ""
+}
+
 // relayStatus — GET /sessions/{t}/relay (ТЗ Relay §15.4).
 type relayStatus struct {
 	Linked      bool   `json:"linked"`
