@@ -1,0 +1,41 @@
+=== v0.3.1 Item 5: tmux next-3.4 repro on vzu5-big (20261129T111057Z) ===
+
+--- repro-tmux-next34.sh ---
+=== tmux version ===
+tmux next-3.4
+Панель: %0
+
+=== capture-pane -p (без -J) ===
+FAIL: server exited unexpectedly
+
+=== capture-pane -p -J (с join) ===
+FAIL: no server running on /tmp/tmux-1000/default
+
+=== Цикл capture-pane -p -J x50 (проверка на утечку/крэш) ===
+КРЭШ на итерации 1
+tmux-сервер МЁРТВ (corruption подтверждён)
+
+=== Готово ===
+
+--- safe-keys-tmux-next34.sh ---
+=== Безопасные команды (без capture-pane -J) ===
+  OK    list-panes
+  OK    list-sessions
+  FAIL  capture-pane -p
+  FAIL  capture-pane -p -S -5
+  FAIL  capture-pane -p -e
+  FAIL  display-message
+  FAIL  select-pane
+  FAIL  resize-pane
+  FAIL  send-keys -l
+  FAIL  send-keys Enter
+  FAIL  pipe-pane
+
+=== Опасные команды (capture-pane -J) ===
+  FAIL  capture-pane -p -J
+  FAIL  capture-pane -p -J -S -10
+
+=== tmux-сервер жив? ===
+  МЁРТВ
+
+=== Готово ===

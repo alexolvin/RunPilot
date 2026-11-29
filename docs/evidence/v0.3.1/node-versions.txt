@@ -1,0 +1,4 @@
+vzu5-wall:user  ver=2026.12.46  tmux=tmux next-3.4
+vzu5-big:botagent  ver=2026.12.46  tmux=tmux next-3.4
+vzu5-big:admin  ver=2026.12.46  tmux=tmux next-3.4
+3p14-aaa:user  ver=2026.12.46  tmux=tmux 3.2a
