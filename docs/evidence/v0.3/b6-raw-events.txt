@@ -1,0 +1,20 @@
+=== RUN   TestB6Sleeping
+    b6_sleeping_test.go:49: B6 [external] сервер up занят внешним абонентом (leased=1)
+    b6_sleeping_test.go:58: B6 [status] 503 body={"error":{"message":"runpilot: no free slot, queue position 1","type":"server_error","code":"runpilot_no_slot"}}
+    b6_sleeping_test.go:68: B6 [wake] wake_url вызван 1 раз
+    b6_sleeping_test.go:75: B6 EV kind=HOLD sid=80KQVHYSY1 server=sleep payload={"reason":"SLEEPING_WAIT","server":"sleep","sid":"80KQVHYSY1"}
+    b6_sleeping_test.go:82: B6 [SLEEPING_WAIT] server=sleep
+    b6_sleeping_test.go:91: B6 PASS: SLEEPING + wake_url(1) + SLEEPING_WAIT(1) + внешний слот
+--- PASS: TestB6Sleeping (1.32s)
+=== RUN   TestB6WakeThenUp
+    b6_sleeping_test.go:140: B6 WAKE→UP PASS: s1 разбужден, аренда sid=9V5WZQK65Y slot=1
+--- PASS: TestB6WakeThenUp (0.31s)
+=== RUN   TestB6ExternalOccupiesSlot
+    b6_sleeping_test.go:172: B6 EXTERNAL PASS: ext-001 занимает слот 1, RunPilot не получает слот
+--- PASS: TestB6ExternalOccupiesSlot (0.30s)
+=== RUN   TestB6BypassSleeping
+    b6_sleeping_test.go:197: B6 BYPASS status=200 body={"id":"gen-1","object":"chat.completion","model":"srv-model","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}
+    b6_sleeping_test.go:212: B6 BYPASS PASS: запрос пошёл на up (обход спящего sleep)
+--- PASS: TestB6BypassSleeping (0.32s)
+PASS
+ok  	runpilot/internal/gateway	3.264s
