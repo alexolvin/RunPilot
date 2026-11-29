@@ -224,6 +224,15 @@ func TestGoneLongStreamRelease(t *testing.T) {
 
 	s, _ := startLongStream(t, st, gw, ts.URL)
 
+	// Дождаться, пока fakellm примет запрос (TCP-соединение установлено).
+	deadline := time.Now().Add(3 * time.Second)
+	for a.Requests() == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("fakellm не принял запрос")
+		}
+		time.Sleep(1 * time.Millisecond)
+	}
+
 	tGone := time.Now()
 	gw.ReleaseOnGone(s, model.ReleaseCrash)
 
@@ -233,7 +242,7 @@ func TestGoneLongStreamRelease(t *testing.T) {
 	}
 
 	// Аренда снята (inflight=0).
-	deadline := time.Now().Add(3 * time.Second)
+	deadline = time.Now().Add(3 * time.Second)
 	for {
 		if _, err := st.LeaseGet(s); errors.Is(err, store.ErrNotFound) {
 			break

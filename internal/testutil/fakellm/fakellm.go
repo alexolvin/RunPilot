@@ -386,7 +386,7 @@ func (s *Server) writeSSE(w http.ResponseWriter, ctx context.Context, chunks int
 			// Read-goroutine: детектирует FIN/RST от gateway.
 			connClosed := make(chan time.Time, 1)
 			go func() {
-				rbuf := make([]byte, 256)
+				rbuf := make([]byte, finReadBufSize)
 				for {
 					_, rerr := conn.Read(rbuf)
 					if rerr != nil {

@@ -205,7 +205,7 @@ func (g *Gateway) transportFor(srv *Server) *http.Transport {
 	t := &http.Transport{
 		ResponseHeaderTimeout: time.Duration(srv.Cfg.FirstByteTimeoutSec) * time.Second,
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			c, err := (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, network, addr)
+			c, err := (&net.Dialer{Timeout: dialTimeout}).DialContext(ctx, network, addr)
 			if err != nil {
 				return nil, err
 			}

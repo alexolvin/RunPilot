@@ -10,4 +10,6 @@ const (
 	promptTokensPerReq = 5
 	// chunkHalfDiv — делитель «половина чанков + 1» при отказе после начала.
 	chunkHalfDiv = 2
+	// finReadBufSize — буфер read-goroutine для детекции FIN.
+	finReadBufSize = 256
 )

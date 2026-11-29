@@ -1,0 +1,20 @@
+Команда:
+  make check
+
+UTC: 2026-11-29 17:46:34
+
+Результат: PASS (все стадии)
+
+  vet:         OK (CGO_ENABLED=0 go vet ./...)
+  staticcheck: OK (CGO_ENABLED=0 staticcheck ./...)
+  test:        OK (go test -race ./...)
+  lint:        OK
+    lint-literals: OK — R2 запрещённых литералов нет
+    lint-web:      OK — цвета/кириллица/числа в web/ на своих местах
+    linthosts:     OK — имён реальных хостов и CGNAT-адресов нет
+
+Примечание: при первом прогоне make check обнаружил:
+  1. TestGoneLongStreamRelease — та же race (CancelSID до DialContext).
+     Фикс: wait a.Requests() > 0 перед ReleaseOnGone.
+  2. lint-literals: числовые литералы 10 и 256 в proxy.go / fakellm.go.
+     Фикс: перенос в consts.go (исключено линтером).
