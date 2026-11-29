@@ -1,8 +1,8 @@
 package api
 
 // W9 (доп): замечания оператора по веб-интерфейсу — регрессии backend-части.
-// 1) Журнал «Аудит» — реальные строки (paste/term_open/term_close), не
-//    заглушка «появится в W5».
+// 1) Журнал «Аудит» — реальные строки (launch_command/term_open/term_close),
+//    не заглушка «появится в W5».
 // 2) Журнал «Ходы» — имя сессии (не только служебный sid).
 // 3) Probe с пустым HealthURL — health_ok=false (не «сервер отвечает»).
 
@@ -23,7 +23,7 @@ func TestJournalAuditRows(t *testing.T) {
 	createSession(t, st, "S-audit", "task-audit", "h1")
 
 	// Два аудита + одно обычное событие (в «Аудит» попасть не должно).
-	for _, kind := range []string{"paste", "term_open", model.KindSessionState} {
+	for _, kind := range []string{"launch_command", "term_open", model.KindSessionState} {
 		payload, _ := json.Marshal(map[string]any{"operator": "op1"})
 		_ = st.EventRecord(model.Event{
 			TS: time.Now(), Kind: kind, SID: "S-audit", Payload: payload,
@@ -47,7 +47,7 @@ func TestJournalAuditRows(t *testing.T) {
 		t.Fatalf("audit: %v (тело %s)", err, raw)
 	}
 	if len(page.Rows) != 2 {
-		t.Fatalf("аудит: %d строк, хочу 2 (paste, term_open): %s", len(page.Rows), raw)
+		t.Fatalf("аудит: %d строк, хочу 2 (launch_command, term_open): %s", len(page.Rows), raw)
 	}
 	seen := map[string]bool{}
 	for _, r := range page.Rows {
@@ -56,7 +56,7 @@ func TestJournalAuditRows(t *testing.T) {
 			t.Errorf("аудит строка без sid/payload: %+v", r)
 		}
 	}
-	if !seen["paste"] || !seen["term_open"] {
+	if !seen["launch_command"] || !seen["term_open"] {
 		t.Errorf("аудит: не все виды на месте: %v", seen)
 	}
 }

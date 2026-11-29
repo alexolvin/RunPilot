@@ -549,12 +549,15 @@ func checkTmux(ctx *Context) Result {
 }
 
 // parseTmuxVersion разбирает «tmux 3.2a» → (3, 2, true).
+// Поддерживает «next-» prefix: «tmux next-3.4» → (3, 4, true).
 func parseTmuxVersion(out string) (int, int, bool) {
 	fields := strings.Fields(out)
 	if len(fields) < tmuxVersionFields {
 		return 0, 0, false
 	}
-	parts := strings.SplitN(fields[len(fields)-1], ".", tmuxVersionFields)
+	v := fields[len(fields)-1]
+	v = strings.TrimPrefix(v, "next-")
+	parts := strings.SplitN(v, ".", tmuxVersionFields)
 	if len(parts) != tmuxVersionFields {
 		return 0, 0, false
 	}

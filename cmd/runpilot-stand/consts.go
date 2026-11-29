@@ -102,6 +102,13 @@ const (
 	turnReqMod = 3    // число запросов = (i % 3) + 1
 	nLeaseSlotB   = 2
 
+	// Сид «gate»: in-flight на srv-01 и SID событий гейта.
+	seedGateInFlight = 2
+	seedGateSID      = 3001
+	seedEventOff30   = 30
+	seedEventOff60   = 60
+	seedEventOff90   = 90
+
 	// Профили W7 (Устойчивость): внешние кодеры, здоровье узла, версия qwen.
 	// X-rows: cron запускает qwen -p (обход) и runpilot exec (JOB в работе).
 	xPIDCron   = 48211

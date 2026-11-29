@@ -13,35 +13,24 @@
 #   1. бэкап /opt/vllm/config.yaml -> config.yaml.bak-<ts>
 #   2. вставка `- runpilot` в конец списка gate.allowed_models
 #   3. валидация YAML (python3 + pyyaml)
-#   4. права на /var/log/vllm-gate/access.log:
-#      - группа vllm-gate-read (создаётся при отсутствии)
-#      - SUDO_USER (+ READ_USERS) добавляются в группу
-#      - chown root:vllm-gate-read, chmod 640
-#      - ACL: setfacl u:<user>:r (переживает copytruncate logrotate)
-#      - если нет logrotate-конфига — создаётся (create 0640 root vllm-gate-read)
+#   4. ожидание: vllm:num_requests_running + num_requests_waiting = 0
+#      (до 30 мин, опрос 5 с); timeout → rollback, без рестарта
 #   5. systemctl restart vllm-gate
 #   6. проверка: runpilot в /v1/models + тест-запрос chat/completions
+#      (Authorization: Bearer из external_api_key в конфиге)
 #
 # Env: CFG (путь конфига), MODEL (по умолчанию runpilot), GATE_URL,
-#   LOGDIR, READ_USERS (пробельно-разделённые доп. пользователи для read).
+#   DRAIN_TIMEOUT (по умолчанию 1800 с), DRAIN_POLL (по умолчанию 5 с).
 
 set -euo pipefail
 
 CFG="${CFG:-/opt/vllm/config.yaml}"
 MODEL="${MODEL:-runpilot}"
 GATE_URL="${GATE_URL:-http://127.0.0.1:8004}"
-LOGDIR="${LOGDIR:-/var/log/vllm-gate}"
+DRAIN_TIMEOUT="${DRAIN_TIMEOUT:-1800}"
+DRAIN_POLL="${DRAIN_POLL:-5}"
 DRY=0
 [ "${1:-}" = "--dry-run" ] && DRY=1
-
-# пользователи, получающие read на access.log
-if [ -n "${SUDO_USER:-}" ]; then
-  READ_USERS="${SUDO_USER} ${READ_USERS:-}"
-else
-  READ_USERS="${READ_USERS:-$(id -un)}"
-fi
-# уберём дубли и пустые
-READ_USERS=$(echo "$READ_USERS" | tr ' ' '\n' | sort -u | grep -v '^$' | tr '\n' ' ')
 
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 is_root() { [ "$(id -u)" = "0" ]; }
@@ -53,19 +42,34 @@ needs_root() {
   return 0
 }
 
-# --- проверка конфига ---
-if ! needs_root "чтение $CFG (доступно только root)"; then
-  [ -f "$CFG" ] || fail "нет конфига гейта: $CFG"
+# --- проверка конфига (включая dry-run и real) ---
+if ! [ -f "$CFG" ] 2>/dev/null; then
+  if [ "$DRY" = "1" ] && ! is_root; then
+    echo "  [needs root] чтение $CFG (доступно только root)"
+  else
+    fail "нет конфига гейта: $CFG"
+  fi
 fi
 
 command -v python3 >/dev/null || fail "нет python3 (нужен для YAML-валидации)"
+
+# --- bearer-ключ из конфига (external_api_key, никогда не печатать) ---
+read_bearer() {
+  python3 -c "
+import yaml, sys
+cfg = yaml.safe_load(open('$CFG'))
+key = cfg.get('external_api_key', '')
+sys.stdout.write(key)
+" 2>/dev/null
+}
 
 # --- идемпотентность ---
 if grep -qE "^[[:space:]]*-[[:space:]]*$MODEL[[:space:]]*$" "$CFG" 2>/dev/null; then
   echo "уже есть: $MODEL в gate.allowed_models — конфиг не меняю (идемпотентно)"
   [ "$DRY" = "1" ] && { echo "=== DRY-RUN: идемпотентный выход ==="; exit 0; }
-  # даже без правки проверяю, что гейт его отдаёт
-  if curl -fsS -m 10 "$GATE_URL/v1/models" 2>/dev/null | grep -q "$MODEL"; then
+  # даже без правки проверяю, что гейт его отдаёт (с bearer)
+  BEARER="$(read_bearer)"
+  if curl -fsS -m 10 -H "Authorization: Bearer $BEARER" "$GATE_URL/v1/models" 2>/dev/null | grep -q "$MODEL"; then
     echo "PASS: $MODEL в /v1/models"
   else
     echo "предупреждение: $MODEL в конфиге, но не в /v1/models (гейт не перезапущен?)"
@@ -106,27 +110,7 @@ else
   [ "$DRY" = "1" ] && { echo "YAML ERROR (dry-run, не критично)"; } || fail "YAML-ошибка в новом конфиге"
 fi
 
-# --- logrotate + ACL план ---
-echo "--- план прав на access.log ---"
-echo "  LOGDIR: $LOGDIR/access.log"
-echo "  группа: vllm-gate-read"
-echo "  пользователи (read): $READ_USERS"
-echo "  метод: chown root:vllm-gate-read + chmod 640 + setfacl u:<user>:r"
-
 if [ "$DRY" = "1" ]; then
-  # показать текущее состояние если доступно
-  if [ -r "$LOGDIR/access.log" ] 2>/dev/null; then
-    echo "  текущие права: $(ls -la "$LOGDIR/access.log" 2>/dev/null | awk '{print $1, $3, $4}')"
-    getfacl --absolute-names "$LOGDIR/access.log" 2>/dev/null | grep -v '^#' | sed 's/^/  ACL: /' || true
-  else
-    echo "  [needs root] текущие права на $LOGDIR/access.log"
-  fi
-  if [ -f /etc/logrotate.d/vllm-gate ]; then
-    echo "  logrotate: /etc/logrotate.d/vllm-gate (существует)"
-    grep -E 'copytruncate|create' /etc/logrotate.d/vllm-gate 2>/dev/null | sed 's/^/    /' || echo "    (без create/copytruncate)"
-  else
-    echo "  logrotate: /etc/logrotate.d/vllm-gate (отсутствует — будет создан)"
-  fi
   echo "=== DRY-RUN завершён: на диске ничего не изменилось ==="
   exit 0
 fi
@@ -134,95 +118,71 @@ fi
 # --- реальный прогон (root) ---
 [ "$(id -u)" = "0" ] || fail "реальный прогон требует root (sudo ~/gate-add-runpilot.sh)"
 
-# бэкап + запись конфига
-cp -a "$CFG" "${CFG}.bak-$TS"
-echo "бэкап: ${CFG}.bak-$TS"
+# бэкап + запись конфига (cat > сохраняет owner/perms/SELinux label)
+BAK="${CFG}.bak-$TS"
+cp -a "$CFG" "$BAK"
+echo "бэкап: $BAK"
 python3 -c "import yaml,sys; yaml.safe_load(open('$TMP'))" || { rm -f "$TMP"; fail "YAML-ошибка — старый конфиг на месте"; }
-mv "$TMP" "$CFG"; trap - EXIT
+cat "$TMP" > "$CFG"; rm -f "$TMP"; trap - EXIT
 echo "конфиг обновлён: $CFG"
 
-# --- права на access.log: группа + ACL ---
-mkdir -p "$LOGDIR"
-touch "$LOGDIR/access.log"
-
-# группа
-if ! getent group vllm-gate-read >/dev/null 2>&1; then
-  groupadd vllm-gate-read
-  echo "группа vllm-gate-read создана"
-fi
-
-# пользователи → группа
-for u in $READ_USERS; do
-  if id "$u" >/dev/null 2>&1; then
-    usermod -aG vllm-gate-read "$u"
-    echo "  $u → vllm-gate-read"
-  else
-    echo "  предупреждение: пользователь $u не найден"
-  fi
-done
-
-chown root:vllm-gate-read "$LOGDIR/access.log"
-chmod 640 "$LOGDIR/access.log"
-
-# ACL: индивидуальный read (переживает copytruncate)
-for u in $READ_USERS; do
-  if id "$u" >/dev/null 2>&1; then
-    setfacl -m u:"$u":r "$LOGDIR/access.log"
-  fi
-done
-echo "access.log: $LOGDIR/access.log (root:vllm-gate-read 640 + ACL)"
-
-# logrotate: если нет конфига — создаём (create с правильной группой)
-if [ ! -f /etc/logrotate.d/vllm-gate ]; then
-  cat > /etc/logrotate.d/vllm-gate <<'LOGROTATE'
-/var/log/vllm-gate/access.log {
-    daily
-    rotate 14
-    compress
-    delaycompress
-    missingok
-    notifempty
-    create 0640 root vllm-gate-read
+rollback() {
+  echo "ROLLBACK: восстановление из $BAK"
+  cat "$BAK" > "$CFG"
+  systemctl restart vllm-gate 2>/dev/null || true
+  echo "конфиг восстановлен, гейт перезапущен"
+  exit 1
 }
-LOGROTATE
-  echo "logrotate: /etc/logrotate.d/vllm-gate создан (create 0640 root vllm-gate-read)"
-else
-  # существующий конфиг: если copytruncate — ACL переживёт; если create — проверим группу
-  if grep -q 'copytruncate' /etc/logrotate.d/vllm-gate; then
-    echo "logrotate: copytruncate (ACL и права сохраняются)"
-  elif grep -q 'create' /etc/logrotate.d/vllm-gate; then
-    # записываем правильную группу
-    sed -i 's/create [0-7]*[0-7] [^ ]* [^ ]*/create 0640 root vllm-gate-read/' /etc/logrotate.d/vllm-gate
-    echo "logrotate: create обновлён (root vllm-gate-read)"
-  else
-    # добавляем create
-    sed -i '/^{/a\    create 0640 root vllm-gate-read' /etc/logrotate.d/vllm-gate
-    echo "logrotate: create добавлен (root vllm-gate-read)"
+
+# --- ожидание дрена: running + waiting = 0 ---
+echo "--- ожидание дрена (до ${DRAIN_TIMEOUT}s, опрос ${DRAIN_POLL}s) ---"
+ELAPSED=0
+while [ "$ELAPSED" -lt "$DRAIN_TIMEOUT" ]; do
+  METRICS=$(curl -fsS -m 10 "$GATE_URL/metrics" 2>/dev/null) || {
+    echo "  метрики недоступны (попытка $((ELAPSED/DRAIN_POLL + 1)))"
+    sleep "$DRAIN_POLL"; ELAPSED=$((ELAPSED + DRAIN_POLL)); continue
+  }
+  RUNNING=$(echo "$METRICS" | grep -oP 'vllm:num_requests_running\s+\K[0-9]+' || echo "?")
+  WAITING=$(echo "$METRICS" | grep -oP 'vllm:num_requests_waiting\s+\K[0-9]+' || echo "?")
+  if [ "$RUNNING" = "0" ] && [ "$WAITING" = "0" ]; then
+    echo "  дрен: running=0 waiting=0 за ${ELAPSED}s"
+    break
   fi
+  echo "  running=$RUNNING waiting=$WAITING (прошло ${ELAPSED}s)"
+  sleep "$DRAIN_POLL"
+  ELAPSED=$((ELAPSED + DRAIN_POLL))
+done
+
+if [ "$ELAPSED" -ge "$DRAIN_TIMEOUT" ]; then
+  echo "timeout: дрен не завершился за ${DRAIN_TIMEOUT}s — рестарт не выполняется"
+  rollback
 fi
 
 # --- рестарт vllm-gate ---
 systemctl restart vllm-gate
 sleep 2
-systemctl is-active vllm-gate >/dev/null || fail "vllm-gate не запущен после рестарта"
+systemctl is-active vllm-gate >/dev/null || { echo "vllm-gate не запущен после рестарта"; rollback; }
 
-# --- проверка /v1/models ---
-if curl -fsS -m 10 "$GATE_URL/v1/models" | grep -q "$MODEL"; then
+# --- проверка /v1/models (с bearer) ---
+BEARER="$(read_bearer)"
+if curl -fsS -m 10 -H "Authorization: Bearer $BEARER" "$GATE_URL/v1/models" | grep -q "$MODEL"; then
   echo "PASS: $MODEL виден в $GATE_URL/v1/models"
 else
-  fail "$MODEL не в /v1/models после рестарта"
+  echo "$MODEL не в /v1/models после рестарта"
+  rollback
 fi
 
-# --- тест-запрос chat/completions ---
+# --- тест-запрос chat/completions (с bearer) ---
 echo "--- тест-запрос (model=$MODEL) ---"
 RESP=$(curl -fsS -m 30 "$GATE_URL/v1/chat/completions" \
+  -H "Authorization: Bearer $BEARER" \
   -H 'Content-Type: application/json' \
   -d "{\"model\":\"$MODEL\",\"messages\":[{\"role\":\"user\",\"content\":\"ping\"}],\"max_tokens\":5}" \
   2>&1) || {
   echo "тест-запрос не прошёл: $RESP"
-  exit 1
+  rollback
 }
 echo "PASS: тест-запрос ответил (model=$MODEL)"
 echo "$RESP" | python3 -c "import json,sys; d=json.load(sys.stdin); print('  model:', d.get('model','?'), '| choices:', len(d.get('choices',[])))" 2>/dev/null || echo "  (raw ответ получен)"
 
-echo "=== ИТОГ: $MODEL добавлен, гейт перезапущен, access.log доступен: $READ_USERS ==="
+echo "=== ИТОГ: $MODEL добавлен, гейт перезапущен ==="

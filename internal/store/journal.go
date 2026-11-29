@@ -24,7 +24,7 @@ SELECT id, ts, kind, sid, server, payload FROM event
 
 // auditKinds — виды событий, составляющих вкладку «Аудит» (действия оператора;
 // R5: в payload только метаданные, без текстов).
-const auditKinds = `'paste','term_open','term_close'`
+const auditKinds = `'launch_command','term_open','term_close'`
 
 // AuditPage — аудит (вкладка «Аудит» журнала): действия оператора,
 // от новых к старым.

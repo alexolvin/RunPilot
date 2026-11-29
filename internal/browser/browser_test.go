@@ -17,12 +17,16 @@ import (
 )
 
 // testBrowser — конфиг браузера на temp-профиле и свободном дисплее.
+// Пропускает тест, если Xvfb недоступен по конфигуруемому пути.
 func testBrowser(t *testing.T) *Browser {
 	t.Helper()
 	dir := t.TempDir()
 	cfg := config.Defaults().Browser
 	cfg.ProfileDir = filepath.Join(dir, "profile")
 	cfg.Display = ":97" // свободный дисплей для теста
+	if _, err := os.Stat(cfg.XvfbPath); err != nil {
+		t.Skipf("Xvfb не найден по пути %s — браузерные тесты требуют виртуального дисплея", cfg.XvfbPath)
+	}
 	b := New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), clock.NewReal())
 	t.Cleanup(func() { b.Stop() })
 	return b
@@ -110,4 +114,43 @@ func TestBrowserWatchdogRestore(t *testing.T) {
 		time.Sleep(500 * time.Millisecond)
 	}
 	t.Fatal("Chrome не восстановлен за 15 с")
+}
+
+// TestBrowserHeadless — headless-режим: браузер работает без Xvfb.
+// Оркестраторный сценарий: старт, вкладка, стоп.
+func TestBrowserHeadless(t *testing.T) {
+	if _, err := os.Stat("/usr/bin/google-chrome"); err != nil {
+		t.Skip("google-chrome не найден — headless-тест пропущен")
+	}
+	dir := t.TempDir()
+	cfg := config.Defaults().Browser
+	cfg.ProfileDir = filepath.Join(dir, "profile")
+	cfg.Headless = true
+	b := New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), clock.NewReal())
+	t.Cleanup(func() { b.Stop() })
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if err := b.Start(ctx); err != nil {
+		t.Fatalf("Start (headless): %v", err)
+	}
+	if !b.Running() {
+		t.Fatal("браузер не запущен")
+	}
+	const sid = "sess-headless"
+	id, err := b.OpenTab(context.Background(), sid, "about:blank")
+	if err != nil {
+		t.Fatalf("OpenTab: %v", err)
+	}
+	if b.TabPage(id) == nil {
+		t.Fatal("TabPage пуст")
+	}
+	if tabs := b.Tabs(); len(tabs) != 1 {
+		t.Fatalf("вкладок = %d, хочу 1", len(tabs))
+	}
+	b.CloseTab(id)
+	b.Stop()
+	if b.Running() {
+		t.Fatal("браузер не остановлен")
+	}
 }

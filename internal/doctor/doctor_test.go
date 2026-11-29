@@ -315,6 +315,7 @@ func TestParseTmuxVersion(t *testing.T) {
 	}{
 		{"tmux 3.2a", 3, 2, true},
 		{"tmux 3.3a", 3, 3, true},
+		{"tmux next-3.4", 3, 4, true},
 		{"tmux 2.7", 2, 7, true},
 		{"tmux 4.0", 4, 0, true},
 		{"garbage", 0, 0, false},

@@ -6,6 +6,9 @@ const (
 	// bearerPrefix — префикс заголовка Authorization API-клиента.
 	bearerPrefix = "bearer "
 
+	// wakeHTTPTimeoutSec — таймаут HTTP-запроса wake-контекста (S1).
+	wakeHTTPTimeoutSec = 5
+
 	// faultBodyLimit — сколько байт тела ответа читается для классификации
 	// отказа (S4/S5/S6): шаблоны лежат в начале ошибки vLLM, весь стрим
 	// не буферизуется.

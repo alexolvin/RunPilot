@@ -86,9 +86,6 @@ const (
 	adoptQuitWait = 20 * time.Second
 	adoptPoll     = time.Second
 
-	// inputPreviewLen — сколько символов ввода показывают в очереди TUI.
-	inputPreviewLen = 80
-
 	// Задержки переподключения (раздел 13 ТЗ): экспоненциальные 1 → 30 с.
 	wsBackoffBase = time.Second
 	wsBackoffMax  = 30 * time.Second
@@ -111,11 +108,10 @@ const (
 	// flushDrainPoll — шаг опроса стока исходящего канала (14.2).
 	flushDrainPoll = 10 * time.Millisecond
 
-	// Вставка задания (раздел 13.1 ТЗ, v2): узел переснимает панель после
-	// paste-buffer, пока не отрисовалась вставка (короткие паузы между
-	// переснятиями; полный бюджет web.paste_verify_sec держит координатор).
-	pasteSettle = 150 * time.Millisecond
-	pastePoll   = 8
+	// Подтверждение (раздел 13.3 ТЗ, v2): узел переснимает панель после
+	// отправки клавиш подтверждения, пока не вышла из PROMPT.
+	approveSettle = 150 * time.Millisecond
+	approvePoll   = 8
 
 	// dialogSettle — пауза перед переснятием после шага диалога (ТЗ Relay §12.2).
 	dialogSettle = 150 * time.Millisecond
@@ -140,13 +136,17 @@ const (
 	tmuxConfFilePerm = 0o644
 )
 
-// proxy_load (v0.3.0 этап 3): узел читает у прокси запросы в работе и их
-// абонентов. proxyTailBytes — сколько байтов хвоста лога читаем за цикл (лог не
-// читается целиком); proxyWindowDefaultSec — окно, если node.proxy_window_sec не
-// задано; proxyModelProbe — alias-маркер проб/health (не абонент).
+// proxy_load (v0.3.0 этап 3 / v0.3.1): узел читает у прокси /metrics и
+// access.log. proxyTailBytes — сколько байтов хвоста лога читаем за цикл;
+// proxyWindowDefaultSec — окно, если node.proxy_window_sec не задано;
+// proxyModelProbe — alias-маркер проб/health (не абонент);
+// proxyMetricsTimeoutSec — таймаут HTTP-запроса к /metrics;
+// proxyMetricsBodyMax — максимум байтов ответа /metrics.
 const (
-	proxyTailBytes        = 256 * 1024
-	proxyWindowDefaultSec = 60
-	proxyModelProbe       = "-"
-	proxyMinFields        = 2
+	proxyTailBytes         = 256 * 1024
+	proxyWindowDefaultSec  = 60
+	proxyModelProbe        = "-"
+	proxyMinFields         = 2
+	proxyMetricsTimeoutSec = 5
+	proxyMetricsBodyMax    = 1 << 20
 )

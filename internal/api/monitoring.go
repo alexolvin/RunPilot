@@ -26,9 +26,10 @@ type monCurrent struct {
 	Proxy *monProxy `json:"proxy,omitempty"`
 }
 
-// monProxy — запросы прокси в работе и их абоненты (v0.3.0 этап 3).
+// monProxy — запросы прокси в работе и их абоненты (v0.3.0 этап 3 / v0.3.1).
 type monProxy struct {
 	InFlight int      `json:"in_flight"`
+	External int      `json:"external"`
 	Tenants  []string `json:"tenants"`
 }
 
@@ -91,10 +92,10 @@ func (s *Server) handleMonitoring(w http.ResponseWriter, r *http.Request) {
 			GPU: sr.GPU, KV: sr.KV, GEN: sr.GEN,
 			EXT: sr.EXT, Missing: sr.Missing,
 		}}
-		// v0.3.0 этап 3: нагрузка прокси узла (InFlight + Tenants).
+		// v0.3.0 этап 3 / v0.3.1: нагрузка прокси узла (InFlight + External + Tenants).
 		if s.hub != nil {
 			if pl, ok := s.hub.ProxyLoad(sr.Name); ok {
-				m.Current.Proxy = &monProxy{InFlight: pl.InFlight, Tenants: pl.Tenants}
+				m.Current.Proxy = &monProxy{InFlight: pl.InFlight, External: pl.External, Tenants: pl.Tenants}
 			}
 		}
 		// История — из монитора (окно monitor.history_window_min).

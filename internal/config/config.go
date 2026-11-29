@@ -68,6 +68,7 @@ type Browser struct {
 	ProfileDir   string `yaml:"profile_dir"`
 	MaxTabs      int    `yaml:"max_tabs"`
 	Proxy        string `yaml:"proxy"`
+	Headless     bool   `yaml:"headless"`
 	PageLoadTimeoutSec int `yaml:"page_load_timeout_sec"`
 	IdleStopMin  int    `yaml:"idle_stop_min"`
 	ViewJPEGQuality   int `yaml:"view_jpeg_quality"`
@@ -410,15 +411,14 @@ type Node struct {
 	PulseIntervalSec int    `yaml:"pulse_interval_sec"`
 	GPU              string `yaml:"gpu"`
 	GPUServer        string `yaml:"gpu_server"`
-	// v0.3.0 этап 3: узел читает у локального прокси запросы в работе и их
-	// абонентов → карточка сервера. ProxyAccessLog — путь к логу прокси
-	// (/var/log/vllm-gate/access.log, строки `{time} {ip} model=<alias> ...`);
-	// ProxyServer — имя сервера, к которому привязывается телеметрия (как
-	// gpu_server). Пусто — читатель выключен. Пробы/health (model=-) — не
-	// абонент и не в InFlight.
-	ProxyAccessLog string `yaml:"proxy_access_log"`
-	ProxyServer    string `yaml:"proxy_server"`
-	ProxyWindowSec int    `yaml:"proxy_window_sec"`
+	// v0.3.0 этап 3 / v0.3.1: узел читает у локального прокси нагрузку.
+	// ProxyMetricsURL — /metrics прокси (vLLM Prometheus): in_flight и
+	// external из метрик. ProxyAccessLog — путь к логу (только «последние
+	// клиенты»). ProxyServer — имя сервера (как gpu_server). Пусто — выключен.
+	ProxyMetricsURL string `yaml:"proxy_metrics_url"`
+	ProxyAccessLog  string `yaml:"proxy_access_log"`
+	ProxyServer     string `yaml:"proxy_server"`
+	ProxyWindowSec  int    `yaml:"proxy_window_sec"`
 	// v2 (раздел 4.2): рабочие ключи.
 	OfflineAfterSec     int      `yaml:"offline_after_sec"`
 	HealthIntervalSec   int      `yaml:"health_interval_sec"`

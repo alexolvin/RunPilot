@@ -54,9 +54,7 @@ type Executor interface {
 	Relay(ctx context.Context, sid, action string) (Outcome, error)
 
 	// Ввод (R6: только по запросу оператора).
-	Paste(ctx context.Context, sid, text string, enqueue bool) (Outcome, error)
 	Approve(ctx context.Context, sid, option string) (Outcome, error)
-	Compress(ctx context.Context, sid string) (Outcome, error)
 
 	// Сессии.
 	Spawn(ctx context.Context, req SpawnRequest) (Outcome, error)
@@ -105,19 +103,6 @@ func Run(ctx context.Context, p *Parsed, ex Executor) (Outcome, error) {
 		return ex.RequeueAllHold(ctx)
 	case "clear-queue":
 		return ex.ClearQueue(ctx)
-
-	case "go":
-		sid, e := target(ctx, ex, a)
-		if e != nil {
-			return err("BAD_TARGET", e.Error()), nil
-		}
-		return ex.Paste(ctx, sid, p.Text, true)
-	case "send":
-		sid, e := target(ctx, ex, a)
-		if e != nil {
-			return err("BAD_TARGET", e.Error()), nil
-		}
-		return ex.Paste(ctx, sid, p.Text, false)
 
 	case "new":
 		if len(a) <= 1 {
@@ -240,12 +225,6 @@ func Run(ctx context.Context, p *Parsed, ex Executor) (Outcome, error) {
 			return err("ARG", "нужен <вариант>"), nil
 		}
 		return ex.Approve(ctx, sid, a[1])
-	case "compress":
-		sid, e := target(ctx, ex, a)
-		if e != nil {
-			return err("BAD_TARGET", e.Error()), nil
-		}
-		return ex.Compress(ctx, sid)
 	case "auto":
 		sid, e := target(ctx, ex, a)
 		if e != nil {

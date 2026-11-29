@@ -1,5 +1,8 @@
 // Ввод оператора (разделы 13.1/13.3 ТЗ, v2). Только по запросу оператора (R6);
 // текст задания никуда не сохраняется (R5) — в audit только sid/bytes/lines/operator.
+//
+// v0.3.1: вставка задания (CmdPaste) и сжатие (CmdCompress) убраны — текст
+// набирается оператором/тестом напрямую в панели, узел нажимает Enter.
 package api
 
 import (
@@ -29,67 +32,6 @@ func operatorFrom(ctx context.Context) string {
 		return v
 	}
 	return ""
-}
-
-// CmdPaste — вставка задания в панель (13.1): условия → hub.Dispatch(KindPaste) →
-// интерпретация (PASTED / PASTE_MISMATCH / PASTE_SUBMITTED) → audit. enqueue —
-// после PASTED поставить сессию в очередь (/go).
-func (s *Server) CmdPaste(ctx context.Context, sid, text string, enqueue bool) (command.Outcome, error) {
-	if !utf8.ValidString(text) {
-		return command.Outcome{Code: "PASTE_INVALID", Text: "текст не UTF-8"}, nil
-	}
-	// O9: слишком длинный текст задания → 413 с фактическим размером.
-	if len(text) > s.cfg.Web.PasteMaxKB*kbInBytes {
-		return command.Outcome{
-			Code:  "PASTE_TOO_LONG",
-			Text:  fmt.Sprintf("текст %d байт > web.paste_max_kb (%d КБ)", len(text), s.cfg.Web.PasteMaxKB),
-			Details: map[string]any{"bytes": len(text), "limit_bytes": s.cfg.Web.PasteMaxKB * kbInBytes},
-		}, nil
-	}
-	info, ok := s.hub.PaneBySID(sid)
-	if !ok {
-		return command.Outcome{Code: "PANE_NOT_FOUND", Text: "нет панели сессии"}, nil
-	}
-	p := info.Pane
-	if p.State != "IDLE" {
-		return command.Outcome{Code: "PANE_NOT_IDLE", Text: "панель не на вводе (не IDLE)"}, nil
-	}
-	if !p.InputEmpty {
-		return command.Outcome{Code: "INPUT_NOT_EMPTY", Text: "ввод кодера не пуст"}, nil
-	}
-	key := model.PaneKeyOf(info.Host, p.PaneID)
-	m := proto.New(proto.KindPaste)
-	m.PaneID, m.SID, m.TmuxSession, m.Text = p.PaneID, sid, p.Session, text
-	cctx, cancel := context.WithTimeout(ctx, time.Duration(s.cfg.Web.PasteVerifySec)*time.Second)
-	defer cancel()
-	reply, err := s.hub.Dispatch(cctx, key, m)
-	if err != nil {
-		return command.Outcome{Code: "DISPATCH", Text: err.Error()}, nil
-	}
-	switch reply.Result {
-	case proto.ResPasted:
-		s.auditPaste(ctx, sid, text)
-		// Вставка подтверждена: ввод панели теперь не пуст. Обновляем снимок
-		// хаба сразу, чтобы следующий Enqueue не увидел устаревшее
-		// InputEmpty=true (staleness race: снимок иначе освежается только по
-		// периодическому циклу узла KindPanes, а Enqueue идёт немедленно).
-		p.InputEmpty = false
-		s.hub.SetPane(info.Host, p)
-		if enqueue {
-			if e := s.sched.Enqueue(sid, model.QueueEntry{SID: sid}, false); e != nil {
-				return command.Outcome{Code: "ENQUEUE", Text: e.Error()}, nil
-			}
-		}
-		return command.Outcome{Code: "OK", Text: "вставлено"}, nil
-	case proto.ResPasteMismatch:
-		return command.Outcome{Code: "PASTE_MISMATCH", Text: "ввод не совпал с текстом: " + reply.Detail}, nil
-	case proto.ResPasteSubmitted:
-		return command.Outcome{Code: "PASTE_SUBMITTED", Text: "критический дефект: панель ушла в BUSY"}, nil
-	case proto.ResPaneGone:
-		return command.Outcome{Code: "PANE_GONE", Text: "панель исчезла"}, nil
-	default:
-		return command.Outcome{Code: reply.Result, Text: "неизвестный результат вставки"}, nil
-	}
 }
 
 // CmdLaunchCommand — буфер «команды для запуска» (раздел постановки в очередь):
@@ -164,31 +106,6 @@ func (s *Server) CmdApprove(ctx context.Context, sid, option string) (command.Ou
 	}
 }
 
-// CmdCompress — сжатие контекста (13.1): узел вставляет compress_text (из профиля)
-// + submit, затем сессия возвращается в очередь.
-func (s *Server) CmdCompress(ctx context.Context, sid string) (command.Outcome, error) {
-	info, ok := s.hub.PaneBySID(sid)
-	if !ok {
-		return command.Outcome{Code: "PANE_NOT_FOUND", Text: "нет панели сессии"}, nil
-	}
-	key := model.PaneKeyOf(info.Host, info.Pane.PaneID)
-	m := proto.New(proto.KindCompress)
-	m.PaneID, m.SID, m.TmuxSession = info.Pane.PaneID, sid, info.Pane.Session
-	cctx, cancel := context.WithTimeout(ctx, time.Duration(s.cfg.Web.PasteVerifySec)*time.Second)
-	defer cancel()
-	reply, err := s.hub.Dispatch(cctx, key, m)
-	if err != nil {
-		return command.Outcome{Code: "DISPATCH", Text: err.Error()}, nil
-	}
-	if reply.Result == proto.ResPaneGone {
-		return command.Outcome{Code: "PANE_GONE", Text: "панель исчезла"}, nil
-	}
-	if e := s.sched.Enqueue(sid, model.QueueEntry{SID: sid}, false); e != nil {
-		return command.Outcome{Code: "ENQUEUE", Text: e.Error()}, nil
-	}
-	return command.Outcome{Code: "OK", Text: "сжатие запущено"}, nil
-}
-
 // CmdClose — закрытие сессии (5.4): owned-сессия → kill tmux-сессии на узле,
 // затем GONE. Панели в hub нет (потерянная: координатор перезапускался) —
 // GONE без операции узла.
@@ -221,27 +138,4 @@ func (s *Server) CmdClose(ctx context.Context, sid string) (command.Outcome, err
 	}
 	s.sched.PaneGone(model.PaneKey{}, sid)
 	return command.Outcome{Code: "OK", Text: "закрыта (панель отсутствовала)"}, nil
-}
-
-// auditPaste — журнал: PASTE (sid, bytes, lines, operator; текст НЕ хранить, R5).
-func (s *Server) auditPaste(ctx context.Context, sid, text string) {
-	payload, _ := json.Marshal(map[string]any{
-		"bytes":    len(text),
-		"lines":    countLines(text),
-		"operator": operatorFrom(ctx),
-	})
-	_ = s.store.EventRecord(model.Event{
-		TS: s.clk.Now(), Kind: "paste", SID: sid, Payload: payload,
-	})
-}
-
-// countLines — число строк (для audit).
-func countLines(s string) int {
-	n := 1
-	for i := 0; i < len(s); i++ {
-		if s[i] == '\n' {
-			n++
-		}
-	}
-	return n
 }

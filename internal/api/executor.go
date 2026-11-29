@@ -199,14 +199,8 @@ func (e *apiExecutor) Relay(_ context.Context, sid, action string) (command.Outc
 
 // --- Ввод (R6: только по запросу оператора) ---
 
-func (e *apiExecutor) Paste(ctx context.Context, sid, text string, enqueue bool) (command.Outcome, error) {
-	return e.s.CmdPaste(ctx, sid, text, enqueue)
-}
 func (e *apiExecutor) Approve(ctx context.Context, sid, option string) (command.Outcome, error) {
 	return e.s.CmdApprove(ctx, sid, option)
-}
-func (e *apiExecutor) Compress(ctx context.Context, sid string) (command.Outcome, error) {
-	return e.s.CmdCompress(ctx, sid)
 }
 
 // --- Сессии (agent-операции — следующий инкремент W5) ---

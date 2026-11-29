@@ -163,6 +163,10 @@ func Defaults() *Config {
 			ProjectRootsDefault: []string{"~"},
 			ProjectDirMatch:     "",
 			StateDir:            "~/.local/share/runpilot/node",
+			ProxyMetricsURL:     "",
+			ProxyAccessLog:      "",
+			ProxyServer:         "",
+			ProxyWindowSec:      300,
 		},
 		Faults: Faults{
 			WindowSec:       300,
@@ -232,6 +236,7 @@ func Defaults() *Config {
 			ProfileDir:         "~/.local/share/runpilot/browser",
 			MaxTabs:            8,
 			Proxy:              "",
+			Headless:           false,
 			PageLoadTimeoutSec: 60,
 			IdleStopMin:        30,
 			ViewJPEGQuality:    70,

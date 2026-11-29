@@ -41,10 +41,10 @@ func TestCommandUnknown(t *testing.T) {
 	}
 }
 
-// TestCommandPasteNoPane — /go: сессия есть, панели нет → PASTE (PANE_NOT_FOUND).
-func TestCommandPasteNoPane(t *testing.T) {
+// TestCommandApproveNoPane — /approve: сессия есть, панели нет → PANE_NOT_FOUND.
+func TestCommandApproveNoPane(t *testing.T) {
 	ts, _, _ := testServer(t)
-	// Сессия есть (run), но узла/панели нет → CmdPaste вернёт PANE_NOT_FOUND.
+	// Сессия есть (run), но узла/панели нет → CmdApprove вернёт PANE_NOT_FOUND.
 	body, _ := json.Marshal(map[string]any{
 		"name": "alpha", "host": "h1", "host_ip": "127.0.0.1", "profile": "qwen",
 	})
@@ -56,12 +56,12 @@ func TestCommandPasteNoPane(t *testing.T) {
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("run: %d", resp.StatusCode)
 	}
-	st, out := doCommand(t, ts.URL, "/go alpha hello world")
+	st, out := doCommand(t, ts.URL, "/approve alpha allow")
 	if st != http.StatusOK {
-		t.Fatalf("/go: статус %d %v", st, out)
+		t.Fatalf("/approve: статус %d %v", st, out)
 	}
 	if out["code"] != "PANE_NOT_FOUND" {
-		t.Fatalf("/go code = %v, хочу PANE_NOT_FOUND", out["code"])
+		t.Fatalf("/approve code = %v, хочу PANE_NOT_FOUND", out["code"])
 	}
 }
 

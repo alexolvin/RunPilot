@@ -116,17 +116,6 @@ func TestRunEveryCommand(t *testing.T) {
 	run("/clear-queue")
 	eq(t, m.method, "ClearQueue")
 
-	run("/go alpha hello world here")
-	eq(t, m.method, "Paste")
-	eq(t, m.args[0], sid)
-	eq(t, m.args[1], "hello world here")
-	eq(t, m.args[2], true)
-	run("/send alpha just insert")
-	eq(t, m.method, "Paste")
-	eq(t, m.args[0], sid)
-	eq(t, m.args[1], "just insert")
-	eq(t, m.args[2], false)
-
 	run("/enqueue alpha high pin:srv1 after:beta front")
 	eq(t, m.method, "Enqueue")
 	eq(t, m.args[0], sid)
@@ -164,8 +153,6 @@ func TestRunEveryCommand(t *testing.T) {
 	run("/approve alpha yes")
 	eq(t, m.method, "Approve")
 	eq(t, m.args[1], "yes")
-	run("/compress alpha")
-	eq(t, m.method, "Compress")
 	run("/auto alpha on")
 	eq(t, m.method, "Auto")
 	eq(t, m.args[1], true)
@@ -221,8 +208,6 @@ func TestRunEveryCommand(t *testing.T) {
 func TestEveryRegistryCommand(t *testing.T) {
 	sample := map[string]string{
 		"new":           "new node1 /path/x name:foo high pin:srv1 auto",
-		"go":            "go alpha hello world here",
-		"send":          "send alpha just insert",
 		"enqueue":       "enqueue alpha high pin:srv1 after:beta front",
 		"dequeue":       "dequeue alpha",
 		"requeue":       "requeue alpha back",
@@ -236,7 +221,6 @@ func TestEveryRegistryCommand(t *testing.T) {
 		"unhold":        "unhold alpha",
 		"cancel":        "cancel alpha",
 		"approve":       "approve alpha yes",
-		"compress":      "compress alpha",
 		"auto":          "auto alpha on",
 		"relay":         "relay alpha send",
 		"why":           "why alpha",
@@ -278,14 +262,16 @@ func TestEveryRegistryCommand(t *testing.T) {
 	}
 }
 
-// TestParse — разбор: текст go/send, неизвестная команда, пустая, без «/».
+// TestParse — разбор: аргументы, неизвестная команда, пустая, без «/».
 func TestParse(t *testing.T) {
-	p, err := Parse("/go a b c")
+	p, err := Parse("/enqueue a b c")
 	if err != nil {
 		t.Fatal(err)
 	}
-	eq(t, p.Cmd.Name, "go")
-	eq(t, p.Text, "b c")
+	eq(t, p.Cmd.Name, "enqueue")
+	if len(p.Args) != 3 || p.Args[0] != "a" || p.Args[1] != "b" || p.Args[2] != "c" {
+		t.Fatalf("аргументы = %v, хочу [a b c]", p.Args)
+	}
 	if _, err := Parse("no slash"); err != ErrNotCommand {
 		t.Fatalf("без «/» = ErrNotCommand, got %v", err)
 	}

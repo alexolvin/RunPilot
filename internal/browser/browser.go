@@ -87,8 +87,12 @@ func (b *Browser) Start(ctx context.Context) error {
 	if b.xvfbUp {
 		return nil
 	}
-	if err := b.startXvfbLocked(ctx); err != nil {
-		return err
+	if b.cfg.Headless {
+		b.xvfbUp = true
+	} else {
+		if err := b.startXvfbLocked(ctx); err != nil {
+			return err
+		}
 	}
 	b.stopCh = make(chan struct{})
 	go b.watchdog(b.stopCh)
@@ -215,15 +219,17 @@ func (b *Browser) startSessionLocked(ctx context.Context, sid string) (*sessionB
 	l := launcher.New().
 		Bin(b.cfg.ChromePath).
 		UserDataDir(profile).
-		Headless(false).
+		Headless(b.cfg.Headless).
 		Leakless(false).
 		Set("window-size", windowSize(b.cfg.Screen))
 	if b.cfg.Proxy != "" {
 		l.Set("proxy-server", b.cfg.Proxy)
 	}
-	envVars := append(os.Environ(), "DISPLAY="+b.cfg.Display)
-	b.log.Info("browser: env Chrome", "count", len(envVars), "env", envVars)
-	l.Env(envVars...)
+	if !b.cfg.Headless {
+		envVars := append(os.Environ(), "DISPLAY="+b.cfg.Display)
+		b.log.Info("browser: env Chrome", "count", len(envVars), "env", envVars)
+		l.Env(envVars...)
+	}
 	url, err := l.Launch()
 	if err != nil {
 		return nil, fmt.Errorf("browser: Chrome %s: %w", sid, err)

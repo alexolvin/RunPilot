@@ -1123,8 +1123,9 @@ func (s *Server) handleNodeWS(w http.ResponseWriter, r *http.Request) {
 			// Э6: телеметрия GPU узла (server → карты).
 			s.hub.SetGPU(m.Server, nodeID, m.Cards)
 		case proto.KindProxyLoad:
-			// v0.3.0 этап 3: узел читает у прокси запросы в работе и их абонентов.
-			s.hub.SetProxyLoad(nodeID, m.Server, m.InFlight, m.Tenants)
+			// v0.3.0 этап 3 / v0.3.1: узел читает у прокси /metrics (in_flight,
+			// external) и access.log (tenants).
+			s.hub.SetProxyLoad(nodeID, m.Server, m.InFlight, m.External, m.Tenants)
 		case proto.KindExternal:
 			// 8.2: внешние кодеры вне tmux/runpilot.
 			s.applyExternals(nodeID, m.Externals)
@@ -1301,7 +1302,7 @@ func (s *Server) ApplyNodeMsg(nodeID string, m proto.Msg) {
 	case proto.KindGPU:
 		s.hub.SetGPU(m.Server, nodeID, m.Cards)
 	case proto.KindProxyLoad:
-		s.hub.SetProxyLoad(nodeID, m.Server, m.InFlight, m.Tenants)
+		s.hub.SetProxyLoad(nodeID, m.Server, m.InFlight, m.External, m.Tenants)
 	case proto.KindExternal:
 		s.applyExternals(nodeID, m.Externals)
 	case proto.KindAgentExit, proto.KindNodeHealth, proto.KindUpdateStatus,

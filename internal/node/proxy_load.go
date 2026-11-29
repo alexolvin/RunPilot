@@ -4,57 +4,52 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"sort"
 	"strings"
 	"time"
 
+	"runpilot/internal/monitor"
 	"runpilot/internal/proto"
 )
 
-// proxy_load (v0.3.0 этап 3): узел читает у локального прокси запросы в работе
-// и их абонентов → карточка сервера. Лог прокси /var/log/vllm-gate/access.log
-// ведёт завершённые запросы строкой
-//
-//	{time} {ip} model=<alias> {METHOD} {path} {status}
-//
-// Пробы/health (model=-) — не абонент. InFlight — число запросов за окно
-// (proxy_window_sec, по времени строки); Tenants — разные абоненты-алиасы за то
-// же окно. Токены не пишутся (R3): читаем только alias.
+// proxy_load (v0.3.0 этап 3 / v0.3.1): узел читает у локального прокси
+// нагрузку из /metrics (in_flight = running, external = waiting) и
+// «последних клиентов» из access.log (model=<alias>, кроме model=-).
 
-// ProxyLoadEnabled — телеметрия включена: заданы и лог прокси, и имя сервера,
-// к строке которого привязывается телеметрия (аналог gpu_server).
+// ProxyLoadEnabled — телеметрия включена: заданы (метрики ИЛИ лог) и
+// имя сервера.
 func (n *Node) ProxyLoadEnabled() bool {
-	return n.cfg.Node.ProxyAccessLog != "" && n.cfg.Node.ProxyServer != ""
+	return (n.cfg.Node.ProxyMetricsURL != "" || n.cfg.Node.ProxyAccessLog != "") &&
+		n.cfg.Node.ProxyServer != ""
 }
 
 // RunProxyLoad — телеметрия нагрузки прокси: каждые scan_interval_sec узел
-// читает хвост лога, считает InFlight и Tenants и шлёт KindProxyLoad{server,
-// in_flight, tenants}. Ошибка чтения — WARN и пропуск цикла (последнее
-// значение у координатора остаётся).
+// читает /metrics (in_flight, external) и хвост лога (tenants) и шлёт
+// KindProxyLoad{server, in_flight, external, tenants}.
 func (n *Node) RunProxyLoad(ctx context.Context, send func(proto.Msg) error) error {
-	logPath := n.cfg.Node.ProxyAccessLog
 	server := n.cfg.Node.ProxyServer
-	window := time.Duration(n.cfg.Node.ProxyWindowSec) * time.Second
-	if n.cfg.Node.ProxyWindowSec <= 0 {
-		window = proxyWindowDefaultSec * time.Second
-	}
 	interval := time.Duration(n.cfg.Node.ScanIntervalSec) * time.Second
 	if interval <= 0 {
 		interval = time.Second
 	}
+	client := &http.Client{Timeout: proxyMetricsTimeoutSec * time.Second}
 	t := time.NewTicker(interval)
 	defer t.Stop()
 	run := func() {
-		data, err := readTail(logPath, proxyTailBytes)
-		if err != nil {
-			n.log.Warn("node: proxy_load: чтение лога: " + err.Error())
-			return
+		inFlight, external := 0, 0
+		if n.cfg.Node.ProxyMetricsURL != "" {
+			inFlight, external = n.fetchProxyMetrics(ctx, client)
 		}
-		inFlight, tenants := parseProxyAccessLog(data, time.Now(), window)
+		var tenants []string
+		if n.cfg.Node.ProxyAccessLog != "" {
+			tenants = n.readTenants()
+		}
 		m := proto.New(proto.KindProxyLoad)
 		m.Server = server
 		m.InFlight = inFlight
+		m.External = external
 		m.Tenants = tenants
 		if err := send(m); err != nil {
 			n.log.Warn("node: proxy_load: отправка: " + err.Error())
@@ -69,6 +64,51 @@ func (n *Node) RunProxyLoad(ctx context.Context, send func(proto.Msg) error) err
 			run()
 		}
 	}
+}
+
+// fetchProxyMetrics — GET /metrics → (in_flight, external) из vLLM-метрик.
+// Ошибка → (0, 0) без WARN (цикл повторится).
+func (n *Node) fetchProxyMetrics(ctx context.Context, client *http.Client) (int, int) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, n.cfg.Node.ProxyMetricsURL, nil)
+	if err != nil {
+		return 0, 0
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, 0
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, proxyMetricsBodyMax))
+	if err != nil || resp.StatusCode != http.StatusOK {
+		return 0, 0
+	}
+	m, err := monitor.ParseVLLMMetrics(body)
+	if err != nil {
+		return 0, 0
+	}
+	running, waiting := 0, 0
+	if m.Running != nil {
+		running = *m.Running
+	}
+	if m.Waiting != nil {
+		waiting = *m.Waiting
+	}
+	return running, waiting
+}
+
+// readTenants — хвост access.log: «последние клиенты» (model=<alias>,
+// кроме model=-). Возвращает отсортированный список.
+func (n *Node) readTenants() []string {
+	data, err := readTail(n.cfg.Node.ProxyAccessLog, proxyTailBytes)
+	if err != nil {
+		return nil
+	}
+	window := time.Duration(n.cfg.Node.ProxyWindowSec) * time.Second
+	if window <= 0 {
+		window = proxyWindowDefaultSec * time.Second
+	}
+	_, tenants := parseProxyAccessLog(data, time.Now(), window)
+	return tenants
 }
 
 // readTail — последние maxB байтов файла (лог не читается целиком).
@@ -92,10 +132,9 @@ func readTail(path string, maxB int) ([]byte, error) {
 	return io.ReadAll(f)
 }
 
-// parseProxyAccessLog — разбирает строки лога: InFlight = число запросов за
-// окно (время первой колонки, RFC3339; не распарсилось — считаем текущим
-// моментом), Tenants = разные alias'ы (model=<alias>), кроме model=- (пробы).
-// Возвращает число запросов в окне и отсортированный список абонентов.
+// parseProxyAccessLog — разбирает строки лога: Tenants = разные alias'ы
+// (model=<alias>), кроме model=- (пробы). Возвращает число запросов в
+// окне и отсортированный список абонентов.
 func parseProxyAccessLog(data []byte, now time.Time, window time.Duration) (inFlight int, tenants []string) {
 	set := map[string]bool{}
 	for _, line := range strings.Split(string(data), "\n") {

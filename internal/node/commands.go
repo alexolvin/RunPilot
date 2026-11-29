@@ -23,11 +23,8 @@ const (
 	ResBadKeys     = "BAD_KEYS"
 	ResDrain       = "DRAIN"
 
-	// Ввод в панель (раздел 13.1 ТЗ, v2): совпадают с кодами proto.Res*.
-	ResPasted         = "PASTED"
-	ResPasteMismatch  = "PASTE_MISMATCH"
-	ResPasteSubmitted = "PASTE_SUBMITTED"
-	ResApproved       = "APPROVED"
+	// Подтверждение (раздел 13.3 ТЗ, v2): совпадают с кодами proto.Res*.
+	ResApproved        = "APPROVED"
 	ResApproveNoEffect = "APPROVE_NO_EFFECT"
 )
 
@@ -125,14 +122,14 @@ func (c *CommandRunner) HandleCommand(ctx context.Context, socket string, m prot
 		return c.sendKeys(ctx, socket, m)
 	case proto.KindCapture:
 		return c.captureLines(ctx, socket, m)
-	case proto.KindPaste:
-		return c.paste(ctx, socket, m)
 	case proto.KindDialogAnswer:
 		return c.dialogAnswer(ctx, socket, m)
 	case proto.KindApprove:
 		return c.approve(ctx, socket, m)
-	case proto.KindCompress:
-		return c.compress(ctx, socket, m)
+	case proto.KindPaste, proto.KindCompress:
+		// v0.3.1: вставка задания и сжатие убраны (текст набирается
+		// оператором/тестом напрямую). Ответ PANE_GONE — координатор поймёт.
+		return &Reply{CmdID: m.CmdID, Result: ResPaneGone, Detail: "removed in v0.3.1"}, nil
 	case proto.KindSetStatus:
 		return c.setOption(ctx, socket, m, "@runpilot_status")
 	case proto.KindSetSummary:

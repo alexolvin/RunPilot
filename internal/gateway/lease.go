@@ -317,7 +317,7 @@ func (g *Gateway) wakeSleeping(ctx context.Context, class model.QueueClass) {
 			continue
 		}
 		if srv.Cfg.WakeURL != "" {
-			wctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			wctx, cancel := context.WithTimeout(ctx, wakeHTTPTimeoutSec*time.Second)
 			req, err := http.NewRequestWithContext(wctx, http.MethodPost, srv.Cfg.WakeURL, nil)
 			if err == nil {
 				resp, err := g.wakeHTTP.Do(req)

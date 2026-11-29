@@ -86,12 +86,14 @@ type GPUInfo struct {
 	At     time.Time
 }
 
-// ProxyLoadInfo — нагрузка локального прокси узла (v0.3.0 этап 3): InFlight —
-// число запросов за окно, Tenants — абоненты-алиасы. По последнему сообщению
+// ProxyLoadInfo — нагрузка локального прокси узла (v0.3.0 этап 3 / v0.3.1):
+// InFlight — vllm:num_requests_running, External — vllm:num_requests_waiting,
+// Tenants — «последние клиенты» из access.log. По последнему сообщению
 // proxy_load; At — время приёма координатором.
 type ProxyLoadInfo struct {
 	Server   string
 	InFlight int
+	External int
 	Tenants  []string
 	At       time.Time
 }
@@ -191,10 +193,11 @@ func (h *Hub) GPU(server string) (GPUInfo, bool) {
 	return cp, true
 }
 
-// SetProxyLoad — proxy_load узла (v0.3.0 этап 3): server → InFlight + Tenants.
-// nodeID — идентичность узла (host:os_user), шлющего сообщение; сохраняется
-// в proxyNode для auto-SLEEPING при отключении узла.
-func (h *Hub) SetProxyLoad(nodeID, server string, inFlight int, tenants []string) {
+// SetProxyLoad — proxy_load узла (v0.3.0 этап 3 / v0.3.1): server →
+// InFlight + External + Tenants. nodeID — идентичность узла (host:os_user),
+// шлющего сообщение; сохраняется в proxyNode для auto-SLEEPING при
+// отключении узла.
+func (h *Hub) SetProxyLoad(nodeID, server string, inFlight, external int, tenants []string) {
 	if server == "" {
 		return
 	}
@@ -203,6 +206,7 @@ func (h *Hub) SetProxyLoad(nodeID, server string, inFlight int, tenants []string
 	h.proxyLoads[server] = &ProxyLoadInfo{
 		Server:   server,
 		InFlight: inFlight,
+		External: external,
 		Tenants:  append([]string(nil), tenants...),
 		At:       h.clk.Now(),
 	}

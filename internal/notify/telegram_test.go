@@ -74,14 +74,8 @@ func (m *mockExec) Why(_ context.Context, sid string) (command.Outcome, error) {
 func (m *mockExec) Relay(_ context.Context, sid, action string) (command.Outcome, error) {
 	return m.call("Relay", sid, action), nil
 }
-func (m *mockExec) Paste(_ context.Context, sid, text string, enqueue bool) (command.Outcome, error) {
-	return m.call("Paste", sid, text, enqueue), nil
-}
 func (m *mockExec) Approve(_ context.Context, sid, option string) (command.Outcome, error) {
 	return m.call("Approve", sid, option), nil
-}
-func (m *mockExec) Compress(_ context.Context, sid string) (command.Outcome, error) {
-	return m.call("Compress", sid), nil
 }
 func (m *mockExec) Spawn(_ context.Context, req command.SpawnRequest) (command.Outcome, error) {
 	return m.call("Spawn", req.Host, req.Dir, req.Name, req.Class, req.Constraint, req.Auto), nil
@@ -136,15 +130,15 @@ func webRun(ctx context.Context, line string, ex command.Executor) command.Outco
 func TestWebTelegramParity(t *testing.T) {
 	lines := []string{
 		`/help`,
-		`/help go`,
+		`/help pause`,
 		`/pause`,
 		`/resume`,
 		`/panic`,
 		`/unpanic`,
 		`/requeue-hold`,
 		`/clear-queue`,
-		`/go S123 Fix the login bug in auth.go`,
-		`/send S456 just paste a note`,
+		`/approve S123 allow`,
+		`/auto S123 off`,
 		`/new node-01 /tmp/proj name:worker1 high pin:gpu1`,
 		`/enqueue S123`,
 		`/enqueue S123 high pin:gpu1 after:S777 front`,
@@ -157,12 +151,12 @@ func TestWebTelegramParity(t *testing.T) {
 		`/hold S123`,
 		`/unhold S123`,
 		`/cancel S123`,
-		`/approve S123 allow`,
-		`/compress S123`,
-		`/auto S123 on`,
 		`/why S123`,
 		`/open S123`,
 		`/term S123`,
+		`/relay S123 send`,
+		`/restart-agent S123`,
+		`/close S123`,
 		`/server drain gpu1`,
 		`/node drain node-01`,
 	}
@@ -187,7 +181,7 @@ func TestWebTelegramParity(t *testing.T) {
 
 // TestWebTelegramParityErrors — одинаковый результат и на ошибках разбора.
 func TestWebTelegramParityErrors(t *testing.T) {
-	lines := []string{`/bogus`, `не команда`, `/go`, `//`}
+	lines := []string{`/bogus`, `не команда`, `/hold`, `//`}
 	ctx := context.Background()
 	ex := &mockExec{}
 	tg := &Telegram{Exec: ex}

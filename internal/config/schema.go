@@ -311,6 +311,8 @@ func Schema() []SettingField {
 			"Абсолютный путь к Google Chrome.", ApplyNextTick),
 		stringField("browser.proxy", "", "Браузер", "Прокси",
 			"Прокси для Chrome (--proxy-server), например socks5://127.0.0.1:1080.", ApplyNextTick),
+		boolField("browser.headless", "Браузер", "Headless",
+			"Headless-режим Chrome (без Xvfb).", ApplyNextTick),
 		stringField("browser.xvfb_path", "", "Браузер", "Путь к Xvfb",
 			"Абсолютный путь к Xvfb.", ApplyNextTick),
 		stringField("browser.display", "", "Браузер", "Дисплей",
@@ -373,6 +375,8 @@ func Schema() []SettingField {
 			"Подстрока для фильтра каталогов в диалоге (пусто — все).", ApplyNewSession),
 		stringField("node.state_dir", "", "Узлы", "Каталог состояния",
 			"Каталог per-сессии system-settings.json (<state_dir>/qwen/<sid>/).", ApplyNextTick),
+		stringField("node.proxy_metrics_url", "", "Узлы", "Метрики прокси",
+			"URL /metrics локального прокси (vLLM Prometheus).", ApplyNextTick),
 
 		// Подключение узлов.
 		intField("enroll.token_ttl_min", "min", "Подключение", "TTL токена",

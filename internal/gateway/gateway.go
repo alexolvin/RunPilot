@@ -182,7 +182,7 @@ func NewGateway(cfg *config.Config, st *store.Store, clk clock.Clock, log *slog.
 		inflightSID: map[int]string{},
 		lastEnd:     map[int64]time.Time{},
 		metrics:      NewMetrics(),
-		wakeHTTP:     &http.Client{Timeout: 5 * time.Second},
+		wakeHTTP:     &http.Client{Timeout: wakeHTTPTimeoutSec * time.Second},
 		heldCount:    map[string]int{},
 		sticky:       map[string]stickyLeaseRec{},
 		stickyTimers: map[string]*time.Timer{},

@@ -172,10 +172,11 @@ type Msg struct {
 	Server string    `json:"server,omitempty"`
 	Cards  []GPUCard `json:"cards,omitempty"`
 
-	// proxy_load (v0.3.0 этап 3): запросы в работе у локального прокси + их
-	// абоненты (model=- исключён — это пробы/health). InFlight — число
-	// запросов в работе; Tenants — разные абоненты-алиасы.
+	// proxy_load (v0.3.0 этап 3 / v0.3.1): нагрузка прокси из /metrics.
+	// InFlight — vllm:num_requests_running; External — vllm:num_requests_waiting.
+	// Tenants — «последние клиенты» из access.log (model=<alias>, кроме model=-).
 	InFlight int      `json:"in_flight,omitempty"`
+	External int      `json:"external,omitempty"`
 	Tenants  []string `json:"tenants,omitempty"`
 
 	// reply

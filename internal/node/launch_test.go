@@ -7,7 +7,7 @@ import (
 )
 
 // TestDispatchLaunchReplay — dispatch с «командой для запуска» (submit): заряд
-// (текст + клавиши) воспроизводится по порядку: текст → paste-buffer, клавиши →
+// (текст + клавиши) воспроизводится по порядку: текст → send-keys -l, клавиши →
 // send-keys. Ввод в панели заранее не нужен (экран IDLE с пустым вводом).
 func TestDispatchLaunchReplay(t *testing.T) {
 	re := testRegexps(t)
@@ -22,24 +22,29 @@ func TestDispatchLaunchReplay(t *testing.T) {
 	if r.Result != ResSent {
 		t.Fatalf("result = %s, хочу SENT", r.Result)
 	}
-	// Текст — через paste-buffer (load-buffer stdin + paste-buffer -p -d),
-	// буфер по панели runpilot-launch-%10.
-	if n := s.callCount("load-buffer"); n != 1 {
-		t.Fatalf("load-buffer: %d, хочу 1", n)
+	// Текст — send-keys -l (побайто), не load-buffer/paste-buffer.
+	if n := s.callCount("load-buffer"); n != 0 {
+		t.Fatalf("load-buffer: %d, хочу 0 (v0.3.1: send-keys -l)", n)
 	}
-	if !strings.Contains(strings.Join(lastArgs(s, "load-buffer"), " "), "runpilot-launch-%10") {
-		t.Fatalf("load-buffer буфер = %q, хочу runpilot-launch-%%10", lastArgs(s, "load-buffer"))
+	// send-keys с -l — один раз (текст).
+	var literalCalls int
+	s.fakeExec.mu.Lock()
+	for _, c := range s.fakeExec.calls {
+		joined := strings.Join(c, " ")
+		if c[0] == "tmux" && strings.Contains(joined, "send-keys") && strings.Contains(joined, " -l ") {
+			literalCalls++
+		}
 	}
-	if n := s.callCount("paste-buffer"); n != 1 ||
-		!strings.Contains(strings.Join(lastArgs(s, "paste-buffer"), " "), "-p -d") {
-		t.Fatalf("paste-buffer: %d, хочу 1 с -p -d", s.callCount("paste-buffer"))
+	s.fakeExec.mu.Unlock()
+	if literalCalls != 1 {
+		t.Fatalf("send-keys -l: %d, хочу 1", literalCalls)
 	}
 	// Клавиши — send-keys (без -l), по порядку: Up затем Enter.
 	var keys []string
 	s.fakeExec.mu.Lock()
 	for _, c := range s.fakeExec.calls {
 		joined := strings.Join(c, " ")
-		if c[0] == "tmux" && strings.Contains(joined, "send-keys") && !strings.Contains(joined, "-l") {
+		if c[0] == "tmux" && strings.Contains(joined, "send-keys") && !strings.Contains(joined, " -l ") {
 			keys = append(keys, c[len(c)-1])
 		}
 	}
@@ -67,6 +72,9 @@ func TestDispatchLaunchJustEnter(t *testing.T) {
 	// Только одна клавиша (Enter), без вставки текста.
 	if n := s.callCount("load-buffer"); n != 0 {
 		t.Fatalf("load-buffer: %d, хочу 0 (нет текста)", n)
+	}
+	if n := s.callCount("paste-buffer"); n != 0 {
+		t.Fatalf("paste-buffer: %d, хочу 0 (нет текста)", n)
 	}
 	last := s.lastCall()
 	if !strings.Contains(last, "send-keys") || !strings.HasSuffix(last, "Enter") {
