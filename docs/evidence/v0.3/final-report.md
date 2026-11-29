@@ -12,7 +12,7 @@
 | B4 | Queue via hold | **PASS** | `b3-queue-hold.md`: hold → queue → release → dequeue полный цикл |
 | B5 | SLEEPING отдельно от DOWN | **PASS** | `TestServerSleeping*` PASS; sticky; live /health → UP |
 | B6 | Стенд: SLEEPING, пробуждение, внешний абонент, карточка | **PASS** | `b6-raw-events.txt`: 4 теста PASS; скриншоты `b6-server-*.png` |
-| B7 | 30-мин лог гейта: сервисные вызовы не продлевают idle | **ВЛАДЕЛЕЦ** | `b7-b8-owner.md` §B7: `grep model=runpilot` → 0 за 30 мин (code-проверка: monitor ходит model=−) |
+| B7 | 30-мин лог гейта: сервисные вызовы не продлевают idle | **PASS** | `b7-capture-vzu5big.txt` (1482 строки, 09:28→09:58Z) + `b7-capture-3p14.txt` (1406 строк): 221+136 chat/completions — все model=moxmate; **0 model=runpilot**; все вызовы RunPilot (100.95.195.40) — model=− (monitor) |
 | B8 | Выкат + push + A1–A5 + A8 | **ЧАСТИЧНО** | См. A1–A5 ниже; push — владелец |
 
 ## A1–A5 + A8 — приёмка после выката
@@ -114,6 +114,7 @@ f09ea35 v0.3.0 B6: карточка сервера + auto-SLEEPING + wake_url
 - `docs/evidence/v0.3/b3-queue-hold.md` + `b3-raw-events.txt` — B4
 - `docs/evidence/v0.3/b6-raw-events.txt` + `b6-server-*.png` — B6
 - `docs/evidence/v0.3/b7-b8-owner.md` — B7/B8 команды
+- `docs/evidence/v0.3/b7-capture-vzu5big.txt` + `b7-capture-3p14.txt` — B7 30-мин лог гейта
 - `docs/evidence/v0.3/b2-stage2-evidence.md` — B2 proof
 - `docs/evidence/v0.3/gate-access-sample-*.txt` — образцы гейта
 - `docs/proxy-integration.md` — док прокси + B1
