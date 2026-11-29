@@ -373,6 +373,73 @@ func (s *Server) writeSSE(w http.ResponseWriter, ctx context.Context, chunks int
 		default:
 		}
 	}()
+
+	// Hijack: прямой write в TCP-сокет + read-goroutine для мгновенного
+	// обнаружения FIN. Под -race r.Context().Done() запаздывает >10 с,
+	// а write в TCP-буфер не падает до RST (один pause-цикл).
+	// Read-goroutine ловит FIN немедленно (как только gateway закрывает
+	// соединение), не дожидаясь RST.
+	hj, ok := w.(http.Hijacker)
+	if ok {
+		if conn, buf, err := hj.Hijack(); err == nil {
+			defer conn.Close()
+			// Read-goroutine: детектирует FIN/RST от gateway.
+			connClosed := make(chan time.Time, 1)
+			go func() {
+				rbuf := make([]byte, 256)
+				for {
+					_, rerr := conn.Read(rbuf)
+					if rerr != nil {
+						select {
+						case connClosed <- time.Now():
+						default:
+						}
+						return
+					}
+				}
+			}()
+			buf.WriteString("HTTP/1.1 200 OK\r\n")
+			buf.WriteString("Content-Type: text/event-stream\r\n")
+			buf.WriteString("Cache-Control: no-cache\r\n")
+			buf.WriteString("Connection: close\r\n\r\n")
+			if err := buf.Flush(); err != nil {
+				s.recordDisconnectAt(time.Now())
+				return false
+			}
+			for i := 0; i < chunks; i++ {
+				if ctx.Err() != nil {
+					s.recordDisconnectAt(<-breakAt)
+					return false
+				}
+				if i > 0 && pause > 0 {
+					select {
+					case <-time.After(pause):
+					case <-ctx.Done():
+						s.recordDisconnectAt(<-breakAt)
+						return false
+					case t := <-connClosed:
+						s.recordDisconnectAt(t)
+						return false
+					}
+				}
+				fr := "null"
+				if i == chunks-1 {
+					fr = `"stop"`
+				}
+				if _, werr := fmt.Fprintf(conn, "data: {\"id\":\"gen-1\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"c%d\"},\"finish_reason\":%s}]}\n\n", i, fr); werr != nil {
+					s.recordDisconnectAt(time.Now())
+					return false
+				}
+			}
+			if _, werr := fmt.Fprint(conn, "data: [DONE]\n\n"); werr != nil {
+				s.recordDisconnectAt(time.Now())
+				return false
+			}
+			return true
+		}
+	}
+
+	// Fallback: стандартный buffered write + ctx.Done().
 	flusher, _ := w.(http.Flusher)
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
@@ -390,8 +457,6 @@ func (s *Server) writeSSE(w http.ResponseWriter, ctx context.Context, chunks int
 				return false
 			}
 		}
-		// Финальный чанк несёт finish_reason:"stop" (формат OpenAI); иначе
-		// qwen считает, что «stream ended without a finish reason».
 		fr := "null"
 		if i == chunks-1 {
 			fr = `"stop"`

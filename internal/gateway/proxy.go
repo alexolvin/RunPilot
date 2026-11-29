@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -28,6 +29,7 @@ type attemptState struct {
 	migrate     bool
 	copyErr     error
 	firstByteAt time.Time
+	upConn      net.Conn
 }
 
 func newAttemptState() *attemptState { return &attemptState{} }
@@ -94,6 +96,22 @@ func (s *attemptState) setFirstByte(at time.Time) {
 	s.mu.Unlock()
 }
 
+func (s *attemptState) setUpConn(c net.Conn) {
+	s.mu.Lock()
+	s.upConn = c
+	s.mu.Unlock()
+}
+
+func (s *attemptState) closeUpConn() {
+	s.mu.Lock()
+	c := s.upConn
+	s.upConn = nil
+	s.mu.Unlock()
+	if c != nil {
+		c.Close()
+	}
+}
+
 type stateCtxKey struct{}
 
 // withState — запрос со состоянием попытки в контексте (ReverseProxy
@@ -117,6 +135,19 @@ func withSID(r *http.Request, sid string) *http.Request {
 func sidFromCtx(ctx context.Context) string {
 	s, _ := ctx.Value(sidCtxKey{}).(string)
 	return s
+}
+
+type inflightIDKey struct{}
+
+// withInflightID — id записи inflight в контексте (DialContext сохраняет
+// close-функцию соединения в реестр по этому id).
+func withInflightID(r *http.Request, id int) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), inflightIDKey{}, id))
+}
+
+func inflightIDFromCtx(ctx context.Context) int {
+	id, _ := ctx.Value(inflightIDKey{}).(int)
+	return id
 }
 
 // captureWriter — ResponseWriter: при миграции (502/503/504 до первого
@@ -173,9 +204,48 @@ func (g *Gateway) transportFor(srv *Server) *http.Transport {
 	}
 	t := &http.Transport{
 		ResponseHeaderTimeout: time.Duration(srv.Cfg.FirstByteTimeoutSec) * time.Second,
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			c, err := (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, network, addr)
+			if err != nil {
+				return nil, err
+			}
+			cc := &cancelConn{Conn: c, ctx: ctx}
+			if st := stateFromCtx(ctx); st != nil {
+				st.setUpConn(cc)
+			}
+			// CancelSID/CancelAll закрывают соединение синхронно через
+			// реестр inflightClose (bypass транспорта).
+			if id := inflightIDFromCtx(ctx); id != 0 {
+				g.setInflightClose(id, func() { cc.Close() })
+			}
+			return cc, nil
+		},
 	}
 	g.transports[srv.Cfg.Name] = t
 	return t
+}
+
+// cancelConn — обёртка net.Conn: Read проверяет ctx.Err(), чтобы
+// readLoop транспорта обнаружил отмену на следующей итерации (≤1
+// chunk-pause), а Close — синхронный FIN в апстрим. Без обёртки
+// http.Transport закрывает соединение асинхронно (внутренняя горутина),
+// что под -race может занимать >10 с.
+type cancelConn struct {
+	net.Conn
+	ctx  context.Context
+	once sync.Once
+}
+
+func (c *cancelConn) Read(b []byte) (int, error) {
+	if err := c.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return c.Conn.Read(b)
+}
+
+func (c *cancelConn) Close() error {
+	c.once.Do(func() { _ = c.Conn.Close() })
+	return nil
 }
 
 // proxyFor — ReverseProxy сервера (лениво). FlushInterval: -1 —
@@ -270,6 +340,10 @@ func (g *Gateway) modifyResponseFor(srv *Server) func(*http.Response) error {
 			// прочие 5xx (500/501) — передать клиенту (тело из префикса).
 			res.Body = io.NopCloser(bytes.NewReader(prefix))
 		}
+		// CancelSID закрывает body синхронно: пайп readLoop разблокируется.
+		if id := inflightIDFromCtx(res.Request.Context()); id != 0 {
+			g.setInflightBody(id, res.Body)
+		}
 		return nil
 	}
 }
@@ -353,6 +427,7 @@ func (g *Gateway) proxyErrorHandler(w http.ResponseWriter, req *http.Request, er
 		return
 	}
 	st.noteCopyErr(err)
+	st.closeUpConn()
 	g.log.Warn("gateway: ошибка проксирования", "err", err)
 }
 
@@ -424,6 +499,7 @@ func (g *Gateway) serveAttempt(w http.ResponseWriter, r *http.Request, ctx conte
 func (g *Gateway) doAttempt(w http.ResponseWriter, r *http.Request, ctx context.Context,
 	rest string, body []byte, decision *leaseDecision, sid string) (bool, *attemptState) {
 	st := newAttemptState()
+	defer st.closeUpConn()
 	req := withState(r, st)
 	req = withSID(req, sid)
 	req.URL.Path = rest
@@ -449,6 +525,7 @@ func (g *Gateway) finishAttempt(w http.ResponseWriter, st *attemptState) {
 	if st.copyError() == nil || !st.wroteToClient() {
 		return
 	}
+	st.closeUpConn()
 	if hj, ok := w.(http.Hijacker); ok {
 		if conn, _, err := hj.Hijack(); err == nil {
 			_ = conn.Close()

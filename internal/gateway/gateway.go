@@ -73,10 +73,12 @@ type Gateway struct {
 
 	// W7 (6.2): контексты идущих генерирующих запросов — аварийная
 	// остановка отменяет все (CancelAll): vLLM прекращает генерацию.
-	ic          sync.Mutex
-	inflightCtx map[int]context.CancelCauseFunc
-	inflightSID map[int]string // id → sid (отмена запросов конкретной сессии при GONE)
-	icSeq       int64
+	ic            sync.Mutex
+	inflightCtx   map[int]context.CancelCauseFunc
+	inflightSID   map[int]string // id → sid (отмена запросов конкретной сессии при GONE)
+	inflightClose map[int]func() // id → close upstream conn (CancelSID закрывает синхронно)
+	inflightBody  map[int]io.Closer // id → response body (CancelSID закрывает пайп readLoop)
+	icSeq         int64
 
 	// last_request_end действующих аренд (раздел 6 ТЗ; в памяти,
 	// в схему lease не входит).
@@ -178,8 +180,10 @@ func NewGateway(cfg *config.Config, st *store.Store, clk clock.Clock, log *slog.
 		bySID:       map[string]int{},
 		byServer:    map[string]int{},
 		pendingGone: map[string]string{},
-		inflightCtx: map[int]context.CancelCauseFunc{},
-		inflightSID: map[int]string{},
+		inflightCtx:   map[int]context.CancelCauseFunc{},
+		inflightSID:   map[int]string{},
+		inflightClose: map[int]func() {},
+		inflightBody:  map[int]io.Closer{},
 		lastEnd:     map[int64]time.Time{},
 		metrics:      NewMetrics(),
 		wakeHTTP:     &http.Client{Timeout: wakeHTTPTimeoutSec * time.Second},
@@ -294,6 +298,9 @@ func (g *Gateway) handleGenerative(w http.ResponseWriter, r *http.Request, sess 
 	defer g.unregisterInflight(id)
 	r = r.Clone(pctx)
 	ctx = pctx
+	// DialContext сохраняет close-функцию соединения по id (CancelSID
+	// закрывает апстрим синхронно, bypass readLoop транспорта).
+	r = withInflightID(r, id)
 
 	// Тело целиком, лимит max_body_mb (раздел 6 ТЗ → 413).
 	limit := g.cfg.Gateway.MaxBodyBytes()
@@ -457,6 +464,8 @@ func (g *Gateway) registerInflight(sid string, cancel context.CancelCauseFunc) i
 	g.ic.Lock()
 	g.inflightCtx[int(id)] = cancel
 	g.inflightSID[int(id)] = sid
+	g.inflightClose[int(id)] = nil
+	g.inflightBody[int(id)] = nil
 	g.ic.Unlock()
 	return int(id)
 }
@@ -466,6 +475,24 @@ func (g *Gateway) unregisterInflight(id int) {
 	g.ic.Lock()
 	delete(g.inflightCtx, id)
 	delete(g.inflightSID, id)
+	delete(g.inflightClose, id)
+	delete(g.inflightBody, id)
+	g.ic.Unlock()
+}
+
+// setInflightClose — сохранить close-функцию апстримного соединения
+// (вызывается из DialContext, когда соединение создано).
+func (g *Gateway) setInflightClose(id int, fn func()) {
+	g.ic.Lock()
+	g.inflightClose[id] = fn
+	g.ic.Unlock()
+}
+
+// setInflightBody — сохранить response body (вызывается из
+// ModifyResponse): CancelSID закрывает пайп, разблокируя readLoop.
+func (g *Gateway) setInflightBody(id int, body io.Closer) {
+	g.ic.Lock()
+	g.inflightBody[id] = body
 	g.ic.Unlock()
 }
 
@@ -478,34 +505,67 @@ func (c *internalCancel) Error() string { return "internal_cancel:" + c.reason }
 
 // CancelAll — отменить все идущие генерирующие запросы (W7 6.2): апстримы
 // прекращают генерацию (время отмены — в пределах таймаутов транспорта).
+// Соединения закрываются синхронно (в горутино вызывающего).
 func (g *Gateway) CancelAll() {
 	g.ic.Lock()
 	cancels := make([]context.CancelCauseFunc, 0, len(g.inflightCtx))
-	for _, c := range g.inflightCtx {
+	closes := make([]func(), 0, len(g.inflightCtx))
+	bodies := make([]io.Closer, 0, len(g.inflightCtx))
+	for id, c := range g.inflightCtx {
 		cancels = append(cancels, c)
+		if fn := g.inflightClose[id]; fn != nil {
+			closes = append(closes, fn)
+		}
+		if b := g.inflightBody[id]; b != nil {
+			bodies = append(bodies, b)
+		}
 	}
 	g.inflightCtx = map[int]context.CancelCauseFunc{}
 	g.inflightSID = map[int]string{}
+	g.inflightClose = map[int]func() {}
+	g.inflightBody = map[int]io.Closer{}
 	g.ic.Unlock()
 	for _, c := range cancels {
 		c(&internalCancel{reason: "CancelAll"})
+	}
+	for _, b := range bodies {
+		_ = b.Close()
+	}
+	for _, fn := range closes {
+		fn()
 	}
 }
 
 // CancelSID — отменить все идущие запросы сессии sid (сцена GONE: кодер убит
 // / сессия завершена): апстримы прекращают генерацию, обработчики выходят
 // (unBumpInflight снимает аренду, когда inflight(sid) дойдёт до 0).
+// Соединения закрываются синхронно (в горутино вызывающего): под -race
+// readLoop транспорта может не обнаружить отмену контекста своевременно.
 func (g *Gateway) CancelSID(sid string) {
 	g.ic.Lock()
 	var cancels []context.CancelCauseFunc
+	var closes []func()
+	var bodies []io.Closer
 	for id, c := range g.inflightCtx {
 		if g.inflightSID[id] == sid {
 			cancels = append(cancels, c)
+			if fn := g.inflightClose[id]; fn != nil {
+				closes = append(closes, fn)
+			}
+			if b := g.inflightBody[id]; b != nil {
+				bodies = append(bodies, b)
+			}
 		}
 	}
 	g.ic.Unlock()
 	for _, c := range cancels {
 		c(&internalCancel{reason: "CancelSID"})
+	}
+	for _, b := range bodies {
+		_ = b.Close()
+	}
+	for _, fn := range closes {
+		fn()
 	}
 }
 

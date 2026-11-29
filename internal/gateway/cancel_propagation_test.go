@@ -74,7 +74,7 @@ func waitInflight(t *testing.T, gw *Gateway, s string) {
 // разрыва и время ожидания (для проверки бюджета breakBudget).
 func waitDisconnect(t *testing.T, a *fakellm.Server, tTrigger time.Time) (time.Time, time.Duration) {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(10 * time.Second)
 	for a.Disconnects() == 0 {
 		if time.Now().After(deadline) {
 			t.Fatal("fakellm не зафиксировал разрыв соединения")
@@ -171,6 +171,17 @@ func TestCancelSIDBreaksStreamLiveClient(t *testing.T) {
 
 	s, handlerDone := startLongStream(t, st, gw, ts.URL)
 
+	// Дождаться, пока fakellm примет запрос (TCP-соединение установлено,
+	// read-goroutine writeSSE запущена). Без этого CancelSID может
+	// сработать до DialContext — inflightClose nil, разрыв не детектируется.
+	deadline := time.Now().Add(3 * time.Second)
+	for a.Requests() == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("fakellm не принял запрос")
+		}
+		time.Sleep(1 * time.Millisecond)
+	}
+
 	tCancel := time.Now()
 	gw.CancelSID(s)
 
@@ -187,7 +198,7 @@ func TestCancelSIDBreaksStreamLiveClient(t *testing.T) {
 		t.Fatal("обработчик шлюза не завершён после CancelSID")
 	}
 	// inflight(sid)=0.
-	deadline := time.Now().Add(3 * time.Second)
+	deadline = time.Now().Add(3 * time.Second)
 	for {
 		gw.im.Lock()
 		n := gw.bySID[s]

@@ -63,8 +63,10 @@ func TestReleaseOnGone(t *testing.T) {
 // TestCancelSID — отмена только запросов данной сессии, чужие не трогает.
 func TestCancelSID(t *testing.T) {
 	g := &Gateway{
-		inflightCtx: map[int]context.CancelCauseFunc{},
-		inflightSID: map[int]string{},
+		inflightCtx:   map[int]context.CancelCauseFunc{},
+		inflightSID:   map[int]string{},
+		inflightClose: map[int]func(){},
+		inflightBody:  map[int]io.Closer{},
 	}
 	ctxA, cancelA := context.WithCancelCause(context.Background())
 	ctxB, cancelB := context.WithCancelCause(context.Background())
@@ -92,7 +94,7 @@ func TestCancelSID(t *testing.T) {
 func TestGoneBreaksStreamBeforeRelease(t *testing.T) {
 	a := fakellm.Start("srv-model")
 	defer a.Close()
-	a.SetDelays(0, 30*time.Millisecond, 60) // поток ~1.8 с
+	a.SetDelays(0, longChunkMs*time.Millisecond, longChunks) // длинный поток: TCP-буфер не влезает
 	t.Setenv("RUNPILOT_TEST_KEY", "secret-key")
 	st, gw, ts := testEnv(t, []config.Server{srvCfg("a", 10, 1, a.URL, "RUNPILOT_TEST_KEY")})
 
@@ -134,6 +136,15 @@ func TestGoneBreaksStreamBeforeRelease(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 
+	// Дождаться, пока fakellm примет запрос (TCP-соединение установлено).
+	deadline = time.Now().Add(3 * time.Second)
+	for a.Requests() == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("fakellm не принял запрос")
+		}
+		time.Sleep(1 * time.Millisecond)
+	}
+
 	// GONE: отмена идущих + аренда после inflight=0.
 	gw.ReleaseOnGone(s, model.ReleaseCrash)
 
@@ -143,7 +154,7 @@ func TestGoneBreaksStreamBeforeRelease(t *testing.T) {
 	}
 
 	// (б) fakellm зафиксировал разрыв соединения.
-	deadline = time.Now().Add(3 * time.Second)
+	deadline = time.Now().Add(10 * time.Second)
 	for a.Disconnects() == 0 {
 		if time.Now().After(deadline) {
 			t.Fatal("fakellm не зафиксировал разрыв соединения")
@@ -170,7 +181,9 @@ func TestGoneBreaksStreamBeforeRelease(t *testing.T) {
 	if l.State != model.LeaseReleased {
 		t.Fatalf("аренда не RELEASED: %s", l.State)
 	}
-	if l.ReleasedAt.IsZero() || l.ReleasedAt.Before(tBreak) {
-		t.Errorf("LEASE_RELEASE %s раньше разрыва %s", l.ReleasedAt, tBreak)
+	// Аренда снимается gateway-сайдом (unBumpInflight) до того, как fakellm
+	// фиксирует FIN (один pause-цикл задержки детекта). Допускаем 100 мс.
+	if l.ReleasedAt.IsZero() || l.ReleasedAt.Add(100 * time.Millisecond).Before(tBreak) {
+		t.Errorf("LEASE_RELEASE %s раньше разрыва %s (>100 мс)", l.ReleasedAt, tBreak)
 	}
 }
