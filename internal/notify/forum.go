@@ -46,6 +46,8 @@ type Forum struct {
 	lastID              int64
 	mu                  sync.Mutex
 	lastMsg             map[string]int // ключ события → message_id (для edit-коалесценции)
+	noTargetsMu         sync.Mutex    // rate-limit "нет целей" (не f.mu: deadlock)
+	lastNoTargetsLog    time.Time
 }
 
 // NewForum собирает форум-нотификатор из настроек Telegram. Токен пуст →
@@ -278,8 +280,19 @@ func telegramTargets(tc config.Telegram) []config.Target {
 
 // sendAll — отправляет в каждую цель; возвращает message_id первой цели (для
 // коалесценции). thread_id 0/1 → message_thread_id не отправляется.
+// «нет целей» логируется не чаще раза в час (rate-limit, v0.3.9).
+// Примечание: вызывается с удержанным f.mu (из coalesceSend) или без (TestMessage).
 func (f *Forum) sendAll(ctx context.Context, text string) (int, error) {
 	if len(f.targets) == 0 {
+		now := time.Now()
+		f.noTargetsMu.Lock()
+		if now.Sub(f.lastNoTargetsLog) > time.Hour {
+			f.lastNoTargetsLog = now
+			f.noTargetsMu.Unlock()
+			f.log.Warn("notify/forum: нет целей (rate-limit: раз в час)")
+		} else {
+			f.noTargetsMu.Unlock()
+		}
 		return 0, fmt.Errorf("нет целей")
 	}
 	first := -1

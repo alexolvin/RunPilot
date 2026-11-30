@@ -362,8 +362,19 @@ func (s *Server) SetMonitor(mon *monitor.Monitor) { s.mon = mon }
 // контекст, а не гадание по имени модели.
 func (s *Server) SetMinContextWindow(fn func() int) { s.minContextFn = fn }
 
-// MinContextWindow — текущий минимум (0 — неизвестен).
+// MinContextWindow — минимальное окно контекста по серверам пула.
+// Статический context_tokens (из конфига) — основной источник; динамический
+// (monitor /v1/models) — фолбэк, если статический не задан.
 func (s *Server) MinContextWindow() int {
+	min := 0
+	for _, sv := range s.cfg.Servers {
+		if sv.ContextTokens > 0 && (min == 0 || sv.ContextTokens < min) {
+			min = sv.ContextTokens
+		}
+	}
+	if min > 0 {
+		return min
+	}
 	if s.minContextFn == nil {
 		return 0
 	}

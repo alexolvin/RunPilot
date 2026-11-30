@@ -85,6 +85,10 @@ func TestDefaultChecksValid(t *testing.T) {
 	if err != nil {
 		t.Fatalf("defaults должны быть валидны: %v", err)
 	}
+	// v0.3.9: notify_targets — цели нужны, если виды включены.
+	if len(cfg.Notify.Telegram.Kinds) > 0 {
+		cfg.Notify.Telegram.Targets = []config.Target{{ChatID: 1, ThreadID: 1}}
+	}
 	// Изолированный HOME со здоровым settings.json: тест не зависит от
 	// реальной ~/.qwen/settings.json машины (doctor обязан ловить коллизию
 	// id == model_alias — см. TestQwenSettingsFailAliasCollision).

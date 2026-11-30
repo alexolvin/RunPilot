@@ -286,6 +286,9 @@ type Server struct {
 	HealthURL           string    `yaml:"health_url"`
 	MetricsURL          string    `yaml:"metrics_url"`
 	MaxOutputTokens     int       `yaml:"max_output_tokens"`
+	// ContextTokens — max_model_len vLLM сервера (статическое значение из
+	// compose-файла; не зависит от /v1/models). Окно сессии = min по серверам.
+	ContextTokens       int       `yaml:"context_tokens"`
 	FirstByteTimeoutSec int       `yaml:"first_byte_timeout_sec"`
 	RequireDirect       bool      `yaml:"require_direct"`
 	// InputModalities — входные модальности сервера (подмножество {image,

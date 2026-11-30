@@ -18,11 +18,13 @@
 #   IS_ACTIVE_CMD [test-hook] проверка активности = `bash -c IS_ACTIVE_CMD`
 #
 # Безопасность:
-#   1. vcs.modified=true -> FAIL, бинарник не трогается.
-#   2. Атомарная замена: `cp -a NEW_BIN <dest>.new.$$ && chmod 755 && mv -f`
+#   1. Ворота: 0 ACTIVE аренд и 0 сессий RUNNING/DISPATCHING (без исключений).
+#      Тест-хук RESTART_CMD пропускает ворота.
+#   2. vcs.modified=true -> FAIL, бинарник не трогается.
+#   3. Атомарная замена: `cp -a NEW_BIN <dest>.new.$$ && chmod 755 && mv -f`
 #      (temp в каталоге целевого, rename в пределах одного ФС; запись поверх
 #      запущенного ELF не делается — ETXTBSY).
-#   3. Бэкап до замены: runpilot.bak-<ts>.
+#   4. Бэкап до замены: runpilot.bak-<ts>.
 
 set -u
 
@@ -48,13 +50,12 @@ fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 command -v go >/dev/null 2>&1 || fail "go не найден"
 command -v sha256sum >/dev/null 2>&1 || fail "sha256sum не найден"
 
-# --- 0/5 pre-flight: ворота «0 активных аренд» при выкате координатора ---
-# Считывает active_leases из /api/v1/state действующего координатора; >0 —
-# сессия в ходу, выкат откладываем. Пропуск: тест-хук (RESTART_CMD) или
-# SKIP_LEASE_GATE=1 (напр., первый запуск, координатора ещё нет). Токен не
-# попадает в командную строку (заголовок в 0600-файле).
-if [ -n "$RESTART_CMD" ] || [ "${SKIP_LEASE_GATE:-0}" = "1" ]; then
-  echo "(гейт «0 активных аренд»: пропущен — тест-хук/SKIP_LEASE_GATE)"
+# --- 0/5 pre-flight: ворота «0 активных аренд и 0 RUNNING/DISPATCHING» ---
+# Считывает active_leases и сессии RUNNING/DISPATCHING из /api/v1/state
+# действующего координатора. >0 — выкат отложен. Пропуск: тест-хук
+# (RESTART_CMD). Токен не попадает в командную строку (заголовок в 0600-файле).
+if [ -n "$RESTART_CMD" ]; then
+  echo "(гейт: пропущен — тест-хук RESTART_CMD)"
 else
   LEASE_GATE_ADDR="${LEASE_GATE_ADDR:-http://$(tailscale ip -4 2>/dev/null || hostname -i 2>/dev/null | awk '{print $1}'):8788}"
   COORD_ENV_FILE="${COORD_ENV_FILE:-$HOME/.config/runpilot/env}"
@@ -63,12 +64,33 @@ else
   HDR="$(mktemp "${TMPDIR:-/tmp}/runpilot-leasegate.XXXXXX")"
   printf 'Authorization: Bearer %s\n' "$TOKEN" > "$HDR"
   chmod 600 "$HDR"
-  ACTIVE="$(curl -fsS -m 10 -H "@$HDR" "$LEASE_GATE_ADDR/api/v1/state" 2>/dev/null \
-    | grep -oE '"active_leases":[0-9]+' | grep -oE '[0-9]+' | head -1)"
+  STATE_JSON="$(curl -fsS -m 10 -H "@$HDR" "$LEASE_GATE_ADDR/api/v1/state" 2>/dev/null)"
   rm -f "$HDR"
-  [ -n "$ACTIVE" ] || fail "гейт: не удалось считать active_leases с $LEASE_GATE_ADDR (координатор не отвечает?)"
-  echo "гейт «0 активных аренд»: active_leases=$ACTIVE ($LEASE_GATE_ADDR)"
-  [ "$ACTIVE" -gt 0 ] && fail "гейт: активных аренд = $ACTIVE (>0) — выкат отложен (дождитесь 0 или SKIP_LEASE_GATE=1)"
+  [ -n "$STATE_JSON" ] || fail "гейт: не удалось получить /api/v1/state с $LEASE_GATE_ADDR (координатор не отвечает?)"
+  ACTIVE="$(printf '%s' "$STATE_JSON" | grep -oE '"active_leases":[0-9]+' | grep -oE '[0-9]+' | head -1)"
+  [ -n "$ACTIVE" ] || fail "гейт: не удалось считать active_leases из /api/v1/state"
+  echo "гейт: active_leases=$ACTIVE ($LEASE_GATE_ADDR)"
+  BLOCKING=0
+  if [ "$ACTIVE" -gt 0 ]; then
+    BLOCKING=1
+  fi
+  # Сессии RUNNING/DISPATCHING — блокируют выкат (перезапуск при живом ходе).
+  RUNNING_SESSIONS="$(printf '%s' "$STATE_JSON" | python3 -c "
+import json,sys
+d=json.load(sys.stdin)
+for s in d.get('sessions',[]):
+    if s.get('State') in ('RUNNING','DISPATCHING'):
+        print(f\"  {s['SID']} {s.get('Name','')} {s['State']}\")
+" 2>/dev/null)"
+  RUNNING_COUNT="$(printf '%s' "$RUNNING_SESSIONS" | grep -c . 2>/dev/null || echo 0)"
+  if [ "$RUNNING_COUNT" -gt 0 ]; then
+    BLOCKING=1
+    echo "гейт: сессии RUNNING/DISPATCHING:"
+    printf '%s\n' "$RUNNING_SESSIONS"
+  fi
+  if [ "$BLOCKING" -gt 0 ]; then
+    fail "гейт: активных аренд = $ACTIVE, RUNNING/DISPATCHING = $RUNNING_COUNT — выкат отложен"
+  fi
 fi
 
 # --- 1/5 проверка vcs.modified: выкат только из чистого HEAD ---

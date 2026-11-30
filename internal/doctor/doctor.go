@@ -183,6 +183,7 @@ func RoleChecks(r Role) []Check {
 			{Name: "require_direct", Run: checkRequireDirect},
 			{Name: "log_rotation", Run: checkLogRotation},
 			{Name: "effective_config", Run: checkEffectiveConfig},
+			{Name: "notify_targets", Run: checkNotifyTargets},
 			// ТЗ «запуск сессий на узле выбранного пользователя»: ~/.qwen/
 			// settings.json каждого подключённого узла (диспатч check_settings).
 			{Name: "node_qwen_settings", Run: checkNodeSettings},
@@ -247,6 +248,22 @@ func checkConfig(ctx *Context) Result {
 		return result("config", FAIL, "конфигурация не загружена")
 	}
 	return result("config", PASS, "загружен "+ctx.CfgPath)
+}
+
+// checkNotifyTargets — v0.3.9: вид уведомлений включён, но целей нет → FAIL.
+func checkNotifyTargets(ctx *Context) Result {
+	if ctx.Cfg == nil {
+		return result("notify_targets", WARN, "нет конфигурации")
+	}
+	tc := ctx.Cfg.Notify.Telegram
+	if len(tc.Kinds) == 0 && len(tc.ChatIDs) == 0 && len(tc.Targets) == 0 {
+		return result("notify_targets", PASS, "уведомления не настроены (нет видов и целей)")
+	}
+	hasTargets := len(tc.Targets) > 0 || len(tc.ChatIDs) > 0
+	if !hasTargets {
+		return result("notify_targets", FAIL, fmt.Sprintf("виды включены (%d), но целей нет", len(tc.Kinds)))
+	}
+	return result("notify_targets", PASS, fmt.Sprintf("%d целей", len(tc.Targets)+len(tc.ChatIDs)))
 }
 
 func checkAllowCIDRs(ctx *Context) Result {
