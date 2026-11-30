@@ -90,7 +90,11 @@ func (s *Server) CmdRestartOpt(ctx context.Context, sidv string, fresh bool) (co
 			m.Args = []string{"--continue"}
 		}
 	}
-	rep, err := s.dispatchToNodeTimeout(ctx, sess.Host, m, restartAgentTimeout)
+	nodeID := sess.Host
+	if sess.OsUser != "" {
+		nodeID = sess.Host + ":" + sess.OsUser
+	}
+	rep, err := s.dispatchToNodeTimeout(ctx, nodeID, m, restartAgentTimeout)
 	if err != nil {
 		return command.Outcome{Code: "NODE", Text: err.Error()}, nil
 	}
