@@ -1,0 +1,27 @@
+v0.3.6 Task 6: Deploy
+Дата: 2026-11-30 02:06:43 UTC
+
+=== 0 активных аренд до деплоя ===
+active_leases: 0
+
+=== go version -m (встроенный) ===
+	build	vcs=git
+	build	vcs.revision=7021444047d92f632637b5aff8c24beb29571410
+	build	vcs.time=2026-11-30T02:01:28Z
+	build	vcs.modified=false
+
+=== sha256 бинарников ===
+144982a35cca1026c92b438dc8a050011ca7e94b9550dd7e21405e36dca97df9  /home/user/.local/bin/runpilot
+
+=== Координатор запущен ===
+user     2923699 Mon Nov 30 02:06:14 2026 /home/user/.local/bin/runpilot serve
+
+=== API подтверждает работу ===
+active_leases: 0
+
+=== Примечание ===
+В DB была сохранённая настройка notify.telegram.kinds со старыми lowercase-видами
+(server_fault, oom, emergency, bind_alert, db_error, external_process, node_update).
+Обновлено на канонический список (PROMPT, QUEUE_WAIT, NODE_OFFLINE, ...CAPTURE_FAILED).
+
+Результат: PASS — деплой v0.3.6 успешен
