@@ -1,0 +1,18 @@
+v0.3.8 задача 1a: space-in-name — санитизация имён с пробелами
+
+Механизм (3 слоя):
+1. Узел (ops.go singleQuote): ' → '\''. Аргументы tmux-команды передаются
+   отдельными элементами массива — пробелы в имени не распадаются.
+2. Веб (connect-cmd.js buildConnectCmd): имя сессии в одинарных кавычках
+   с экранированием '\'' (POSIX). Команда: ssh -t user@host "tmux -L sock attach -t 'name with space'".
+3. UI (sessions.js): имя отображается как есть (без санитизации) — пробелы
+   в HTML не имеют синтаксического значения.
+
+Stand-проверка (покрывается task3-connect-stand.txt):
+  $ tmux -L rp-test new-session -d -s 'stand test'   ← имя с пробелом
+  $ ssh -t botagent@100.126.222.23 "tmux -L rp-test has-session -t 'stand test'"
+  OK  ← пробел в имени передался как один аргумент
+
+Unit-тесты (ops_test.go):
+  TestKillSessionTmuxSessionMismatch — имя с совпадением/несовпадением
+  TestSpawnTmuxSessionExists — проверка existence по имени

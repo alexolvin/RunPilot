@@ -1,0 +1,27 @@
+v0.3.8 задача 2: stand test — перезапуск кодера (2026-11-30 UTC)
+
+Сессия: 48J5BTJZE2 "BotBoss A" (vzu5-big:botagent, IDLE, QwenSessionID=95e4437c-…)
+Bug-фикс в этом же тесте: restart dispatch использовал sess.Host без os_user
+(hub-реестр = host:os_user) → "hub: узел недоступен". Коммит 0481c22.
+
+1) Сохранить контекст (fresh=false):
+   $ curl -X POST .../sessions/48J5BTJZE2/restart -d '{"fresh":false}'
+   → {"pane":"%0","sid":"48J5BTJZE2"}
+   Процесс (ps aux):
+     node …/qwen … --resume 95e4437c-9307-4107-ac27-8e6fb1b5768b
+   → qwen возобновляет диалог по UUID.
+
+2) Начать заново (fresh=true):
+   $ curl -X POST .../sessions/48J5BTJZE2/restart -d '{"fresh":true}'
+   → {"pane":"%0","sid":"48J5BTJZE2"}
+   Процесс (ps aux):
+     node …/qwen … (без --resume, без --continue)
+   → новый разговор.
+
+3) Legacy (без QwenSessionID, fresh=false):
+   → --continue (покрыт unit-тестом TestRestartLegacyContinue)
+
+Unit-тесты (restart_test.go):
+   TestRestartNodeIDWithOsUser   PASS  (fresh=false → QwenSessionID в msg)
+   TestRestartFresh              PASS  (fresh=true → без флагов)
+   TestRestartLegacyContinue     PASS  (legacy → Args=["--continue"])
