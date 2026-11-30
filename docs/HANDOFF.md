@@ -175,3 +175,16 @@ runpilot doctor       # проверки PASS/FAIL/WARN
 Вне разрешённых каталогов — `DIR_FORBIDDEN`. Тестовые сессии используют
 только отдельный tmux-сокет `-L rp-test` (настройка `node.tests.socket`),
 никогда не `default`.
+
+## Инциденты
+
+### v0.3.5: снимок панели PhoneBroker с сокета default (2026-11-30)
+
+В `docs/evidence/v0.3.5/task4-capture-pane-direct.txt` оказался `capture-pane`
+снимок панели **рабочей** сессии PhoneBroker, снятый с сокета `default`
+(задача 4 v0.3.5: воспроизведение capture-pane на tmux next-3.4 vzu5-wall).
+Нарушено правило «любые проверки tmux — только на сокете `rp-test`, никогда не
+`default`; реальные проекты и чужие tmux-сессии (PhoneBroker и др. на
+`default`) не читать и не трогать». Файл удалён из репозитория отдельным
+коммитом (v0.3.6); повторных проверок capture-pane на vzu5-wall — только через
+`tmux -L rp-test`.
