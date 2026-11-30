@@ -160,6 +160,13 @@ func readProcCwd(pid int) string {
 	return b
 }
 
+// cwdDeleted — каталог процесса удалён: readlink /proc/<pid>/cwd возвращает
+// «<путь> (deleted)» (ядро добавляет суффикс для мёртвого inode). UNMANAGED-
+// панель с удалённым cwd → в вебе «каталог удалён» + кнопка «Завершить».
+func cwdDeleted(pid int) bool {
+	return strings.HasSuffix(readProcCwd(pid), " (deleted)")
+}
+
 // sourceOf — источник по цепочке родителей (включая сам процесс) до PID 1:
 // первое совпадение cron/crond/anacron→cron, systemd→systemd, sshd→sshd,
 // tmux→tmux; иначе other (8.2 ТЗ).

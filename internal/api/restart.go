@@ -7,6 +7,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -19,10 +20,16 @@ import (
 // restartAgentTimeout — ожидание respawn-pane при перезапуске кодера.
 const restartAgentTimeout = adoptOpTimeout
 
-// handleRestart — POST /api/v1/sessions/{sid}/restart: respawn с --continue.
-// Только IDLE; иначе 409. Возвращает {sid, pane}.
+// handleRestart — POST /api/v1/sessions/{sid}/restart: respawn кодера.
+// Только IDLE; иначе 409. Тело {fresh}: true = «Начать заново» (без контекста),
+// false/пусто = «Сохранить контекст» (--resume/<uuid> или --continue).
+// Возвращает {sid, pane}.
 func (s *Server) handleRestart(w http.ResponseWriter, r *http.Request) {
-	out, err := s.CmdRestart(r.Context(), r.PathValue("sid"))
+	var body struct {
+		Fresh bool `json:"fresh"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	out, err := s.CmdRestartOpt(r.Context(), r.PathValue("sid"), body.Fresh)
 	if err != nil {
 		httpError(w, http.StatusInternalServerError, "RESTART", err.Error())
 		return
@@ -39,10 +46,17 @@ func (s *Server) handleRestart(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// CmdRestart — перезапуск кодера (CLI /restart + веб-кнопка): только IDLE,
-// respawn-pane с тем же sid/панелью + --continue. Возвращает Outcome
-// (Text = pane ID при OK).
+// CmdRestart — перезапуск кодера (CLI /restart): только IDLE, сохранить
+// контекст (deфолт). Возвращает Outcome (Text = pane ID при OK).
 func (s *Server) CmdRestart(ctx context.Context, sidv string) (command.Outcome, error) {
+	return s.CmdRestartOpt(ctx, sidv, false)
+}
+
+// CmdRestartOpt — перезапуск кодера. fresh=false: сохранить контекст
+// (--resume <qwen_session_id>, либо --continue у сессий без записи). fresh=true:
+// «Начать заново» — respawn без resume/continue (новый разговор).
+// Возвращает Outcome (Text = pane ID при OK).
+func (s *Server) CmdRestartOpt(ctx context.Context, sidv string, fresh bool) (command.Outcome, error) {
 	sess, err := s.store.GetSession(sidv)
 	if errors.Is(err, store.ErrNotFound) {
 		return command.Outcome{Code: "NOT_FOUND", Text: "нет сессии"}, nil
@@ -66,12 +80,15 @@ func (s *Server) CmdRestart(ctx context.Context, sidv string) (command.Outcome, 
 	m.Env = env
 	m.ContextWindow = s.MinContextWindow()
 	m.InputModalities = s.IntersectionModalities()
+	// v0.3.8: «Сохранить контекст» (дефолт) vs «Начать заново» (fresh).
 	// R0 ТЗ Relay §3: --resume <uuid> вместо --continue (кодер возобновляет
 	// запись). Сессии до R0 без qwen_session_id — как раньше (--continue).
-	if sess.QwenSessionID != "" {
-		m.QwenSessionID = sess.QwenSessionID
-	} else {
-		m.Args = []string{"--continue"}
+	if !fresh {
+		if sess.QwenSessionID != "" {
+			m.QwenSessionID = sess.QwenSessionID
+		} else {
+			m.Args = []string{"--continue"}
+		}
 	}
 	rep, err := s.dispatchToNodeTimeout(ctx, sess.Host, m, restartAgentTimeout)
 	if err != nil {
@@ -80,6 +97,12 @@ func (s *Server) CmdRestart(ctx context.Context, sidv string) (command.Outcome, 
 	if rep.Result != proto.ResRespawned {
 		return command.Outcome{Code: rep.Result, Text: rep.Detail}, nil
 	}
-	s.log.Info("api: restart: кодер перезапущен (--continue)", "sid", sidv, "pane", rep.Detail)
+	mode := "--continue"
+	if fresh {
+		mode = "fresh"
+	} else if sess.QwenSessionID != "" {
+		mode = "--resume <qwen_session_id>"
+	}
+	s.log.Info("api: restart: кодер перезапущен", "sid", sidv, "pane", rep.Detail, "mode", mode)
 	return command.Outcome{Code: "OK", Text: rep.Detail}, nil
 }

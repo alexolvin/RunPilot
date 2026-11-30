@@ -1,0 +1,16 @@
+[
+  {
+    "name": "vzu5",
+    "priority": 5,
+    "slots": 1,
+    "upstream_url": "http://100.126.222.23:8004",
+    "upstream_model": "runpilot"
+  },
+  {
+    "name": "3p14",
+    "priority": 10,
+    "slots": 1,
+    "upstream_url": "http://100.124.155.106:8004",
+    "upstream_model": "runpilot"
+  }
+]

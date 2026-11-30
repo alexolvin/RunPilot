@@ -498,6 +498,8 @@ func (n *Node) cycle(ctx context.Context, send func(proto.Msg) error) error {
 	// по pane_id держит и узел: adopt находит сокет панели (socketFor).
 	unmanaged := []proto.UnmanagedPane{}
 	umSet := make(map[string]PaneInfo, len(panes))
+	osUser := OSUser()
+	tmuxBin := n.cfg.Node.TmuxBin
 	for _, p := range panes {
 		if p.Dead || !p.Match || p.SID != "" {
 			continue
@@ -506,6 +508,12 @@ func (n *Node) cycle(ctx context.Context, send func(proto.Msg) error) error {
 		unmanaged = append(unmanaged, proto.UnmanagedPane{
 			PaneID: p.PaneID, Session: p.Session, Dir: p.Dir,
 			Cmd: p.Command, Socket: p.Socket,
+			// v0.3.8: окно/панель + удалённость cwd (readlink /proc/<pid>/cwd)
+			// для команды «Подключиться снаружи» и кнопки «Завершить»;
+			// os_user/tmux_bin — настройки узла для той же команды.
+			Window: p.Window, PaneIndex: p.PaneIndex,
+			CWDDeleted: cwdDeleted(p.PanePID),
+			OsUser: osUser, TmuxBin: tmuxBin,
 		})
 	}
 	n.umMu.Lock()
@@ -610,6 +618,8 @@ func (n *Node) Handle(ctx context.Context, m proto.Msg) (*Reply, error) {
 		return n.adopt(ctx, m)
 	case proto.KindKillProcess:
 		return n.killProcess(ctx, m)
+	case proto.KindKillCoderPane:
+		return n.killCoderPane(ctx, m)
 	case proto.KindTurnReport:
 		return n.turnReport(ctx, m)
 	case proto.KindReadReportFile:

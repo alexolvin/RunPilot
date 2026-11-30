@@ -512,6 +512,62 @@ func (n *Node) killProcess(ctx context.Context, m proto.Msg) (*Reply, error) {
 	return &Reply{CmdID: m.CmdID, Result: proto.ResKilled, Detail: sig + ":" + strconv.Itoa(m.PID)}, nil
 }
 
+// --- kill_coder_pane (v0.3.8): «Завершить» — убить кодера UNMANAGED-панели ---
+
+// coderPIDsInPane — PID кодера в дереве панели: потомки pane_pid, чья cmdline
+// совпадает с cmdline_regex профиля. Пусто — кодера не видно (панель/процесс
+// исчезли или скан не нашёл). Неопределённо (сбой скана) → err.
+func (n *Node) coderPIDsInPane(ctx context.Context, socket, paneID string) ([]int, error) {
+	re := n.prof.Cmdline()
+	panes, table, err := ScanWithTable(ctx, n.ex, []string{socket}, re)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range panes {
+		if p.PaneID != paneID {
+			continue
+		}
+		var pids []int
+		seen := map[int]bool{}
+		queue := []int{p.PanePID}
+		for len(queue) > 0 {
+			cur := queue[0]
+			queue = queue[1:]
+			if seen[cur] {
+				continue
+			}
+			seen[cur] = true
+			if re.MatchString(table.args[cur]) {
+				pids = append(pids, cur)
+			}
+			queue = append(queue, table.children[cur]...)
+		}
+		return pids, nil
+	}
+	return nil, nil // панель исчезла — кодера нет
+}
+
+// killCoderPane — «Завершить» (v0.3.8, UNMANAGED с удалённым cwd): узел находит
+// PID кодера в дереве панели и шлёт TERM (штатная команда узла — kill). Кодера
+// не видно (процесс уже умер) → PROCESS_GONE (цель достигнута).
+func (n *Node) killCoderPane(ctx context.Context, m proto.Msg) (*Reply, error) {
+	socket, ok := n.socketFor(m.PaneID)
+	if !ok {
+		return &Reply{CmdID: m.CmdID, Result: ResPaneGone}, nil
+	}
+	pids, err := n.coderPIDsInPane(ctx, socket, m.PaneID)
+	if err != nil {
+		return &Reply{CmdID: m.CmdID, Result: ResPaneGone}, nil
+	}
+	if len(pids) == 0 {
+		return &Reply{CmdID: m.CmdID, Result: proto.ResProcessGone, Detail: "кодер в панели не найден"}, nil
+	}
+	for _, pid := range pids {
+		_, _ = n.ex.Output(ctx, "kill", "TERM", strconv.Itoa(pid))
+	}
+	return &Reply{CmdID: m.CmdID, Result: proto.ResKilled, Detail: strconv.Itoa(len(pids)) + " pid"}, nil
+}
+
 // --- config (14.4): project_roots + эндпоинт qwen code ---
 
 func (n *Node) config(ctx context.Context, m proto.Msg) (*Reply, error) {

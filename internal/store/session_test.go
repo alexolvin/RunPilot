@@ -62,6 +62,40 @@ func TestSessionCRUD(t *testing.T) {
 	}
 }
 
+// TestOrphanAPISessionMigration — v0.3.8 задача 5b: псевдо-сессия api:<name>
+// без клиента (сирота) удаляется; псевдо-сессия живого клиента — остаётся.
+func TestOrphanAPISessionMigration(t *testing.T) {
+	st := openTestStore(t)
+	now := time.Now().UTC()
+	// Живой клиент + его псевдо-сессия.
+	if _, err := st.CreateApiClient(ApiClient{Name: "real", Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.EnsureAPISession("real", model.ClassBatch); err != nil {
+		t.Fatal(err)
+	}
+	// Сирота: псевдо-сессия api:ghost без клиента.
+	if err := st.CreateSession(SessionRecord{
+		SID: "api:ghost", Name: "ghost", Host: "h1", HostIP: "127.0.0.1",
+		Kind: model.KindAPI, Profile: "qwen", State: model.SessionIdle,
+		StateChangedAt: now, CreatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// SQL миграции 028: убрать сироты.
+	if _, err := st.db.Exec(
+		`DELETE FROM session WHERE kind = 'API'
+		  AND substr(sid, 5) NOT IN (SELECT name FROM api_client)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.GetSession("api:ghost"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("сирота api:ghost должна быть удалена: %v", err)
+	}
+	if _, err := st.GetSession("api:real"); err != nil {
+		t.Fatalf("псевдо-сессия живого клиента сохранена: %v", err)
+	}
+}
+
 func TestSessionNameUniqueLive(t *testing.T) {
 	st := openTestStore(t)
 	now := time.Now().UTC()

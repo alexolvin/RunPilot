@@ -113,6 +113,81 @@ func (s *Server) handleAdopt(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// --- v0.3.8: «Завершить» / «Скрыть» / «Показать» UNMANAGED-панелей ---
+
+// unmanagedBody — тело команд UNMANAGED-секции: host (идентичность узла) +
+// pane_id / session. session может содержать пробелы → в теле, не в пути.
+type unmanagedBody struct {
+	Host    string `json:"host"`
+	PaneID  string `json:"pane_id"`
+	Session string `json:"session"`
+}
+
+// handleUnmanagedKill — POST /api/v1/unmanaged/kill: «Завершить» (убить кодера
+// UNMANAGED-панели с удалённым cwd). Узел находит PID кодера в дереве панели
+// и шлёт TERM. Панель/кодер уже исчезли → PANE_GONE / PROCESS_GONE (200).
+func (s *Server) handleUnmanagedKill(w http.ResponseWriter, r *http.Request) {
+	var b unmanagedBody
+	if err := json.NewDecoder(r.Body).Decode(&b); err != nil || b.Host == "" || b.PaneID == "" {
+		httpError(w, http.StatusBadRequest, "BAD_REQUEST", "host и pane_id обязательны")
+		return
+	}
+	if _, ok := s.hub.Node(b.Host); !ok {
+		httpError(w, http.StatusServiceUnavailable, "NODE", "узел не подключён")
+		return
+	}
+	m := proto.New(proto.KindKillCoderPane)
+	m.PaneID = b.PaneID
+	ctx, cancel := context.WithTimeout(r.Context(), adoptOpTimeout)
+	defer cancel()
+	rep, err := s.dispatchToNodeTimeout(ctx, b.Host, m, adoptOpTimeout)
+	if err != nil {
+		httpError(w, http.StatusBadGateway, "NODE_UNAVAILABLE", err.Error())
+		return
+	}
+	switch rep.Result {
+	case proto.ResKilled:
+		s.log.Info("api: unmanaged: кодер завершён", "node", b.Host, "pane", b.PaneID)
+		writeJSON(w, map[string]string{"result": "KILLED", "detail": rep.Detail})
+	case proto.ResProcessGone:
+		writeJSON(w, map[string]string{"result": "GONE", "detail": rep.Detail})
+	case proto.ResPaneGone:
+		writeJSON(w, map[string]string{"result": "PANE_GONE", "detail": rep.Detail})
+	default:
+		httpError(w, http.StatusInternalServerError, rep.Result, rep.Detail)
+	}
+}
+
+// handleUnmanagedHide — POST /api/v1/unmanaged/hide: «Скрыть» UNMANAGED-панель
+// (ignore-правило node+session). Панель уходит в свёрнутый список «Скрыте».
+func (s *Server) handleUnmanagedHide(w http.ResponseWriter, r *http.Request) {
+	var b unmanagedBody
+	if err := json.NewDecoder(r.Body).Decode(&b); err != nil || b.Host == "" || b.Session == "" {
+		httpError(w, http.StatusBadRequest, "BAD_REQUEST", "host и session обязательны")
+		return
+	}
+	if err := s.store.IgnoreAddSession(b.Host, b.Session, s.clk.Now()); err != nil {
+		httpError(w, http.StatusInternalServerError, "STORE", err.Error())
+		return
+	}
+	writeJSON(w, map[string]bool{"ok": true})
+}
+
+// handleUnmanagedUnhide — POST /api/v1/unmanaged/unhide: «Показать» — снять
+// правило node+session (панель возвращается в основной список «Вне runpilot»).
+func (s *Server) handleUnmanagedUnhide(w http.ResponseWriter, r *http.Request) {
+	var b unmanagedBody
+	if err := json.NewDecoder(r.Body).Decode(&b); err != nil || b.Host == "" || b.Session == "" {
+		httpError(w, http.StatusBadRequest, "BAD_REQUEST", "host и session обязательны")
+		return
+	}
+	if err := s.store.IgnoreDeleteSession(b.Host, b.Session); err != nil {
+		httpError(w, http.StatusInternalServerError, "STORE", err.Error())
+		return
+	}
+	writeJSON(w, map[string]bool{"ok": true})
+}
+
 // handleSessionDelete — DELETE /api/v1/sessions/{sid}: удаление GONE-сессии
 // из БД (панель давно исчезла, остаётся только запись). Не-GONE → 409:
 // сначала «Закрыть».

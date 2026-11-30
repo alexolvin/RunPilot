@@ -636,3 +636,20 @@
   .multiselect-list{grid-template-columns:1fr}
   .multiselect-item{min-height:44px}
 }
+
+/* v0.3.8 задача 4: сетка кнопок (телефон 1 кол, PC 2 кол) + группы. */
+.sc-action-group{margin-bottom:var(--space-3)}
+.sc-action-group:last-child{margin-bottom:0}
+.sc-action-group-label{display:block;font-size:var(--font-size-xs);color:var(--color-text-muted);font-weight:600;margin-bottom:var(--space-1);text-transform:uppercase;letter-spacing:0.04em}
+.sc-action-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:var(--space-2)}
+.sc-action-grid .btn{width:100%}
+@media(max-width:767px){
+  .sc-action-grid{grid-template-columns:1fr}
+}
+
+/* v0.3.8 задача 1: UNMANAGED-строки (кнопки + команда). */
+.um-actions{flex-wrap:wrap;justify-content:flex-end}
+.srow-cmd{font-size:var(--font-size-xs);color:var(--color-text-muted);padding:0 var(--space-3) var(--space-2);word-break:break-all;white-space:nowrap;overflow-x:auto}
+.srow-hidden{margin-top:var(--space-3)}
+.srow-hidden-toggle{border:0;background:transparent;color:var(--color-text-muted);font-size:var(--font-size-sm);cursor:pointer;padding:var(--space-1) 0;margin:0}
+.srow-hidden-toggle:hover{color:var(--color-text)}

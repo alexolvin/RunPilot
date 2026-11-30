@@ -1,0 +1,16 @@
+# vzu5 (100.126.222.23) /var/log/vllm-gate/access.log — raw
+## model distribution (last 20000 lines)
+  17881 model=-
+    702 model=moxmate
+    171 model=runpilot
+      4 model=openclaw
+
+## moxmate last 5
+2026-11-30T05:29:26 100.95.195.40 model=moxmate POST /v1/chat/completions 200
+2026-11-30T05:29:51 100.95.195.40 model=moxmate POST /v1/chat/completions 200
+2026-11-30T05:30:12 100.95.195.40 model=moxmate POST /v1/chat/completions 200
+2026-11-30T05:30:19 100.95.195.40 model=moxmate POST /v1/chat/completions 200
+2026-11-30T05:30:39 100.95.195.40 model=moxmate POST /v1/chat/completions 200
+
+## qwen3.8-27b count (whole file) — MoxHome/MoxMate configured model (NOT an allowed alias -> rejected -> model=-)
+0

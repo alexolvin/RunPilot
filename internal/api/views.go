@@ -47,6 +47,7 @@ type NodeView struct {
 	HostIP      string   `json:"HostIP"`
 	RUNPILOTVersion  string   `json:"RUNPILOTVersion"`
 	TmuxVersion string   `json:"TmuxVersion"`
+	TmuxBin string   `json:"TmuxBin"`
 	OS          string   `json:"OS"`
 	Sockets     []string `json:"Sockets"`
 	// W6 (5.3, J7): число отцепленных (UNMANAGED) панелей узла.
@@ -92,7 +93,7 @@ func nodeView(n NodeInfo) NodeView {
 	return NodeView{
 		Host: n.Host, OsUser: n.OsUser, HostIP: n.HostIP,
 		RUNPILOTVersion: n.RUNPILOTVersion,
-		TmuxVersion: n.TmuxVersion, OS: n.OS, Sockets: n.Sockets,
+		TmuxVersion: n.TmuxVersion, TmuxBin: n.TmuxBin, OS: n.OS, Sockets: n.Sockets,
 		Actions: model.NodeActions(),
 	}
 }

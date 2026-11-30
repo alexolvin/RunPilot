@@ -341,3 +341,103 @@ func TestUnmanagedInState(t *testing.T) {
 		t.Fatalf("state.unmanaged = %+v", st.Unmanaged)
 	}
 }
+
+// fakeNodeKillCoder — WS-узел, отвечающий на KindKillCoderPane → result.
+func fakeNodeKillCoder(t *testing.T, ts *httptest.Server, host, result string) {
+	t.Helper()
+	dialer := websocket.Dialer{}
+	conn, _, err := dialer.Dial(wsURL(ts.URL), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	hello := proto.New(proto.KindHello)
+	hello.Host, hello.HostIP = host, "127.0.0.1"
+	if err := conn.WriteJSON(hello); err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		for {
+			var m proto.Msg
+			if err := conn.ReadJSON(&m); err != nil {
+				return
+			}
+			if m.Type != proto.KindKillCoderPane {
+				continue
+			}
+			reply := proto.New(proto.KindReply)
+			reply.CmdID, reply.Result = m.CmdID, result
+			if err := conn.WriteJSON(reply); err != nil {
+				return
+			}
+		}
+	}()
+}
+
+// TestUnmanagedHideUnhide — «Скрыть»/«Показать»: ignore-правило node+session
+// (v0.3.8) + флаг ignored в /state.
+func TestUnmanagedHideUnhide(t *testing.T) {
+	ts, st, _, hub := unmanagedTestServer(t)
+	hub.SetUnmanaged("h1:os", []proto.UnmanagedPane{{PaneID: "%30", Session: "my session"}})
+	hide, _ := json.Marshal(map[string]string{"host": "h1:os", "session": "my session"})
+	resp, err := http.Post(ts.URL+"/api/v1/unmanaged/hide", "application/json", bytes.NewReader(hide))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("hide: %d", resp.StatusCode)
+	}
+	if !st.IgnoreMatchSession("h1:os", "my session") {
+		t.Fatal("правило node+session не создано")
+	}
+	// /state помечает панель как скрытую.
+	resp2, err := http.Get(ts.URL + "/api/v1/state")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sv StateView
+	json.NewDecoder(resp2.Body).Decode(&sv)
+	resp2.Body.Close()
+	if len(sv.Unmanaged) != 1 || !sv.Unmanaged[0].Ignored {
+		t.Fatalf("ignored в /state: %+v", sv.Unmanaged)
+	}
+	// «Показать» — снять правило.
+	unhide, _ := json.Marshal(map[string]string{"host": "h1:os", "session": "my session"})
+	resp3, err := http.Post(ts.URL+"/api/v1/unmanaged/unhide", "application/json", bytes.NewReader(unhide))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp3.Body.Close()
+	if resp3.StatusCode != http.StatusOK {
+		t.Fatalf("unhide: %d", resp3.StatusCode)
+	}
+	if st.IgnoreMatchSession("h1:os", "my session") {
+		t.Fatal("правило не снято после unhide")
+	}
+}
+
+// TestUnmanagedKill — «Завершить»: узел шлёт KindKillCoderPane → KILLED.
+func TestUnmanagedKill(t *testing.T) {
+	ts, _, _, hub := unmanagedTestServer(t)
+	fakeNodeKillCoder(t, ts, "h1", proto.ResKilled)
+	waitNode(t, hub, "h1")
+	body, _ := json.Marshal(map[string]string{"host": "h1", "pane_id": "%30"})
+	resp, err := http.Post(ts.URL+"/api/v1/unmanaged/kill", "application/json", bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		raw, _ := io.ReadAll(resp.Body)
+		t.Fatalf("kill: %d %s", resp.StatusCode, raw)
+	}
+	var out struct {
+		Result string `json:"result"`
+	}
+	json.NewDecoder(resp.Body).Decode(&out)
+	if out.Result != "KILLED" {
+		t.Fatalf("kill result = %q, хочу KILLED", out.Result)
+	}
+}
+

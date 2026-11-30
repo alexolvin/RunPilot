@@ -1,0 +1,12 @@
+# qwen --version / --help (vzu5-wall, node qwen 0.29.1) — raw
+## version
+0.29.1
+## continuation/resume/session/fork flags
+  qwen attach --session <session-id>  Attach a terminal to a running daemon session
+      --chat-recording                  Enable chat recording to disk. If false, chat history is not saved and --continue/--resume will not work.  [boolean]
+  -i, --prompt-interactive              Execute the provided prompt and continue in interactive mode  [string]
+      --restore-ask-user-question       On daemon session load/resume, re-hang a trailing unanswered ask_user_question instead of synthesizing a failed tool result  [boolean] [default: false]
+  -c, --continue                        Resume the most recent session for the current project.  [boolean] [default: false]
+  -r, --resume                          Resume a specific session by its ID. Use without an ID to show session picker.  [string]
+      --session-id                      Specify a session ID for this run.  [string]
+      --fork-session                    Create a new forked session from the resumed session. Must be used with --resume or --continue.  [boolean] [default: false]

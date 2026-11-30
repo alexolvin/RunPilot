@@ -177,7 +177,7 @@ func (s *Store) IgnoreAdd(host, exe, flags string, at time.Time) (int, error) {
 
 // IgnoreList — все правила.
 func (s *Store) IgnoreList() ([]model.IgnoreRule, error) {
-	rows, err := s.db.Query(`SELECT id, host, exe, flags, created FROM ignore_rule ORDER BY id`)
+	rows, err := s.db.Query(`SELECT id, host, exe, flags, session, created FROM ignore_rule ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -186,7 +186,7 @@ func (s *Store) IgnoreList() ([]model.IgnoreRule, error) {
 	for rows.Next() {
 		var r model.IgnoreRule
 		var created string
-		if err := rows.Scan(&r.ID, &r.Host, &r.Exe, &r.Flags, &created); err != nil {
+		if err := rows.Scan(&r.ID, &r.Host, &r.Exe, &r.Flags, &r.Session, &created); err != nil {
 			return nil, err
 		}
 		r.Created, _ = time.Parse(time.RFC3339Nano, created)
@@ -223,6 +223,49 @@ func (s *Store) IgnoreMatch(host, exe, flags string) bool {
 		return true
 	}
 	return false
+}
+
+// --- ignore-правила UNMANAGED-панелей (v0.3.8, «Скрыть»): ключ node+session ---
+// Отдельный класс правил (от 8.2 /proc-кодеров): host = идентичность узла
+// (host:os_user), session = имя tmux-сессии. exe/flags пусты.
+
+// IgnoreAddSession — «Скрыть» UNMANAGED-панель: правило node+session.
+// Идемпотентно (одно правило на пару).
+func (s *Store) IgnoreAddSession(nodeID, session string, at time.Time) error {
+	return s.DoWrite(func(tx *sql.Tx) error {
+		var n int
+		if err := tx.QueryRow(
+			`SELECT COUNT(*) FROM ignore_rule WHERE host = ? AND session = ?`,
+			nodeID, session).Scan(&n); err != nil {
+			return err
+		}
+		if n > 0 {
+			return nil
+		}
+		_, err := tx.Exec(
+			`INSERT INTO ignore_rule (host, exe, flags, session, created)
+			 VALUES (?, '', '', ?, ?)`,
+			nodeID, session, ts(at))
+		return err
+	})
+}
+
+// IgnoreMatchSession — скрыта ли UNMANAGED-панель (node+session).
+func (s *Store) IgnoreMatchSession(nodeID, session string) bool {
+	var n int
+	err := s.db.QueryRow(
+		`SELECT COUNT(*) FROM ignore_rule WHERE host = ? AND session = ? AND session <> ''`,
+		nodeID, session).Scan(&n)
+	return err == nil && n > 0
+}
+
+// IgnoreDeleteSession — «Показать»: снять правило node+session.
+func (s *Store) IgnoreDeleteSession(nodeID, session string) error {
+	return s.DoWrite(func(tx *sql.Tx) error {
+		_, err := tx.Exec(`DELETE FROM ignore_rule WHERE host = ? AND session = ? AND session <> ''`,
+			nodeID, session)
+		return err
+	})
 }
 
 // flagsContain — все флаги из rule входят в candidate (по имени).

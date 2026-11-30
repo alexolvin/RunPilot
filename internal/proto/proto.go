@@ -123,6 +123,9 @@ const (
 	KindConfig      Kind = "config"
 	KindExecRoots   Kind = "exec_roots" // EXEC-корни (PID+время старта+sid) узлу
 	KindAdopt       Kind = "adopt"
+	// kill_coder_pane (v0.3.8): «Завершить» — убить кодера UNMANAGED-панели
+	// (каталог удалён): узел находит PID кодера в дереве панели и шлёт TERM.
+	KindKillCoderPane Kind = "kill_coder_pane"
 
 	// Связь с оркестратором (ТЗ Relay, раздел 2). turn_report — разобранный
 	// последний ход; read_report_file — содержимое .md-файла сессии.
@@ -145,6 +148,7 @@ var AllKinds = map[Kind]bool{
 	KindKillProcess: true, KindListDirs: true, KindCheckSettings: true,
 	KindUpdate: true, KindUninstall: true,
 	KindConfig: true, KindExecRoots: true, KindAdopt: true,
+	KindKillCoderPane: true,
 	KindTurnReport: true, KindReadReportFile: true, KindDialogAnswer: true,
 }
 
@@ -162,6 +166,9 @@ type Msg struct {
 	OsUser        string   `json:"os_user,omitempty"`
 	RUNPILOTVersion  string   `json:"runpilot_version,omitempty"`
 	TmuxVersion string   `json:"tmux_version,omitempty"`
+	// TmuxBin — путь к tmux-бинарнику узла (node.tmux_bin, v0.3.2). Веб строит
+	// команду «Подключиться снаружи» (ssh + tmux attach) с этим бинарником.
+	TmuxBin string   `json:"tmux_bin,omitempty"`
 	OS          string   `json:"os,omitempty"`
 	Sockets     []string `json:"sockets,omitempty"`
 	Features    []string `json:"features,omitempty"` // proto 2: spawn/paste/pty/update/external/agent_run
@@ -378,6 +385,17 @@ type UnmanagedPane struct {
 	Dir     string `json:"dir,omitempty"`
 	Cmd     string `json:"cmd,omitempty"`
 	Socket  string `json:"socket,omitempty"`
+	// v0.3.8: окно/панель для команды «Подключиться снаружи» (multi-window →
+	// attach -t '<сессия>:<окно>.<панель>').
+	Window    int `json:"window,omitempty"`
+	PaneIndex int `json:"pane_index,omitempty"`
+	// CWDDeleted — cwd кодера удалён (/proc/<pid>/cwd → «(deleted)»): веб
+	// показывает «каталог удалён» и кнопку «Завершить» вместо «Перезапустить».
+	CWDDeleted bool `json:"cwd_deleted,omitempty"`
+	// OsUser/TmuxBin — настройки узла для команды «Подключиться снаружи»
+	// (ssh os_user@host "<tmux_bin> -L <socket> attach -t …").
+	OsUser  string `json:"os_user,omitempty"`
+	TmuxBin string `json:"tmux_bin,omitempty"`
 }
 
 // TurnReport — разобранный последний ход (ТЗ Relay §2/§6). Узел → координатор.

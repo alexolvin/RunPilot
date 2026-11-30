@@ -1,0 +1,14 @@
+# MoxHome (/home/user/myhub/MoxHome, vzu5-wall) config.yaml llm.profiles — raw
+8:  port: 8321
+29:  # E4.1: base_url и model — единственный источник настроек LLM (любые
+46:      base_url: http://100.126.222.23:8004/v1
+47:      model: qwen3.8-27b
+58:      base_url: http://100.126.222.23:8004/v1
+59:      model: qwen3.8-27b
+70:      base_url: http://100.126.222.23:8004/v1
+71:      model: qwen3.8-27b
+80:    # Профили тракта M (MTPE TZ §5.1). base_url/model — заполняет пользователь
+83:      base_url: ""
+84:      model: ""
+97:      base_url: ""
+98:      model: ""

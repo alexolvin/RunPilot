@@ -236,12 +236,23 @@ export function ApiSessionPage() {
               <input class="input" type="number" value=${form.priority}
                 onInput=${(e) => setForm({ ...form, priority: e.target.value })} />
             </label>
-            <label class="field">
+            <div class="field">
               <span class="field-label">${T.apiSession.allowedServers}</span>
-              <input class="input" type="text" value=${form.allowed_servers}
-                placeholder=${T.apiSession.allowedServersHint}
-                onInput=${(e) => setForm({ ...form, allowed_servers: e.target.value })} />
-            </label>
+              ${s.servers.length ? html`<div class="multiselect-list" style=${{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '4px 16px' }}>
+                ${s.servers.map((sv) => {
+                  const checked = form.allowed_servers.split(',').map((x) => x.trim()).includes(sv.name);
+                  return html`<label class="multiselect-item" style=${{ display: 'flex', alignItems: 'center', gap: '8px', minHeight: '36px', cursor: 'pointer', padding: '2px 0' }}>
+                    <input type="checkbox" checked=${checked} style=${{ width: '18px', height: '18px', flexShrink: 0, accentColor: 'var(--color-accent, #4a9eff)' }}
+                      onInput=${() => {
+                        const set = new Set(form.allowed_servers.split(',').map((x) => x.trim()).filter(Boolean));
+                        if (set.has(sv.name)) set.delete(sv.name); else set.add(sv.name);
+                        setForm({ ...form, allowed_servers: [...set].join(', ') });
+                      }} />
+                    <span style=${{ fontSize: 'var(--font-size-sm)', flex: 1 }}>${sv.name}</span>
+                  </label>`;
+                })}
+              </div>` : html`<span class="sc-note">${T.apiSession.allowedServersHint}</span>`}
+            </div>
             <div class="api-form-row">
               <label class="field">
                 <span class="field-label">${T.apiSession.maxHoldSec}</span>

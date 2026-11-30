@@ -1,0 +1,9 @@
+# MoxMate (/mdisk/myhub/MoxMate, 3p14-aaa) config.yaml llm.profiles — raw
+4:  port: 8431
+13:  # E4.1: base_url/model — единственный источник. BLOCKER-1 снят (2026-09-14):
+20:      base_url: http://127.0.0.1:8004/v1
+21:      model: qwen3.8-27b
+33:      base_url: http://127.0.0.1:8004/v1
+34:      model: qwen3.8-27b
+46:      base_url: http://127.0.0.1:8004/v1
+47:      model: qwen3.8-27b

@@ -558,6 +558,11 @@ func (s *Server) Routes() http.Handler {
 	// v2 (8.3 X1, 5.4): приём открытых tmux-панелей («вне runpilot») и удаление
 	// GONE-сессий.
 	mux.HandleFunc("POST /api/v1/unmanaged/{host}/{pane_id}/adopt", s.handleAdopt)
+	// v0.3.8: «Завершить» (убить кодера UNMANAGED-панели с удалённым cwd),
+	// «Скрыть»/«Показать» (ignore-правило node+session).
+	mux.HandleFunc("POST /api/v1/unmanaged/kill", s.handleUnmanagedKill)
+	mux.HandleFunc("POST /api/v1/unmanaged/hide", s.handleUnmanagedHide)
+	mux.HandleFunc("POST /api/v1/unmanaged/unhide", s.handleUnmanagedUnhide)
 	mux.HandleFunc("DELETE /api/v1/sessions/{sid}", s.handleSessionDelete)
 	return mux
 }
@@ -885,8 +890,14 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		MaxBodyMB:     s.cfg.Gateway.MaxBodyMB,
 		MaxBufferedMB: s.cfg.Gateway.MaxBufferedMB,
 	}
-	// 8.3 X1: «вне runpilot» — живые UNMANAGED-панели узлов.
-	view.Unmanaged = st.Unmanaged
+	// 8.3 X1: «вне runpilot» — живые UNMANAGED-панели узлов. v0.3.8: помечаем
+	// скрытые правилом «Скрыть» (node+session) → веб ведёт их в «Скрыте».
+	unm := make([]UnmanagedView, 0, len(st.Unmanaged))
+	for _, u := range st.Unmanaged {
+		u.Ignored = s.store.IgnoreMatchSession(u.Host, u.Session)
+		unm = append(unm, u)
+	}
+	view.Unmanaged = unm
 	json.NewEncoder(w).Encode(view)
 }
 
@@ -1073,6 +1084,7 @@ func (s *Server) handleNodeWS(w http.ResponseWriter, r *http.Request) {
 	s.hub.Register(&NodeInfo{
 		Host: host, OsUser: hello.OsUser, HostIP: hello.HostIP,
 		RUNPILOTVersion: hello.RUNPILOTVersion, TmuxVersion: hello.TmuxVersion,
+		TmuxBin: hello.TmuxBin,
 		OS: hello.OS, Sockets: hello.Sockets, TestDirs: hello.TestDirs, Conn: lc,
 	})
 	// Миграция старых сессий (os_user пуст) на идентичность узла host:os_user.

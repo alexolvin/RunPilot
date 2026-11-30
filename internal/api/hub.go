@@ -63,6 +63,9 @@ type NodeInfo struct {
 	HostIP      string
 	RUNPILOTVersion  string
 	TmuxVersion string
+	// TmuxBin — путь к tmux-бинарнику узла (hello, node.tmux_bin): веб строит
+	// команду «Подключиться снаружи» с этим бинарником.
+	TmuxBin string
 	OS          string
 	Sockets     []string
 	// TestDirs — разрешённые каталоги тестовых сессий узла (hello).
@@ -489,10 +492,13 @@ func (h *Hub) Unmanaged() []UnmanagedView {
 	return out
 }
 
-// UnmanagedView — UNMANAGED-панель с узлом (для /state).
+// UnmanagedView — UNMANAGED-панель с узлом (для /state). Host = идентичность
+// узла (host:os_user). Ignored — панель скрыта правилом «Скрыть» (node+session):
+// веб ведёт её в свёрнутый список «Скрыте».
 type UnmanagedView struct {
 	proto.UnmanagedPane
-	Host string `json:"host"`
+	Host    string `json:"host"`
+	Ignored bool   `json:"ignored,omitempty"`
 }
 
 // AllPanes — все снимки панелей всех узлов (для пуша статусов, п.6c).

@@ -1,7 +1,8 @@
 // Карточка сессии (11.3, v2): страница свойств — сведения + почему ждёт +
 // связь с проектом + управление очередью + подключение снаружи (ssh + tmux
-// attach). Ввод в панель (промпт, approve, compress) и терминал в вебе —
-// убраны (v0.3.0 этап 2): только Telegram-форум и панель на узле.
+// attach). v0.3.8: диалог перезапуска (контекст/заново), новая команда
+// «Подключиться снаружи», группировка кнопок. Ввод в панель и терминал в
+// вебе — убраны (v0.3.0 этап 2).
 import { html } from '../html.js';
 import { useState, useEffect } from 'preact/hooks';
 import { useStore, actions } from '../store.js';
@@ -16,6 +17,7 @@ import { Button } from '../components/button.js';
 import { Section } from '../components/section.js';
 import { EmptyState } from '../components/empty-state.js';
 import { Dialog } from '../components/dialog.js';
+import { buildConnectCmd } from '../connect-cmd.js';
 
 // runCommand — команда через общий разбор (web = Telegram).
 async function runCommand(sid, line) {
@@ -31,39 +33,46 @@ function constraintLabel(sess) {
   return T.units.none;
 }
 
-// connectCmd — команда подключения к сессии во внешнем терминале (ssh + tmux
-// attach на узле). Строится на клиенте из host сессии + tmux-сессии/сокета
-// панели (R6: без host-литералов в коде — host и socket из store). Сокет —
-// через -L <имя> (как узел; -L default = стандартный сокет tmux).
-function connectCmd(sess, pane) {
+// v0.3.8 задача 3: команда «Подключиться снаружи» — новый формат
+// (ssh -t user@host "tmux_bin -L socket attach -t 'session'").
+// tmux_bin берём из данных узла (s.nodes).
+function connectCmd(sess, pane, nodes) {
   if (!sess.host || !pane || !pane.tmux_session) return '';
-  // Сессия под другим пользователем узла → ssh os_user@host.
-  const target = sess.os_user ? sess.os_user + '@' + sess.host : sess.host;
-  const parts = ['ssh', target, 'tmux'];
-  if (pane.socket) parts.push('-L', pane.socket);
-  parts.push('attach', '-t', pane.tmux_session);
-  return parts.join(' ');
+  const node = (nodes || []).find((n) => n.node_id === sess.node_id);
+  return buildConnectCmd({
+    host: sess.host,
+    os_user: sess.os_user || '',
+    tmux_bin: node ? node.tmux_bin : '',
+    socket: pane.socket,
+    session: pane.tmux_session,
+  });
 }
 
-// v0.3.0 этап 2: кнопки, отправляющие нажатия/текст в панель (APPROVE, COMPRESS),
-// и ввод промпта (Composer) из веба убраны — только Telegram-форум. Оставлены
-// команды управления очередью (enqueue/dequeue/requeue/hold/unhold/cancel/restart)
-// — они меняют состояние координатора, не шлют клавиши в панель.
-function actionList(sess) {
+// v0.3.8 задача 4: группировка кнопок по разделам.
+function actionGroups(sess, onRestart, onConnect) {
   const st = sess.state;
-  const a = [];
-  // GONE: команд нет — только «Удалить запись» (ниже, в actions-секции).
-  if (st === 'GONE') return a;
-  if (st === 'IDLE' || st === 'HOLD') a.push({ line: '/enqueue', label: T.session.a.enqueue, v: 'secondary' });
-  if (st === 'IDLE') a.push({ line: '/restart-agent', label: T.session.a.restart, v: 'secondary' });
+  if (st === 'GONE') return [];
+  const groups = [];
+  // Очередь.
+  const queue = [];
+  if (st === 'IDLE' || st === 'HOLD') queue.push({ label: T.session.a.enqueue, fn: () => runCommand(sess.sid, '/enqueue') });
   if (st === 'QUEUED') {
-    a.push({ line: '/dequeue', label: T.session.a.dequeue, v: 'secondary' });
-    a.push({ line: '/requeue', label: T.session.a.requeue, v: 'secondary' });
+    queue.push({ label: T.session.a.dequeue, fn: () => runCommand(sess.sid, '/dequeue') });
+    queue.push({ label: T.session.a.requeue, fn: () => runCommand(sess.sid, '/requeue') });
   }
-  if (st !== 'HOLD' && st !== 'GONE') a.push({ line: '/hold', label: T.session.a.hold, v: 'secondary' });
-  if (st === 'HOLD') a.push({ line: '/unhold', label: T.session.a.unhold, v: 'secondary' });
-  if (['RUNNING', 'DISPATCHING', 'DETACHED', 'QUEUED'].includes(st)) a.push({ line: '/cancel', label: T.session.a.cancel, v: 'danger' });
-  return a;
+  if (st !== 'HOLD' && st !== 'GONE') queue.push({ label: T.session.a.hold, fn: () => runCommand(sess.sid, '/hold') });
+  if (st === 'HOLD') queue.push({ label: T.session.a.unhold, fn: () => runCommand(sess.sid, '/unhold') });
+  if (queue.length) groups.push({ title: T.session.grpQueue, actions: queue });
+  // Кодер.
+  const coder = [];
+  if (st === 'IDLE' || st === 'HOLD' || st === 'RUNNING') coder.push({ label: T.session.a.restart, fn: onRestart });
+  if (st !== 'GONE' && onConnect) coder.push({ label: T.session.connectOutside, fn: onConnect });
+  if (coder.length) groups.push({ title: T.session.grpCoder, actions: coder });
+  // Отмена хода.
+  const cancel = [];
+  if (['RUNNING', 'DISPATCHING', 'DETACHED', 'QUEUED'].includes(st)) cancel.push({ label: T.session.a.cancel, fn: () => runCommand(sess.sid, '/cancel') });
+  if (cancel.length) groups.push({ title: T.session.grpCancel, actions: cancel });
+  return groups;
 }
 
 // relayTone — тон чипа состояния связи (ТЗ Relay §15.1).
@@ -72,25 +81,26 @@ function relayTone(state) {
   if (state === 'DELIVERING') return 'var(--color-success)';
   if (state === 'NEEDS_LOGIN') return 'var(--color-warning)';
   if (state === 'HOLD') return 'var(--color-danger)';
-  return 'var(--color-muted)'; // ARMED, DONE
+  return 'var(--color-muted)';
 }
 
 export function SessionPage() {
   const s = useStore();
   const sid = s.pageParam;
-  // 5.4: подтверждение закрытия / удаления записи (hooks — до ранних return).
   const [confirmClose, setConfirmClose] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
   const [connectOpen, setConnectOpen] = useState(false);
   const [connectCopied, setConnectCopied] = useState(false);
-  // Связь с проектом (ТЗ Relay §15.1): статус + диалог.
+  // v0.3.8 задача 2: диалог перезапуска.
+  const [restartOpen, setRestartOpen] = useState(false);
+  const [restartBusy, setRestartBusy] = useState(false);
+  // Связь с проектом (ТЗ Relay §15.1).
   const [relay, setRelay] = useState(null);
   const [relayOpen, setRelayOpen] = useState(false);
   const [relayUrl, setRelayUrl] = useState('');
   const [relayErr, setRelayErr] = useState('');
 
-  // Связь с проектом (ТЗ Relay §15.1): статус связи по sid.
   const loadRelay = () => {
     get(`/api/v1/sessions/${encodeURIComponent(sid)}/relay`)
       .then((r) => { if (r.ok) setRelay(r.data); })
@@ -124,8 +134,6 @@ export function SessionPage() {
       .catch(() => actions.addToast({ kind: 'error', text: 'network' }));
   };
 
-  // Живой просмотр связи (ТЗ Relay §8.3): вкладка именно ЭТОЙ сессии в её
-  // профиле (своя авторизация). Открывает вкладку (идемпотентно) и оверлей.
   const openSessionBrowserView = async () => {
     try {
       const r = await post('/api/v1/browser/tabs', { session: sid, url: sess.orch_url });
@@ -153,23 +161,20 @@ export function SessionPage() {
   const pane = s.panes[sid];
   const tone = stateColorVar(sess.state);
   const why = sess.state === 'HOLD' ? whyText(s.meta, 'hold', sess.hold_reason) : '';
-  const acts = actionList(sess);
-  const cmd = connectCmd(sess, pane);
+  const cmd = connectCmd(sess, pane, s.nodes);
   const copyConnect = async () => {
     if (!cmd) return;
     try {
       await navigator.clipboard.writeText(cmd);
       setConnectCopied(true);
       setTimeout(() => setConnectCopied(false), W6.copyFlashMs);
-    } catch { /* clipboard недоступен (не-secure context) */ }
+    } catch { /* clipboard недоступен */ }
   };
 
-  // 5.4: «Закрыть» — kill tmux-сессии на узле (через общий разбор команд).
   const doClose = () => {
     setBusy(true);
     runCommand(sid, '/close').finally(() => { setBusy(false); setConfirmClose(false); });
   };
-  // 5.4: «Удалить запись» — DELETE только для GONE (панели уже нет).
   const doDelete = () => {
     setBusy(true);
     del('/api/v1/sessions/' + sess.sid)
@@ -187,7 +192,6 @@ export function SessionPage() {
       .finally(() => { setBusy(false); setConfirmDelete(false); });
   };
 
-  // «Отозвать» (на карточке) — снять с очереди (отмена старта), команды сохраняются.
   const withdrawQueue = async () => {
     const r = await post(`/api/v1/sessions/${encodeURIComponent(sid)}/dequeue`, {})
       .catch(() => null);
@@ -199,17 +203,31 @@ export function SessionPage() {
     }
   };
 
+  // v0.3.8 задача 2: перезапуск кодера (диалог: сохранить контекст / заново).
+  const doRestart = (fresh) => {
+    setRestartBusy(true);
+    post(`/api/v1/sessions/${encodeURIComponent(sid)}/restart-agent`, { fresh })
+      .then((r) => {
+        if (r.ok) {
+          actions.addToast({ kind: 'info', text: T.session.restartDone });
+          window.__runpilotResync();
+        } else {
+          const d = r.data || {};
+          actions.addToast({ kind: 'error', text: d.detail || d.code || T.session.restartErr });
+        }
+      })
+      .catch(() => actions.addToast({ kind: 'error', text: 'network' }))
+      .finally(() => { setRestartBusy(false); setRestartOpen(false); });
+  };
+
+  const groups = actionGroups(sess, () => setRestartOpen(true), cmd ? () => setConnectOpen(true) : null);
+
   return html`<div class="page session-card">
     <div class="sc-head">
       <${Button} variant="text" label=${T.session.back} onClick=${() => navigate('sessions')} />
       <div class="sc-title">
         <span class="sc-name">${sess.name}</span>
         <${Badge} tone=${tone} label=${sessionStateLabel(s.meta, sess.state)} dot=${true} />
-      </div>
-      <div class="sc-meta mono">
-        ${sess.node_id || T.units.none} · ${fmtTime(sess.created_at)} ·
-        ${classLabel(s.meta, sess.class)} · ${constraintLabel(sess)} ·
-        ${T.session.attempts} ${sess.attempts}
       </div>
     </div>
 
@@ -219,20 +237,20 @@ export function SessionPage() {
           <dl class="sc-dl">
             <div><dt>${T.session.node}</dt><dd class="mono">${sess.node_id || T.units.none}</dd></div>
             <div><dt>${T.session.sid}</dt><dd class="mono">${sess.sid}</dd></div>
-            <div><dt>${T.session.version}</dt><dd>
-              ${sess.agent_version || T.units.none}
+            ${sess.agent_version ? html`<div><dt>${T.session.version}</dt><dd>
+              ${sess.agent_version}
               ${sess.untested ? html`<${Badge} tone="var(--color-warning)" label=${T.session.untested} />` : null}
-            </dd></div>
+            </dd></div>` : null}
+            <div><dt>${T.session.created}</dt><dd class="mono">${fmtTime(sess.created_at)}</dd></div>
+            <div><dt>${T.session.attempts}</dt><dd>${sess.attempts}</dd></div>
+            ${sess.class ? html`<div><dt>${T.session.class}</dt><dd>${classLabel(s.meta, sess.class)}</dd></div>` : null}
+            <div><dt>${T.session.constraint}</dt><dd>${constraintLabel(sess)}</dd></div>
             <div><dt>${T.session.auto}</dt><dd>
               <${Button} variant="text"
                 label=${sess.auto ? T.mode.NORMAL : T.mode.PAUSED}
                 onClick=${() => runCommand(sid, `/auto ${sess.auto ? 'off' : 'on'}`)} />
             </dd></div>
           </dl>
-          ${sess.state !== 'GONE' && cmd ? html`<div class="sc-connect">
-            <${Button} variant="secondary" label=${T.session.connectOutside}
-              onClick=${() => setConnectOpen(true)} />
-          </div>` : null}
         </${Section}>
 
         ${sess.orch_url && relay ? html`<${Section} title=${T.session.relay}>
@@ -273,18 +291,32 @@ export function SessionPage() {
           <div class="sc-why">${why}</div>
         </${Section}>` : null}
 
-        <${Section} title=${T.session.actions}>
-          <div class="sc-actions">
-            ${acts.map((a) => html`<${Button} variant=${a.v} label=${a.label}
-              onClick=${() => runCommand(sid, a.line)} />`)}
-            ${sess.state === 'QUEUED' ? html`<${Button} variant="secondary"
-              label=${T.session.withdraw} onClick=${withdrawQueue} />` : null}
-            ${sess.state !== 'GONE' ? html`<${Button} variant="danger"
-              label=${T.session.a.close} onClick=${() => setConfirmClose(true)} />` : null}
-            ${sess.state === 'GONE' ? html`<${Button} variant="danger"
-              label=${T.session.a.delete} onClick=${() => setConfirmDelete(true)} />` : null}
+        ${groups.length ? html`<${Section} title=${T.session.actions}>
+          ${groups.map((g) => html`<div class="sc-action-group">
+            <span class="sc-action-group-label">${g.title}</span>
+            <div class="sc-action-grid">
+              ${g.actions.map((a) => html`<${Button} variant="secondary" label=${a.label}
+                onClick=${a.fn} />`)}
+            </div>
+          </div>`)}
+          ${sess.state === 'QUEUED' ? html`<div class="sc-action-grid">
+            <${Button} variant="secondary"
+              label=${T.session.withdraw} onClick=${withdrawQueue} />
+          </div>` : null}
+        </${Section}>` : null}
+
+        ${sess.state !== 'GONE' ? html`<${Section} title="">
+          <div class="sc-action-grid">
+            <${Button} variant="danger" label=${T.session.a.close}
+              onClick=${() => setConfirmClose(true)} />
           </div>
-        </${Section}>
+        </${Section}>` : null}
+        ${sess.state === 'GONE' ? html`<${Section} title="">
+          <div class="sc-action-grid">
+            <${Button} variant="danger"
+              label=${T.session.a.delete} onClick=${() => setConfirmDelete(true)} />
+          </div>
+        </${Section}>` : null}
       </div>
     </div>
 
@@ -323,6 +355,22 @@ export function SessionPage() {
         <${Button} variant="danger" label=${T.session.deleteOk} loading=${busy}
           onClick=${doDelete} />`}>
       <p class="dialog-note">${T.session.deleteNote.replace('{name}', sess.name)}</p>
+    </${Dialog}>` : null}
+
+    ${restartOpen ? html`<${Dialog} title=${T.session.restartTitle}
+      onClose=${() => setRestartOpen(false)}
+      footer=${html`
+        <${Button} variant="secondary" label=${T.dialog.close}
+          onClick=${() => setRestartOpen(false)} />
+        <${Button} variant="secondary" label=${T.session.restartSave} loading=${restartBusy}
+          onClick=${() => doRestart(false)} />
+        <${Button} variant="danger" label=${T.session.restartFresh} loading=${restartBusy}
+          onClick=${() => doRestart(true)} />`}>
+      ${sess.qwen_session_id ? html`
+        <p class="dialog-note">${T.session.restartConv}</p>
+        <p class="dialog-note mono">${sess.qwen_session_id}</p>
+        ${sess.last_turn_end ? html`<p class="dialog-note">${T.session.restartLast} ${fmtTime(sess.last_turn_end)}</p>` : null}
+      ` : html`<p class="dialog-note">${T.session.restartNoConv}</p>`}
     </${Dialog}>` : null}
 
     ${connectOpen && cmd ? html`<${Dialog} title=${T.session.connectTitle}

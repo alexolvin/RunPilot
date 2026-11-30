@@ -1,0 +1,30 @@
+# coordinator.log — gateway / api-client lines (raw)
+## last 25 'gateway' lines
+{"time":"2026-11-29T15:25:04.897092319Z","level":"INFO","msg":"serve: слушает","role":"gateway","addr":"100.95.195.40:8787"}
+{"time":"2026-11-29T15:27:03.442330783Z","level":"INFO","msg":"serve: слушает","role":"gateway","addr":"100.95.195.40:8787"}
+{"time":"2026-11-29T15:35:15.975660219Z","level":"INFO","msg":"serve: слушает","role":"gateway","addr":"100.95.195.40:8787"}
+{"time":"2026-11-29T17:50:34.739701733Z","level":"INFO","msg":"serve: слушает","role":"gateway","addr":"100.95.195.40:8787"}
+{"time":"2026-11-29T18:33:32.530179648Z","level":"INFO","msg":"serve: слушает","role":"gateway","addr":"100.95.195.40:8787"}
+{"time":"2026-11-29T22:39:19.722910725Z","level":"INFO","msg":"serve: слушает","role":"gateway","addr":"100.95.195.40:8787"}
+{"time":"2026-11-30T00:13:52.27318651Z","level":"INFO","msg":"serve: слушает","role":"gateway","addr":"100.95.195.40:8787"}
+{"time":"2026-11-30T00:15:42.420885404Z","level":"INFO","msg":"serve: слушает","role":"gateway","addr":"100.95.195.40:8787"}
+{"time":"2026-11-30T02:06:15.271077773Z","level":"INFO","msg":"serve: слушает","role":"gateway","addr":"100.95.195.40:8787"}
+{"time":"2026-11-30T05:01:50.027757856Z","level":"INFO","msg":"serve: слушает","role":"gateway","addr":"100.95.195.40:8787"}
+{"time":"2026-11-30T05:13:07.857205678Z","level":"INFO","msg":"gateway: удержание началось","sid":"EDRSWDGTCX","hold_max_sec":3600,"session":"vzu5-big/BotBoss C"}
+{"time":"2026-11-30T05:13:07.868849167Z","level":"INFO","msg":"gateway: удержание началось","sid":"EDRSWDGTCX","hold_max_sec":3600,"session":"vzu5-big/BotBoss C"}
+{"time":"2026-11-30T05:13:37.68175034Z","level":"INFO","msg":"gateway: client_gone во время удержания","sid":"EDRSWDGTCX","held_ms":29825,"session":"vzu5-big/BotBoss C"}
+{"time":"2026-11-30T05:17:32.696178555Z","level":"INFO","msg":"gateway: удержание началось","sid":"ZQJ7KEGQAR","hold_max_sec":3600,"session":"vzu5-big/BotBoss B"}
+{"time":"2026-11-30T05:17:32.713971442Z","level":"INFO","msg":"gateway: удержание началось","sid":"ZQJ7KEGQAR","hold_max_sec":3600,"session":"vzu5-big/BotBoss B"}
+{"time":"2026-11-30T05:17:44.024162691Z","level":"INFO","msg":"gateway: удержание началось","sid":"48J5BTJZE2","hold_max_sec":3600,"session":"vzu5-big/BotBoss A"}
+{"time":"2026-11-30T05:17:44.050644112Z","level":"INFO","msg":"gateway: удержание началось","sid":"48J5BTJZE2","hold_max_sec":3600,"session":"vzu5-big/BotBoss A"}
+{"time":"2026-11-30T05:18:02.494420129Z","level":"INFO","msg":"gateway: client_gone во время удержания","sid":"ZQJ7KEGQAR","held_ms":29804,"session":"vzu5-big/BotBoss B"}
+{"time":"2026-11-30T05:18:13.832422248Z","level":"INFO","msg":"gateway: client_gone во время удержания","sid":"48J5BTJZE2","held_ms":29808,"session":"vzu5-big/BotBoss A"}
+{"time":"2026-11-30T06:13:07.869080614Z","level":"INFO","msg":"gateway: удержание истекло (hold_max_sec)","sid":"EDRSWDGTCX","held_ms":3600000,"session":"vzu5-big/BotBoss C"}
+{"time":"2026-11-30T06:13:37.91250207Z","level":"INFO","msg":"gateway: удержание началось","sid":"EDRSWDGTCX","hold_max_sec":3600,"session":"vzu5-big/BotBoss C"}
+{"time":"2026-11-30T06:17:32.714273281Z","level":"INFO","msg":"gateway: удержание истекло (hold_max_sec)","sid":"ZQJ7KEGQAR","held_ms":3600000,"session":"vzu5-big/BotBoss B"}
+{"time":"2026-11-30T06:17:44.051519307Z","level":"INFO","msg":"gateway: удержание истекло (hold_max_sec)","sid":"48J5BTJZE2","held_ms":3600001,"session":"vzu5-big/BotBoss A"}
+{"time":"2026-11-30T06:18:02.744082031Z","level":"INFO","msg":"gateway: удержание началось","sid":"ZQJ7KEGQAR","hold_max_sec":3600,"session":"vzu5-big/BotBoss B"}
+{"time":"2026-11-30T06:18:14.087650559Z","level":"INFO","msg":"gateway: удержание началось","sid":"48J5BTJZE2","hold_max_sec":3600,"session":"vzu5-big/BotBoss A"}
+
+## moxhome / api-client mentions (last 15)
+(0 lines = no moxhome traffic through the gateway's api-client handler)

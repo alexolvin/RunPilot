@@ -540,11 +540,14 @@ type ExternalProcess struct {
 
 // IgnoreRule — правило «Игнорировать» (8.2 ТЗ): host/exe/flags; пустое поле —
 // любое значение, flags — список флагов, которые должны входить в кандидата.
+// Session (v0.3.8): отдельный класс — «Скрыть» UNMANAGED-панели, ключ
+// host(идентичность узла)+session(имя tmux-сессии), exe/flags пусты.
 type IgnoreRule struct {
 	ID      int
 	Host    string
 	Exe     string
 	Flags   string
+	Session string
 	Created time.Time
 }
 

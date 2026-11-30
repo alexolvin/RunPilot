@@ -92,6 +92,7 @@ function normSession(s) {
     constraint_kind: s.ConstraintKind || '', constraint_server: s.ConstraintServer || '',
     auto: !!s.AutoEnqueue, attempts: s.Attempts || 0,
     created_at: s.CreatedAt || '', tmux_session: s.TmuxSession || '',
+    qwen_session_id: s.QwenSessionID || '', last_turn_end: s.LastTurnEnd || '',
     // Раздел постановки в очередь: буфер «команд для запуска» (заряд запуска).
     launch_command: s.LaunchCommand || '',
     // Связь с проектом (ТЗ Relay §15.1): URL чата оркестратора + включена ли связь.
@@ -124,7 +125,7 @@ function normNode(n) {
     // пользователя»); пустой os_user (старые узлы) → host.
     node_id: n.OsUser ? n.Host + ':' + n.OsUser : n.Host,
     host_ip: n.HostIP, runpilot_version: n.RUNPILOTVersion,
-    tmux_version: n.TmuxVersion, os: n.OS, sockets: n.Sockets || [],
+    tmux_version: n.TmuxVersion, tmux_bin: n.TmuxBin || '', os: n.OS, sockets: n.Sockets || [],
     // W12 (ТЗ 14): несовпадение версии узла и координатора — бейдж в вебе.
     version_mismatch: !!n.VersionMismatch,
     // W7 (14.4, N9/N10): здоровье узла — проблемы и расхождение часов.

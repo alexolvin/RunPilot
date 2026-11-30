@@ -1,0 +1,24 @@
+# 3p14-aaa /var/log/vllm-gate/access.log — raw
+# format: <local MSK ts> <src IP> model=<alias> <METHOD> <PATH> <status>
+# gate replaces model->internal_model_name(qwen3.8-27b) for upstream; LOGS the requested alias.
+
+## model distribution (last 20000 lines)
+  18757 model=-
+    749 model=moxmate
+    213 model=openclaw
+    179 model=runpilot
+    102 model=qwencoder
+
+## moxmate source-IP distribution (last 20000)
+    749 100.95.195.40
+
+## moxmate sample (first 3 + last 5)
+2026-11-29T01:31:08 100.95.195.40 model=moxmate POST /v1/chat/completions 200
+2026-11-29T01:31:19 100.95.195.40 model=moxmate POST /v1/chat/completions 200
+2026-11-29T01:31:59 100.95.195.40 model=moxmate POST /v1/chat/completions 200
+...
+2026-11-30T08:02:37 100.95.195.40 model=moxmate POST /v1/chat/completions 200
+2026-11-30T08:02:44 100.95.195.40 model=moxmate POST /v1/chat/completions 200
+2026-11-30T08:02:52 100.95.195.40 model=moxmate POST /v1/chat/completions 200
+2026-11-30T08:02:55 100.95.195.40 model=moxmate POST /v1/chat/completions 200
+2026-11-30T08:03:06 100.95.195.40 model=moxmate POST /v1/chat/completions 200

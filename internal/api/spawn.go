@@ -15,6 +15,7 @@ import (
 	"strings"
 	"text/template"
 	"time"
+	"unicode"
 
 	"runpilot/internal/model"
 	"runpilot/internal/proto"
@@ -50,6 +51,30 @@ func withinDir(root, p string) bool {
 // isTestSessionName — имя похоже на тестовую сессию (префиксы из proto).
 func isTestSessionName(name string) bool {
 	return proto.IsTestSessionName(name)
+}
+
+// sanitizeSessionName — имя tmux-сессии БЕЗ пробелов и спецсимволов (v0.3.8
+// задача 3): отображаемое имя (SessionRecord.Name) сохраняет пробелы, а
+// tmux-имя (реальная сессия + команда «Подключиться снаружи») — нет.
+// Пробелы и небезопасные символы → «-»; безопасные [A-Za-z0-9._-] — как есть.
+func sanitizeSessionName(name string) string {
+	var b strings.Builder
+	for _, r := range name {
+		switch {
+		case r == ' ' || unicode.IsSpace(r):
+			b.WriteRune('-')
+		case r == '-' || r == '_' || r == '.' ||
+			(r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9'):
+			b.WriteRune(r)
+		default:
+			b.WriteRune('-')
+		}
+	}
+	s := b.String()
+	if s == "" {
+		s = "session"
+	}
+	return s
 }
 
 // SpawnRequest — POST /api/v1/sessions/spawn.
@@ -128,8 +153,11 @@ func (s *Server) handleSpawn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// v0.3.8 задача 3: tmux-имя без пробелов (display-name с пробелами — в
+	// записи сессии). Узел создаёт сессию с m.Name и ищет панель по нему.
+	tmuxName := sanitizeSessionName(req.Name)
 	m := proto.New(proto.KindSpawn)
-	m.Name = req.Name
+	m.Name = tmuxName
 	m.Dir = req.Dir
 	m.Agent = req.Agent
 	m.Env = env
@@ -161,7 +189,7 @@ func (s *Server) handleSpawn(w http.ResponseWriter, r *http.Request) {
 	now := s.clk.Now()
 	rec := store.SessionRecord{
 		SID: newSID, Name: req.Name, Host: node.Host, OsUser: node.OsUser,
-		HostIP: node.HostIP,
+		HostIP: node.HostIP, TmuxSession: tmuxName,
 		Profile: "qwen", State: model.SessionIdle, StateChangedAt: now,
 		Class: model.ClassNormal, ConstraintKind: model.ConstraintNone,
 		AutoEnqueue: req.AutoEnqueue, CreatedAt: now,

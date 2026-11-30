@@ -331,6 +331,8 @@ func (w *WSClient) hello(ctx context.Context, conn *websocket.Conn) error {
 	m.OsUser = OSUser()
 	m.RUNPILOTVersion = w.runpilotVersion
 	m.TmuxVersion = TmuxVersion(ctx, w.node.ex)
+	// v0.3.8: путь к tmux-бинарнику узла — для команды «Подключиться снаружи».
+	m.TmuxBin = w.node.cfg.Node.TmuxBin
 	m.OS = OS()
 	m.Sockets = w.node.AllSockets()
 	m.TestDirs = w.node.cfg.Node.Tests.AllowedDirs

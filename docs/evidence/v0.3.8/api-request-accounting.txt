@@ -1,0 +1,18 @@
+now UTC: 2026-11-30T06:24:02.860320Z
+
+[api_request rows last 24h by client] (owner: 'таблица учёта за час/сутки')
+[api_request rows last 1h by client]
+[api_request last 5 rows (when accounting last happened)]
+  ('2026-10-25T15:00:04.29305329Z', 'moxhome', '3p14', 'qwen3.8-27b', 'OK')
+  ('2026-10-25T14:59:52.943106091Z', 'moxhome', '3p14', 'qwen3.8-27b', 'OK')
+  ('2026-10-25T14:59:44.64431663Z', 'moxhome', '3p14', 'qwen3.8-27b', 'OK')
+  ('2026-10-25T14:59:35.27030652Z', 'moxhome', '3p14', 'qwen3.8-27b', 'OK')
+  ('2026-10-25T14:59:26.98322505Z', 'moxhome', '3p14', 'qwen3.8-27b', 'OK')
+[api_request total by client]
+  ('', 5)
+  ('moxhome', 64)
+[api_client]
+  ('moxhome', 4, 1, '', 1, '2026-10-25T14:50:00.282581124Z')
+[api pseudo-sessions]
+  ('api:moxhome', 'moxhome', 'API', 'IDLE')
+  ('api:deploycheck', 'deploycheck', 'API', 'IDLE')
