@@ -113,6 +113,22 @@ func (s *snapshotter) heartbeat(info PaneInfo, now time.Time) (proto.Pane, bool)
 	return paneMsg(info, ps.state, ps.hash, ps.input, ps.sentAt, s.agentVer), true
 }
 
+// captureFailed — capture-pane не удался: шлём панель со State=UNKNOWN и
+// старым хешом (v0.3.5). Обновляет sentAt, state=Unknown; возвращает
+// true, если состояние изменилось (было не Unknown).
+func (s *snapshotter) captureFailed(info PaneInfo, now time.Time) (proto.Pane, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ps := s.panes[info.PaneID]
+	if ps == nil {
+		ps = &paneSnap{info: info}
+		s.panes[info.PaneID] = ps
+	}
+	ps.state = detect.Unknown
+	ps.sentAt = now
+	return paneMsg(info, detect.Unknown, ps.hash, ps.input, ps.sentAt, s.agentVer), true
+}
+
 // forget удаляет панель из состояния (панель исчезла).
 func (s *snapshotter) forget(paneID string) { s.mu.Lock(); defer s.mu.Unlock(); delete(s.panes, paneID) }
 

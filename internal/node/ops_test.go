@@ -25,6 +25,7 @@ func newTestNode(t *testing.T, ex *fakeExec) *Node {
 	t.Helper()
 	cfg := config.Defaults()
 	cfg.Node.TmuxSockets = []string{"default"}
+	cfg.Node.Tests.Socket = ""
 	prof, err := profiles.LoadEmbeddedQwen()
 	if err != nil {
 		t.Fatal(err)

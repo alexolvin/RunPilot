@@ -73,7 +73,7 @@ func embeddedNode(ctx context.Context, srv *api.Server, hub *api.Hub,
 		RUNPILOTVersion:   versionInfo.Version,
 		TmuxVersion: node.TmuxVersion(ctx, ex),
 		OS:          node.OS(),
-		Sockets:     cfg.Node.TmuxSockets,
+		Sockets:     n.AllSockets(),
 		TestDirs:      cfg.Node.Tests.AllowedDirs,
 		Conn:        im,
 	}
@@ -84,7 +84,7 @@ func embeddedNode(ctx context.Context, srv *api.Server, hub *api.Hub,
 		srv.NodeLost(nodeID)
 		hub.Unregister(nodeID)
 	}()
-	log.Info("embedded: узел хоста подключен", "node", nodeID, "sockets", cfg.Node.TmuxSockets)
+	log.Info("embedded: узел хоста подключен", "node", nodeID, "sockets", n.AllSockets())
 
 	// node → координатор: тот же путь, что и WS-транспорт (ApplyNodeMsg).
 	send := func(m proto.Msg) error {

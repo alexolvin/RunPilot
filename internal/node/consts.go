@@ -138,6 +138,10 @@ const (
 	uninstallStopTimeout = 10 * time.Second
 	// tmuxConfFilePerm — права ~/.tmux.conf при удалении блока runpilot.
 	tmuxConfFilePerm = 0o644
+
+	// captureFailMax — N=3: после N подряд неудачных capture-pane → событие
+	// capture_failed (уведомление оператору).
+	captureFailMax = 3
 )
 
 // proxy_load (v0.3.0 этап 3 / v0.3.1): узел читает у прокси /metrics и

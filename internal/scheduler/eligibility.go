@@ -307,6 +307,9 @@ func (s *Scheduler) primaryReason(e model.QueueEntry, sess store.SessionRecord,
 		if pr.state == model.PaneWaitUI {
 			return model.ReasonWaitUI, map[string]any{"pane_state": "WAIT_UI"}
 		}
+		if pr.state == model.PaneUnknown {
+			return model.ReasonCaptureFailed, map[string]any{"pane_state": "UNKNOWN"}
+		}
 		if pr.state != model.PaneIdle {
 			return model.ReasonNotIdle, map[string]any{"pane_state": string(pr.state)}
 		}

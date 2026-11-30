@@ -1,0 +1,15 @@
+# Task 5: stand process verification
+
+## ps aux | grep runpilot-stand:
+   (no runpilot-stand process found — confirmed stopped)
+
+## /tmp/hl directory:
+ls: cannot access '/tmp/hl': No such file or directory
+   /tmp/hl does not exist — confirmed deleted
+
+## Port 18990:
+   port 18990 not listening — confirmed
+
+## Stand binary flags (token only via file/env, NOT CLI positional arg):
+   -token-file string: файл с операторским токеном (или env RUNPILOT_STAND_TOKEN)
+   No positional token argument in usage.

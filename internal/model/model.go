@@ -491,6 +491,8 @@ const (
 	ReasonKeyMissing       = "key_missing"
 	// v2 (раздел 8.1): число одновременных JOB-аренд = jobs.slots.
 	ReasonJobSlots = "job_slots"
+	// v0.3.5: capture-pane временно не удался — панель UNKNOWN.
+	ReasonCaptureFailed = "capture_failed"
 )
 
 // ServerRuntime — runtime-состояние сервера (раздел 4).

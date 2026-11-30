@@ -1,0 +1,4 @@
+=== RUN   TestForum_EventMapping
+--- PASS: TestForum_EventMapping (0.00s)
+PASS
+ok  	runpilot/internal/notify	1.009s

@@ -1,0 +1,4 @@
+=== RUN   TestCaptureLines
+--- PASS: TestCaptureLines (0.00s)
+PASS
+ok  	runpilot/internal/node	1.019s

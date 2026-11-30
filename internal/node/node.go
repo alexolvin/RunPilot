@@ -84,6 +84,9 @@ type Node struct {
 	healthIv   time.Duration
 	lastHealth time.Time
 	diskPath   string
+
+	// captureFailCount — подряд неудачные capture-pane по paneID (v0.3.5).
+	captureFailCount map[string]int
 }
 
 // New — сборка узла из конфига и встроенного/override-профиля qwen.
@@ -108,6 +111,7 @@ func New(cfg *config.Config, prof *profiles.Qwen, ex Execer, clk clock.Clock, lo
 		unmanaged: map[string]PaneInfo{},
 		healthIv: time.Duration(cfg.Node.HealthIntervalSec) * time.Second,
 		diskPath: defaultDiskPath(),
+		captureFailCount: map[string]int{},
 	}
 	n.snap = newSnapshotter(clk, n.agentVer, time.Duration(cfg.Node.PulseIntervalSec)*time.Second)
 	n.cmd = NewCommandRunner(ex, re, Profile{
@@ -145,6 +149,22 @@ func (n *Node) coderCommand() string {
 		return n.cfg.Profiles.Qwen.Command
 	}
 	return n.prof.Command
+}
+
+// AllSockets — все сканируемые сокеты: node.tmux_sockets + node.tests.socket
+// (v0.3.5: тестовый сокет сканируется всегда, без ручного добавления в
+// tmux_sockets).
+func (n *Node) AllSockets() []string {
+	out := make([]string, 0, len(n.cfg.Node.TmuxSockets)+1)
+	seen := map[string]bool{}
+	for _, s := range n.cfg.Node.TmuxSockets {
+		out = append(out, s)
+		seen[s] = true
+	}
+	if ts := n.cfg.Node.Tests.Socket; ts != "" && !seen[ts] {
+		out = append(out, ts)
+	}
+	return out
 }
 
 // coderPATH — PATH кодера: каталог кодера (там же node из nvm) в начало
@@ -384,7 +404,7 @@ func (n *Node) Run(ctx context.Context, send func(proto.Msg) error) error {
 // cycle — один цикл: list-panes + ps (один), снимки управляемых, внешние
 // кодеры (8.2), отправка.
 func (n *Node) cycle(ctx context.Context, send func(proto.Msg) error) error {
-	panes, table, err := ScanWithTable(ctx, n.ex, n.cfg.Node.TmuxSockets, n.prof.Cmdline())
+	panes, table, err := ScanWithTable(ctx, n.ex, n.AllSockets(), n.prof.Cmdline())
 	if err != nil {
 		return err
 	}
@@ -406,17 +426,25 @@ func (n *Node) cycle(ctx context.Context, send func(proto.Msg) error) error {
 		n.reportAgentExit(p, send)
 		st, hash, input, err := capturePane(ctx, n.ex, n.regexps, p)
 		if err != nil {
-			// v0.3.4 (3p14): capture временно не удался (например, сбой
-			// capture-pane в tmux 3.2a) — НЕ бросаем снимок: шлём последний
-			// известный (heartbeat), иначе координатор считает панель
-			// stale_snapshot (snapshot_max_age_sec) и сессия виснет в очереди.
-			// Если панель действительно исчезла — следующий цикл отправит
-			// pane_gone (seen уже помечен выше).
-			if pane, ok := n.snap.heartbeat(p, now); ok {
+			// v0.3.5: capture-pane не удался — шлём State=UNKNOWN (а не
+			// heartbeat со старым состоянием): координатор не диспетчеризирует
+			// и не Enter'ит панель с неизвестным содержимым. После N подряд
+			// неудач — событие capture_failed (уведомление оператору).
+			n.captureFailCount[p.PaneID]++
+			n.log.Warn("node: capture-pane не удался",
+				"pane", p.PaneID, "sid", p.SID, "socket", p.Socket,
+				"err", err.Error(), "count", n.captureFailCount[p.PaneID])
+			if pane, ok := n.snap.captureFailed(p, now); ok {
 				send(proto.PaneOf(pane))
+			}
+			if n.captureFailCount[p.PaneID] == captureFailMax {
+				n.log.Error("node: capture_failed (N подряд)",
+					"pane", p.PaneID, "sid", p.SID, "node", n.cfg.Node.Host)
 			}
 			continue
 		}
+		// Успешный capture — сброс счётчика.
+		delete(n.captureFailCount, p.PaneID)
 		if pane, changed := n.snap.sync(p, st, hash, input, now); changed {
 			// смена состояния — отправлено.
 			if err := send(proto.PaneOf(pane)); err != nil {
@@ -521,7 +549,7 @@ func (n *Node) reportAgentExit(p PaneInfo, send func(proto.Msg) error) {
 // (цикл ещё не отработал), а координатор сверкой с БД помечает живые сессии
 // GONE — ложная потеря на чистом рестарте (панель жива, а список пуст).
 func (n *Node) Prefill(ctx context.Context) error {
-	panes, _, err := ScanWithTable(ctx, n.ex, n.cfg.Node.TmuxSockets, n.prof.Cmdline())
+	panes, _, err := ScanWithTable(ctx, n.ex, n.AllSockets(), n.prof.Cmdline())
 	if err != nil {
 		return err
 	}

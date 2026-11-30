@@ -40,7 +40,7 @@ func main() {
 	var (
 		webPort     = flag.Int("web-port", 0, "порт веб-слушателя (0 = случайный)")
 		controlPort = flag.Int("control-port", 0, "порт управляющего порта (0 = случайный)")
-		token       = flag.String("token", "", "операторский токен (или RUNPILOT_STAND_TOKEN)")
+		tokenFile   = flag.String("token-file", "", "файл с операторским токеном (или env RUNPILOT_STAND_TOKEN)")
 		start       = flag.String("start", defaultClockStart, "старт виртуальных часов (RFC3339)")
 		keepDB      = flag.Bool("keep-db", false, "не удалять временную БД при выходе")
 		infoFile    = flag.String("info-file", "", "записать JSON {web_url, control_url, token} по готовности")
@@ -54,11 +54,21 @@ func main() {
 		os.Exit(1)
 	}
 
-	if *token == "" {
-		*token = os.Getenv(tokenEnv)
+	// v0.3.5: токен — только из файла или env (не из CLI args, чтобы не
+	// светился в ps). Приоритет: файл → env.
+	token := ""
+	if *tokenFile != "" {
+		data, err := os.ReadFile(*tokenFile)
+		if err != nil {
+			die("нечитаемый --token-file: %v", err)
+		}
+		token = strings.TrimSpace(string(data))
 	}
-	if err := config.Defaults().ValidateToken(*token); err != nil {
-		die("нужен операторский токен: --token или %s (%v)", tokenEnv, err)
+	if token == "" {
+		token = os.Getenv(tokenEnv)
+	}
+	if err := config.Defaults().ValidateToken(token); err != nil {
+		die("нужен операторский токен: --token-file или %s (%v)", tokenEnv, err)
 	}
 
 	startT, err := time.Parse(time.RFC3339, *start)
@@ -139,7 +149,7 @@ func main() {
 	srv.SetScheduler(sch)
 	// Те же маршруты /api/v1/*, что и у runpilot, но cookie-аутентификация + CSRF.
 	webSrv := web.New(cfg, st, srv.Routes(), clk, log)
-	webSrv.SetToken(*token)
+	webSrv.SetToken(token)
 	webSrv.SetVersion(version)
 	webSrv.SetEnrollHandler(srv.EnrollHandler())
 	if webFS, err := runpilotweb.FS(); err == nil {
@@ -198,7 +208,7 @@ func main() {
 	fmt.Printf("веб:      %s\nуправл:  %s\nсценарий: %s\n", webURL, ctrlURL, *scenario)
 
 	if *infoFile != "" {
-		info := map[string]string{"web_url": webURL, "control_url": ctrlURL, "token": *token}
+		info := map[string]string{"web_url": webURL, "control_url": ctrlURL, "token": token}
 		if b, err := json.MarshalIndent(info, "", "  "); err == nil {
 			if err := os.WriteFile(*infoFile, b, infoFileMode); err != nil {
 				die("info-file: %v", err)

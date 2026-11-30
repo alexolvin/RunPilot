@@ -125,9 +125,9 @@ func Defaults() *Config {
 				MinTurnSec:  60,
 				CoalesceSec: 10,
 				Kinds: []string{
-					"server_fault", "oom", "emergency", "bind_alert",
-					"db_error", "external_process", "node_update",
-					"stale_snapshot",
+					"PROMPT", "QUEUE_WAIT", "NODE_OFFLINE", "SERVER_DOWN",
+					"SLEEPING_WAIT", "EXTERNAL_HOLD", "UPDATE_REFUSED",
+					"CRIT", "STALE_SNAPSHOT", "CAPTURE_FAILED",
 				},
 				Targets:             nil,
 				AllowedUserIDs:      nil,

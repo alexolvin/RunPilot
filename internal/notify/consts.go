@@ -16,6 +16,8 @@ const (
 	eventTickSec = 2
 	// queueWaitTickSec — период проверки очереди на застревшие запросы (сек).
 	queueWaitTickSec = 15
+	// externalHoldTickSec — период проверки внешних процессов (сек).
+	externalHoldTickSec = 30
 	// eventBatch — сколько событий за один снимок EventList.
 	eventBatch = 200
 	// getUpdatesTimeoutSec — long-poll getUpdates (сек).

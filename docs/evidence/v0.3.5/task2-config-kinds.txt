@@ -1,0 +1,16 @@
+# Task 2: notify.telegram.kinds — live config state
+
+## Config before (coordinator config.yaml notify section):
+   notify.telegram section has NO explicit 'kinds:' key → uses code default
+
+## Config after: same — no explicit 'kinds:' in config.yaml.
+   The default is defined in code: canonicalKinds (see task2-canonical-kinds-code.txt)
+
+## Default kinds (from code):
+   PROMPT, QUEUE_WAIT, NODE_OFFLINE, SERVER_DOWN, SLEEPING_WAIT,
+   EXTERNAL_HOLD, UPDATE_REFUSED, CRIT, STALE_SNAPSHOT, CAPTURE_FAILED
+
+## Validation: unknown value → error at config load (see canonicalKinds in forum.go)
+
+## PROMPT + STALE_SNAPSHOT in dictionary: YES (positions 1 and 9)
+## TestForum_EventMapping validates event→kind mapping including these

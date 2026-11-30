@@ -24,6 +24,14 @@ import (
 	"runpilot/internal/store"
 )
 
+// canonicalKinds — единый словарь видов уведомлений (v0.3.5). Значение
+// notify.telegram.kinds валидируется против этого списка.
+var canonicalKinds = []string{
+	"PROMPT", "QUEUE_WAIT", "NODE_OFFLINE", "SERVER_DOWN",
+	"SLEEPING_WAIT", "EXTERNAL_HOLD", "UPDATE_REFUSED",
+	"CRIT", "STALE_SNAPSHOT", "CAPTURE_FAILED",
+}
+
 // Forum — нотификатор Telegram-форума: наблюдает за событиями координатора,
 // коалесцирует и шлёт в темы-форумы; обрабатывает кнопки-действия.
 type Forum struct {
@@ -62,7 +70,7 @@ func NewForum(tc config.Telegram, st *store.Store, exec command.Executor, log *s
 		kinds[k] = true
 	}
 	if len(kinds) == 0 {
-		for _, k := range []string{"PROMPT", "QUEUE_WAIT", "NODE_OFFLINE", "SERVER_DOWN", "SLEEPING_WAIT", "EXTERNAL_HOLD", "UPDATE_REFUSED", "CRIT", "stale_snapshot"} {
+		for _, k := range canonicalKinds {
 			kinds[k] = true
 		}
 	}
@@ -91,6 +99,8 @@ func (f *Forum) Run(ctx context.Context) error {
 	defer events.Stop()
 	queueWait := time.NewTicker(time.Duration(queueWaitTickSec) * time.Second)
 	defer queueWait.Stop()
+	externalHold := time.NewTicker(time.Duration(externalHoldTickSec) * time.Second)
+	defer externalHold.Stop()
 	for {
 		select {
 		case <-ctx.Done():
@@ -99,6 +109,8 @@ func (f *Forum) Run(ctx context.Context) error {
 			f.tickEvents(ctx)
 		case <-queueWait.C:
 			f.tickQueueWait(ctx)
+		case <-externalHold.C:
+			f.tickExternalHold(ctx)
 		}
 	}
 }
@@ -120,6 +132,27 @@ func (f *Forum) tickQueueWait(ctx context.Context) {
 		if age := now.Sub(e.EnqueuedAt); age > lim {
 			text := fmt.Sprintf("запрос %s в очереди уже %d мин", e.SID, int(age.Minutes()))
 			f.coalesceSend(ctx, "QUEUE_WAIT", text, e.SID, "")
+		}
+	}
+}
+
+// tickExternalHold — внешний процесс держит слот дольше external_hold_warn_sec
+// → EXTERNAL_HOLD (v0.3.5).
+func (f *Forum) tickExternalHold(ctx context.Context) {
+	if !f.kinds["EXTERNAL_HOLD"] {
+		return
+	}
+	lim := time.Duration(f.externalHoldWarnSec) * time.Second
+	exts, err := f.st.ExternalListByStatus("ACTIVE")
+	if err != nil {
+		f.log.Warn("notify/forum: внешние процессы", "err", err)
+		return
+	}
+	now := time.Now()
+	for _, e := range exts {
+		if age := now.Sub(e.FirstSeen); age > lim {
+			text := fmt.Sprintf("внешний процесс %s держит сервер уже %d мин", e.Exe, int(age.Minutes()))
+			f.coalesceSend(ctx, "EXTERNAL_HOLD", text, "", e.Host)
 		}
 	}
 }
@@ -192,6 +225,10 @@ func mapEvent(ev model.Event) (kind, text string, ok bool) {
 		if reason, _ := p["reason"].(string); reason == string(model.HoldApprovalTimeout) {
 			return "PROMPT", "кодер ждёт подтверждения/выбора", true
 		}
+		if reason, _ := p["reason"].(string); reason == "SLEEPING_WAIT" {
+			srv, _ := p["server"].(string)
+			return "SLEEPING_WAIT", fmt.Sprintf("сервер %s спит — запрос ждёт", srv), true
+		}
 	case model.KindNotify:
 		switch action, _ := p["action"].(string); action {
 		case "crash":
@@ -202,9 +239,14 @@ func mapEvent(ev model.Event) (kind, text string, ok bool) {
 			node, _ := p["node"].(string)
 			sid, _ := p["sid"].(string)
 			waited, _ := p["waited_sec"].(float64)
-			return "stale_snapshot", fmt.Sprintf(
-				"узел %s: снимок панели устарел (%.0f с) — сессия %s в очереди (stale_snapshot)",
+			return "STALE_SNAPSHOT", fmt.Sprintf(
+				"узел %s: снимок панели устарел (%.0f с) — сессия %s в очереди",
 				node, waited, sid), true
+		case "capture_failed":
+			// v0.3.5: N подряд capture-pane не удалось.
+			node, _ := p["node"].(string)
+			pane, _ := p["pane"].(string)
+			return "CAPTURE_FAILED", fmt.Sprintf("узел %s: capture-pane не удался (панель %s)", node, pane), true
 		}
 	}
 	return "", "", false

@@ -1,0 +1,14 @@
+// canonicalKinds — единый словарь видов уведомлений (v0.3.5). Значение
+// notify.telegram.kinds валидируется против этого списка.
+var canonicalKinds = []string{
+	"PROMPT", "QUEUE_WAIT", "NODE_OFFLINE", "SERVER_DOWN",
+	"SLEEPING_WAIT", "EXTERNAL_HOLD", "UPDATE_REFUSED",
+	"CRIT", "STALE_SNAPSHOT", "CAPTURE_FAILED",
+}
+
+// Forum — нотификатор Telegram-форума: наблюдает за событиями координатора,
+// коалесцирует и шлёт в темы-форумы; обрабатывает кнопки-действия.
+type Forum struct {
+	token               string
+	base                string
+	targets             []config.Target

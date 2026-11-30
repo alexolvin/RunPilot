@@ -1,0 +1,3 @@
+    	записать JSON {web_url, control_url, token} по готовности
+  -token-file string
+    	файл с операторским токеном (или env RUNPILOT_STAND_TOKEN)

@@ -1,0 +1,6 @@
+SID: 6Z755MYTY0
+Name: v035-test3
+Host: vzu5-big:botagent:
+State: IDLE
+TmuxSession: ''
+State is IDLE (not STALE_SNAPSHOT) — PASS

@@ -1,0 +1,5 @@
+  ✓ Read .agent/PhoneBroker_TZ_dev_ops.md (lines 1-100)
+
+  ∴︎ Thought briefly (ctrl+o to expand)
+  ✓ Read .agent/PhoneBroker_TZ_dev_ops.md (lines 101-218)
+

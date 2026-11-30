@@ -1,0 +1,6 @@
+=== RUN   TestUnknownPane
+--- PASS: TestUnknownPane (0.45s)
+=== RUN   TestTE_C5
+--- PASS: TestTE_C5 (0.42s)
+PASS
+ok  	runpilot/internal/scheduler	1.888s
