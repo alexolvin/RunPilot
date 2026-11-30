@@ -57,9 +57,11 @@ GET /api/v1/settings/schema: type=multiselect, options=10 (все русские
 
 ### 5. Deploy
 
-- `make check`: PASS (26/26 -race, staticcheck — 1 pre-existing ST1012).
+- `make check`: PASS (26/26 -race, staticcheck clean, lint-literals/web/hosts OK).
 - Deploy: coordinator binary only (nodes не менялись), 0 leases.
-- Tag: v0.3.7, push без --force.
+- Binary sha256: `ffeddb30ff1da30f3c09fb0404970bb502fa444d42bf884845ff32ebbe8ca8f1`
+- Post-deploy: mode=NORMAL, active_leases=0, sessions=6, nodes=4.
+- Tag: v0.3.7 → d32d887, push без --force (main 771b456→d32d887, tag new).
 
 ## Артефакты
 
