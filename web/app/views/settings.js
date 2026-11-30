@@ -16,13 +16,13 @@ const TABS = ['form', 'revisions', 'io', 'about'];
 function valToString(f, v) {
   if (v == null) return '';
   if (f.type === 'bool') return v ? 'true' : 'false';
-  if (f.type === 'list') return Array.isArray(v) ? v.join(',') : String(v);
+  if (f.type === 'list' || f.type === 'multiselect') return Array.isArray(v) ? v.join(',') : String(v);
   return String(v);
 }
 function stringToVal(f, s) {
   if (f.type === 'int') return Number(s);
   if (f.type === 'bool') return s === 'true';
-  if (f.type === 'list') return s.split(',').map((x) => x.trim()).filter(Boolean);
+  if (f.type === 'list' || f.type === 'multiselect') return s.split(',').map((x) => x.trim()).filter(Boolean);
   return s;
 }
 
@@ -87,15 +87,87 @@ export function SettingsPage() {
         type="button" onClick=${() => setTab(t)}>${T.settings.tabs[t]}</button>`)}
     </div>
     ${tab === 'form' ? html`<${SettingsForm} schema=${schema} values=${values} setVal=${setVal}
-      dirty=${dirty} onSave=${save} busy=${busy} msg=${msg} query=${query} setQuery=${setQuery} />` : null}
+      dirty=${dirty} onSave=${save} busy=${busy} msg=${msg} query=${query} setQuery=${setQuery}
+      current=${current} />` : null}
     ${tab === 'revisions' ? html`<${RevisionsTab} onReverted=${save} />` : null}
     ${tab === 'io' ? html`<${ImportExportTab} />` : null}
     ${tab === 'about' ? html`<${AboutTab} />` : null}
   </div>`;
 }
 
+// Пороговые настройки для отображения рядом с галочками.
+const THRESHOLD_MAP = {
+  QUEUE_WAIT: 'notify.queue_wait_warn_sec',
+  EXTERNAL_HOLD: 'notify.telegram.external_hold_warn_sec',
+  STALE_SNAPSHOT: 'notify.alerts.stale_snapshot_warn_sec',
+};
+
+function MultiselectField({ field, value, setVal, current }) {
+  const selected = value ? value.split(',').map((x) => x.trim()).filter(Boolean) : [];
+  const allValues = (field.options || []).map((o) => o.value);
+
+  const toggle = (v) => {
+    const set = new Set(selected);
+    if (set.has(v)) {
+      if (v === 'CRIT' && !confirm(T.settings.multiselectCritWarn)) return;
+      set.delete(v);
+    } else {
+      set.add(v);
+    }
+    setVal([...set].join(','));
+  };
+
+  const selectAll = () => setVal(allValues.join(','));
+  const selectNone = () => setVal('');
+
+  return html`
+    <div class="multiselect">
+      <div class="multiselect-actions" style=${{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-2)' }}>
+        <button type="button" class="multiselect-btn" style=${{
+          fontSize: 'var(--font-size-xs)', padding: '4px 10px', minHeight: '28px',
+          cursor: 'pointer', borderRadius: 'var(--radius-sm)',
+          border: '1px solid var(--color-border)', background: 'var(--color-surface)',
+          color: 'var(--color-text)',
+        }} onClick=${selectAll}>${T.settings.multiselectAll}</button>
+        <button type="button" class="multiselect-btn" style=${{
+          fontSize: 'var(--font-size-xs)', padding: '4px 10px', minHeight: '28px',
+          cursor: 'pointer', borderRadius: 'var(--radius-sm)',
+          border: '1px solid var(--color-border)', background: 'var(--color-surface)',
+          color: 'var(--color-text)',
+        }} onClick=${selectNone}>${T.settings.multiselectNone}</button>
+      </div>
+      <div class="multiselect-list" style=${{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '4px 16px' }}>
+        ${(field.options || []).map((opt) => {
+          const checked = selected.includes(opt.value);
+          const thresholdKey = THRESHOLD_MAP[opt.value];
+          const thresholdVal = thresholdKey && current ? current[thresholdKey] : null;
+          return html`
+            <label class="multiselect-item" style=${{
+              display: 'flex', alignItems: 'center', gap: '8px',
+              minHeight: '44px', cursor: 'pointer', padding: '4px 0',
+            }}>
+              <input type="checkbox" checked=${checked} style=${{
+                width: '18px', height: '18px', flexShrink: 0,
+                accentColor: 'var(--color-accent, #4a9eff)',
+              }} onInput=${() => toggle(opt.value)} />
+              <span style=${{ fontSize: 'var(--font-size-sm)', flex: 1 }}>
+                ${opt.label}
+                <span style=${{
+                  display: 'block', fontSize: '10px', color: 'var(--color-text-muted)',
+                  fontFamily: 'var(--font-mono, monospace)',
+                }}>${opt.value}</span>
+                ${thresholdVal != null ? html`<span style=${{
+                  fontSize: '10px', color: 'var(--color-text-muted)',
+                }}> (${T.settings.multiselectThreshold}: ${thresholdVal})</span>` : null}
+              </span>
+            </label>`;
+        })}
+      </div>
+    </div>`;
+}
+
 function SettingsForm(props) {
-  const { schema, values, setVal, dirty, onSave, busy, msg, query, setQuery } = props;
+  const { schema, values, setVal, dirty, onSave, busy, msg, query, setQuery, current } = props;
   const q = query.toLowerCase();
   const fields = schema.filter((f) => !q || f.path.toLowerCase().includes(q)
     || (f.label || '').toLowerCase().includes(q));
@@ -107,6 +179,10 @@ function SettingsForm(props) {
     if (f.type === 'bool') {
       return html`<input type="checkbox" checked=${values[f.path] === 'true'}
         aria-label=${f.label || f.path} onInput=${setVal(f.path)} />`;
+    }
+    if (f.type === 'multiselect') {
+      return html`<${MultiselectField} field=${f} value=${values[f.path] || ''}
+        setVal=${(v) => setVal(f.path)({ target: { value: v } })} current=${current} />`;
     }
     const type = f.type === 'int' ? 'number' : 'text';
     return html`<input type=${type} value=${values[f.path] || ''}

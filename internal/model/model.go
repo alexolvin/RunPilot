@@ -566,3 +566,18 @@ func IsValidNotifyKind(kind string) bool {
 	}
 	return false
 }
+
+// NotifyKindLabels — человекочитаемые подписи для видов уведомлений (v0.3.7).
+// Единственный источник подписей: схема (config) берёт отсюда.
+var NotifyKindLabels = map[string]string{
+	"PROMPT":         "Ход завершён",
+	"QUEUE_WAIT":     "Ожидание в очереди",
+	"NODE_OFFLINE":   "Узел оффлайн",
+	"SERVER_DOWN":    "Сервер DOWN",
+	"SLEEPING_WAIT":  "Спящий режим",
+	"EXTERNAL_HOLD":  "Внешнее удержание",
+	"UPDATE_REFUSED": "Отказ обновления",
+	"CRIT":           "Критический сбой",
+	"STALE_SNAPSHOT": "Stale-снимок",
+	"CAPTURE_FAILED": "Ошибка снимка",
+}

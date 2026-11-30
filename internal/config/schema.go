@@ -9,17 +9,29 @@
 // test-ом (schema_test.go) со списком WorkingLeafPaths().
 package config
 
-import "fmt"
+import (
+	"fmt"
+
+	"runpilot/internal/model"
+)
 
 // FieldType — тип значения рабочего ключа.
 type FieldType string
 
 const (
-	TypeInt    FieldType = "int"
-	TypeString FieldType = "string"
-	TypeBool   FieldType = "bool"
-	TypeList   FieldType = "list"
+	TypeInt         FieldType = "int"
+	TypeString      FieldType = "string"
+	TypeBool        FieldType = "bool"
+	TypeList        FieldType = "list"
+	TypeMultiselect FieldType = "multiselect"
 )
+
+// EnumOption — вариант выбора для поля типа multiselect.
+type EnumOption struct {
+	Value string `json:"value"`
+	Label string `json:"label"`
+	Hint  string `json:"hint,omitempty"`
+}
 
 // ApplyWhen — момент применения изменения (раздел 4.4).
 type ApplyWhen string
@@ -34,18 +46,18 @@ const (
 
 // SettingField — описание одного рабочего ключа.
 type SettingField struct {
-	Path      string    `json:"path"`
-	Type      FieldType `json:"type"`
-	Unit      string    `json:"unit,omitempty"`
-	Default   any       `json:"default,omitempty"`
-	Min       *int      `json:"min,omitempty"`
-	Max       *int      `json:"max,omitempty"`
-	Enum      []string  `json:"enum,omitempty"`
-	Group     string    `json:"group"`
-	Label     string    `json:"label"`
-	Help      string    `json:"help"`
-	ApplyWhen ApplyWhen `json:"apply_when"`
-	Dangerous bool      `json:"dangerous,omitempty"`
+	Path      string        `json:"path"`
+	Type      FieldType     `json:"type"`
+	Unit      string        `json:"unit,omitempty"`
+	Default   any           `json:"default,omitempty"`
+	Min       *int          `json:"min,omitempty"`
+	Max       *int          `json:"max,omitempty"`
+	Options   []EnumOption  `json:"options,omitempty"`
+	Group     string        `json:"group"`
+	Label     string        `json:"label"`
+	Help      string        `json:"help"`
+	ApplyWhen ApplyWhen     `json:"apply_when"`
+	Dangerous bool          `json:"dangerous,omitempty"`
 }
 
 func intPtr(n int) *int { return &n }
@@ -69,6 +81,20 @@ func boolField(path, group, label, help string, aw ApplyWhen) SettingField {
 func listField(path, group, label, help string, aw ApplyWhen) SettingField {
 	return SettingField{Path: path, Type: TypeList,
 		Group: group, Label: label, Help: help, ApplyWhen: aw}
+}
+
+func multiselectField(path, group, label, help string, opts []EnumOption, aw ApplyWhen) SettingField {
+	return SettingField{Path: path, Type: TypeMultiselect,
+		Group: group, Label: label, Help: help, Options: opts, ApplyWhen: aw}
+}
+
+// notifyKindOptions — варианты для notify.telegram.kinds из model (единый источник).
+func notifyKindOptions() []EnumOption {
+	opts := make([]EnumOption, 0, len(model.NotifyKinds))
+	for _, k := range model.NotifyKinds {
+		opts = append(opts, EnumOption{Value: k, Label: model.NotifyKindLabels[k]})
+	}
+	return opts
 }
 
 // Schema — все рабочие ключи (раздел 4.2). Значения по умолчанию
@@ -210,8 +236,8 @@ func Schema() []SettingField {
 			"Минимальная длительность хода для уведомления.", ApplyNextTick),
 		intField("notify.telegram.coalesce_sec", "s", "Уведомления", "Слияние",
 			"Слияние уведомлений в интервале.", ApplyNextTick),
-		listField("notify.telegram.kinds", "Уведомления", "Виды уведомлений",
-			"Включённые виды уведомлений.", ApplyNextTick),
+		multiselectField("notify.telegram.kinds", "Уведомления", "Виды уведомлений",
+			"Включённые виды уведомлений.", notifyKindOptions(), ApplyNextTick),
 		listField("notify.telegram.targets", "Уведомления", "Форумы (цели)",
 			"Цели-форумы {chat_id, thread_id}; thread_id 0/1 = General.", ApplyNextTick),
 		listField("notify.telegram.allowed_user_ids", "Уведомления", "Допущенные user_id",

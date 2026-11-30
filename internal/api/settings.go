@@ -212,7 +212,7 @@ func validateWorkingChanges(changes map[string]any, s *Server) []valProblem {
 				problems = append(problems, valProblem{Path: p, Code: "TYPE_MISMATCH",
 					Message: "ожидается логическое значение"})
 			}
-		case config.TypeList:
+		case config.TypeList, config.TypeMultiselect:
 			if _, ok := v.([]any); !ok {
 				problems = append(problems, valProblem{Path: p, Code: "TYPE_MISMATCH",
 					Message: "ожидается список"})
