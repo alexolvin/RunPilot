@@ -1,0 +1,35 @@
+v0.3.6 Task 7 (часть 2): Выкат узлов upgrade-node.sh
+Дата: 2026-11-30 03:35 UTC
+
+Ожидаемый SHA256: 144982a35cca1026c92b438dc8a050011ca7e94b9550dd7e21405e36dca97df9
+Ожидаемая vcs.revision: 7021444047d92f632637b5aff8c24beb29571410
+
+=== 3p14-aaa:user ===
+	build	vcs=git
+	build	vcs.revision=7021444047d92f632637b5aff8c24beb29571410
+	build	vcs.time=2026-11-30T02:01:28Z
+	build	vcs.modified=false
+
+=== vzu5-big:admin ===
+144982a35cca1026c92b438dc8a050011ca7e94b9550dd7e21405e36dca97df9  /home/admin/.local/bin/runpilot
+
+=== vzu5-big:botagent ===
+	build	vcs=git
+	build	vcs.revision=7021444047d92f632637b5aff8c24beb29571410
+	build	vcs.time=2026-11-30T02:01:28Z
+	build	vcs.modified=false
+
+=== vzu5-wall:user (embedded) ===
+	build	vcs=git
+	build	vcs.revision=7021444047d92f632637b5aff8c24beb29571410
+	build	vcs.time=2026-11-30T02:01:28Z
+	build	vcs.modified=false
+
+=== GET /api/v1/nodes ===
+Узлов: 4
+  vzu5-wall:user  version=2026.12.46  mismatch=False
+  vzu5-big:admin  version=2026.12.46  mismatch=False
+  vzu5-big:botagent  version=2026.12.46  mismatch=False
+  3p14-aaa:user  version=2026.12.46  mismatch=False
+
+Результат: PASS — 4 узла, version_mismatch=false

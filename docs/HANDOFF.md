@@ -176,6 +176,18 @@ runpilot doctor       # проверки PASS/FAIL/WARN
 только отдельный tmux-сокет `-L rp-test` (настройка `node.tests.socket`),
 никогда не `default`.
 
+## Правило 4: tmux — только через node.tmux_bin (2026-11-30)
+
+Запрещено ставить обёртки (wrapper) и подмены системных утилит tmux в
+окружение пользователей (`~/.local/bin/tmux`, PATH-хаки, alias и т.п.).
+Узел берёт tmux только из конфигурации `node.tmux_bin` (абсолютный путь
+к бинарнику). Если системный tmux имеет баг — ставится отдельная версия
+(например в `/usr/local/bin/tmux`) и `node.tmux_bin` указывает на неё.
+
+Проверка: `command -v tmux` у каждого os_user узлов должна вернуть
+системный путь (`/usr/bin/tmux` или `/usr/local/bin/tmux`), а не
+`~/.local/bin/tmux`.
+
 ## Инциденты
 
 ### v0.3.5: снимок панели PhoneBroker с сокета default (2026-11-30)

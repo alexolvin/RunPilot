@@ -1,0 +1,55 @@
+v0.3.6 Task 7 (часть 1): Удаление обёртки tmux
+Дата: 2026-11-30 03:15 UTC
+
+=== Проверка до удаления ===
+
+vzu5-wall (user):
+  $ command -v tmux
+  /home/user/.local/bin/tmux
+  $ ls -la ~/.local/bin/tmux
+  -rwxr-xr-x. 1 user user 518 Nov  9 22:54 /home/user/.local/bin/tmux
+
+3p14-aaa (user):
+  $ command -v tmux
+  /usr/bin/tmux
+  $ ls -la ~/.local/bin/tmux
+  No such file or directory
+
+vzu5-big (admin):
+  $ command -v tmux
+  /usr/local/bin/tmux
+  $ ls -la ~/.local/bin/tmux
+  No such file or directory
+
+vzu5-big (botagent):
+  $ command -v tmux
+  /usr/local/bin/tmux
+  $ ls -la ~/.local/bin/tmux
+  No such file or directory
+
+=== Содержимое обёртки (удалено) ===
+#!/usr/bin/env bash
+# Safety wrapper for tmux to prevent fatal SIGABRT server crashes
+for arg in "$@"; do
+    if [ "$arg" = "capture-pane" ] || [ "$arg" = "capturep" ]; then
+        echo "ERROR: 'tmux capture-pane' is blocked by safety wrapper." >&2
+        echo "Reason: capture-pane triggers a fatal SIGABRT heap corruption bug in tmux 3.3a that kills all sessions on the server." >&2
+        echo "Please inspect application log files or journalctl instead." >&2
+        exit 1
+    fi
+done
+
+exec /usr/bin/tmux "$@"
+
+=== Действие ===
+  $ rm ~/.local/bin/tmux
+
+=== Проверка после удаления ===
+vzu5-wall (user):
+  $ command -v tmux
+  /usr/bin/tmux
+
+=== HANDOFF.md ===
+Добавлено "Правило 4: tmux — только через node.tmux_bin".
+
+Результат: PASS — обёртка удалена, правило зафиксировано.
