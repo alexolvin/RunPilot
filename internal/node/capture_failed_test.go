@@ -14,7 +14,7 @@ import (
 )
 
 // captureFailMax — 3 подряд (из consts.go).
-var captureFailErr = errors.New("tmux: capture-pane: failed")
+var errCaptureFail = errors.New("tmux: capture-pane: failed")
 
 // failCaptureRespond — responder: ps/panes как обычно, capture-pane → err.
 func failCaptureRespond(psOut, paneOut string) func(string, ...string) (string, error) {
@@ -24,7 +24,7 @@ func failCaptureRespond(psOut, paneOut string) func(string, ...string) (string, 
 		case name == "ps":
 			return psOut, nil
 		case strings.Contains(joined, "capture-pane"):
-			return "", captureFailErr
+			return "", errCaptureFail
 		case strings.Contains(joined, "list-panes"):
 			return paneOut, nil
 		default:
@@ -65,8 +65,8 @@ func TestCaptureFailedNodeSignal(t *testing.T) {
 		}
 		if m.Pane.CaptureFailed {
 			cfCount++
-			if m.Pane.CaptureErr != captureFailErr.Error() {
-				t.Errorf("CaptureErr = %q, хочу %q", m.Pane.CaptureErr, captureFailErr.Error())
+			if m.Pane.CaptureErr != errCaptureFail.Error() {
+				t.Errorf("CaptureErr = %q, хочу %q", m.Pane.CaptureErr, errCaptureFail.Error())
 			}
 			if m.Pane.SID != "CF1" {
 				t.Errorf("SID = %q, хочу CF1", m.Pane.SID)
