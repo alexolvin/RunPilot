@@ -195,6 +195,31 @@ func TestSettingsPatchInvariantViolation(t *testing.T) {
 	}
 }
 
+// v0.3.6: notify.telegram.kinds с неизвестным значением → 400 INVARIANT.
+func TestSettingsPatchNotifyKindsUnknown(t *testing.T) {
+	ts, st, _ := testServer(t)
+	status, raw := patchSettings(t, ts, map[string]any{
+		"notify.telegram.kinds": []any{"PROMPT", "BOGUS_KIND"},
+	})
+	if status != http.StatusBadRequest {
+		t.Fatalf("PATCH notify.telegram.kinds: %d %s, хочу 400", status, raw)
+	}
+	if !strings.Contains(string(raw), "INVARIANT") {
+		t.Errorf("ошибка не INVARIANT: %s", raw)
+	}
+	if !strings.Contains(string(raw), "BOGUS_KIND") {
+		t.Errorf("ошибка не содержит BOGUS_KIND: %s", raw)
+	}
+	// Ничего не сохранено.
+	revs, err := st.ListRevisions(10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(revs) != 0 {
+		t.Fatalf("PATCH с неизвестным kind создал ревизии: %+v", revs)
+	}
+}
+
 // 4.6: откат к ревизии — новое значение равнo снимку целевой ревизии.
 func TestSettingsRevert(t *testing.T) {
 	ts, st, _ := testServer(t)

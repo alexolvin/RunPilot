@@ -24,13 +24,9 @@ import (
 	"runpilot/internal/store"
 )
 
-// canonicalKinds — единый словарь видов уведомлений (v0.3.5). Значение
-// notify.telegram.kinds валидируется против этого списка.
-var canonicalKinds = []string{
-	"PROMPT", "QUEUE_WAIT", "NODE_OFFLINE", "SERVER_DOWN",
-	"SLEEPING_WAIT", "EXTERNAL_HOLD", "UPDATE_REFUSED",
-	"CRIT", "STALE_SNAPSHOT", "CAPTURE_FAILED",
-}
+// canonicalKinds — единый словарь видов уведомлений (v0.3.5). Источник —
+// model.NotifyKinds; notify.telegram.kinds валидируется против него.
+var canonicalKinds = model.NotifyKinds
 
 // Forum — нотификатор Telegram-форума: наблюдает за событиями координатора,
 // коалесцирует и шлёт в темы-форумы; обрабатывает кнопки-действия.
@@ -243,9 +239,13 @@ func mapEvent(ev model.Event) (kind, text string, ok bool) {
 				"узел %s: снимок панели устарел (%.0f с) — сессия %s в очереди",
 				node, waited, sid), true
 		case "capture_failed":
-			// v0.3.5: N подряд capture-pane не удалось.
+			// v0.3.6: N подряд capture-pane не удалось — текст ошибки tmux в detail.
 			node, _ := p["node"].(string)
 			pane, _ := p["pane"].(string)
+			detail, _ := p["detail"].(string)
+			if detail != "" {
+				return "CAPTURE_FAILED", fmt.Sprintf("узел %s: capture-pane не удался (панель %s): %s", node, pane, detail), true
+			}
 			return "CAPTURE_FAILED", fmt.Sprintf("узел %s: capture-pane не удался (панель %s)", node, pane), true
 		}
 	}

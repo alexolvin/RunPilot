@@ -1166,6 +1166,9 @@ func (s *Server) handleNodeWS(w http.ResponseWriter, r *http.Request) {
 					s.sched.PaneUpdate(model.PaneKeyOf(nodeID, m.Pane.PaneID), m.Pane.SID,
 						model.PaneState(m.Pane.State), m.Pane.Hash, s.clk.Now())
 				}
+				if m.Pane.CaptureFailed {
+					s.onPaneCaptureFailed(nodeID, *m.Pane)
+				}
 			}
 		case proto.KindPaneGone:
 			s.onPaneGone(nodeID, m.PaneID, m.SID)
@@ -1332,6 +1335,24 @@ func (s *Server) reconcilePanesWithStore(nodeID string, panes []proto.Pane) {
 	}
 }
 
+// onPaneCaptureFailed — узел сообщил о capture_failed (N подряд): координатор
+// записывает событие KindNotify action=capture_failed (v0.3.6) — форум
+// превращает его в уведомление CAPTURE_FAILED.
+func (s *Server) onPaneCaptureFailed(nodeID string, p proto.Pane) {
+	_ = s.store.EventRecord(model.Event{
+		TS:    s.clk.Now(),
+		Kind:  model.KindNotify,
+		SID:   p.SID,
+		Payload: mustJSON(map[string]any{
+			"action": "capture_failed",
+			"node":   nodeID,
+			"pane":   p.PaneID,
+			"sid":    p.SID,
+			"detail": p.CaptureErr,
+		}),
+	})
+}
+
 // ApplyNodeMsg — сообщение «узел → координатор» тем же путём, что и
 // WS-транспорт (v2 раздел 2.5: встроенный узел). Узел уже зарегистрирован;
 // nodeID — идентичность узла (host:os_user).
@@ -1345,6 +1366,9 @@ func (s *Server) ApplyNodeMsg(nodeID string, m proto.Msg) {
 			if s.sched != nil {
 				s.sched.PaneUpdate(model.PaneKeyOf(nodeID, m.Pane.PaneID), m.Pane.SID,
 					model.PaneState(m.Pane.State), m.Pane.Hash, s.clk.Now())
+			}
+			if m.Pane.CaptureFailed {
+				s.onPaneCaptureFailed(nodeID, *m.Pane)
 			}
 		}
 	case proto.KindPaneGone:

@@ -111,6 +111,38 @@ func TestForum_EventMapping(t *testing.T) {
 	}
 }
 
+// TestForumCaptureFailed — событие KindNotify action=capture_failed (v0.3.6) →
+// CAPTURE_FAILED; detail (текст ошибки tmux) включён в сообщение.
+func TestForumCaptureFailed(t *testing.T) {
+	kind, msg, ok := mapEvent(model.Event{
+		Kind: model.KindNotify,
+		Payload: []byte(`{"action":"capture_failed","node":"vzu5-big:botagent","pane":"%42","sid":"s1","detail":"tmux: capture-pane: no server running"}`),
+	})
+	if !ok {
+		t.Fatal("capture_failed: ok=false, хочу true")
+	}
+	if kind != "CAPTURE_FAILED" {
+		t.Fatalf("kind = %q, хочу CAPTURE_FAILED", kind)
+	}
+	if !strings.Contains(msg, "vzu5-big:botagent") || !strings.Contains(msg, "%42") {
+		t.Errorf("msg = %q: нет node/pane", msg)
+	}
+	if !strings.Contains(msg, "no server running") {
+		t.Errorf("msg = %q: нет detail", msg)
+	}
+	// Без detail — сообщение тоже корректно (detail опционально).
+	kind2, msg2, ok2 := mapEvent(model.Event{
+		Kind: model.KindNotify,
+		Payload: []byte(`{"action":"capture_failed","node":"n1","pane":"%1"}`),
+	})
+	if !ok2 || kind2 != "CAPTURE_FAILED" {
+		t.Fatalf("без detail: kind=%q ok=%v, хочу CAPTURE_FAILED/true", kind2, ok2)
+	}
+	if !strings.Contains(msg2, "n1") || !strings.Contains(msg2, "%1") {
+		t.Errorf("без detail: msg=%q: нет node/pane", msg2)
+	}
+}
+
 func TestForum_Targets(t *testing.T) {
 	if got := telegramTargets(config.Telegram{Targets: []config.Target{{ChatID: 1, ThreadID: 5}}}); len(got) != 1 || got[0].ThreadID != 5 {
 		t.Errorf("Targets: %v", got)

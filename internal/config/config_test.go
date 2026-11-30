@@ -292,3 +292,20 @@ func TestGatewayPartialSection(t *testing.T) {
 		t.Errorf("max_inflight = %d, хочу 256", cfg.Gateway.MaxInflight)
 	}
 }
+
+// v0.3.6: notify.telegram.kinds — неизвестный вид → ошибка валидации.
+func TestValidateNotifyKindsUnknown(t *testing.T) {
+	cfg := Defaults()
+	cfg.Notify.Telegram.Kinds = []string{"PROMPT", "BOGUS_KIND"}
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("неизвестный вид в notify.telegram.kinds: должна быть ошибка")
+	}
+	if err := cfg.Validate(); err != nil && !strings.Contains(err.Error(), "BOGUS_KIND") {
+		t.Errorf("ошибка не содержит BOGUS_KIND: %v", err)
+	}
+	// Валидный список — нет ошибки.
+	cfg.Notify.Telegram.Kinds = []string{"PROMPT", "CAPTURE_FAILED", "CRIT"}
+	if err := cfg.Validate(); err != nil {
+		t.Errorf("валидные виды: %v", err)
+	}
+}

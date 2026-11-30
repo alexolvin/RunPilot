@@ -17,6 +17,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"runpilot/internal/model"
 )
 
 // ErrUnknownField — в YAML есть ключ, которого нет в схеме.
@@ -659,6 +661,12 @@ func (c *Config) Validate() error {
 	}
 	if !validClockHM(c.Backup.DailyAtUTC) {
 		problems = append(problems, `backup.daily_at_utc должен быть в формате "HH:MM"`)
+	}
+	// v0.3.6: notify.telegram.kinds — каждый вид в каноническом списке.
+	for _, k := range c.Notify.Telegram.Kinds {
+		if !model.IsValidNotifyKind(k) {
+			problems = append(problems, "notify.telegram.kinds: неизвестный вид "+k)
+		}
 	}
 
 	// Раздел 4.5: перекрёстные проверки.

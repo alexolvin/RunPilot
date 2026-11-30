@@ -547,3 +547,22 @@ type IgnoreRule struct {
 	Flags   string
 	Created time.Time
 }
+
+// NotifyKinds — канонический список видов уведомлений (v0.3.6).
+// notify.telegram.kinds валидируется против этого списка: неизвестное
+// значение → ошибка загрузки конфига / PATCH /api/v1/settings.
+var NotifyKinds = []string{
+	"PROMPT", "QUEUE_WAIT", "NODE_OFFLINE", "SERVER_DOWN",
+	"SLEEPING_WAIT", "EXTERNAL_HOLD", "UPDATE_REFUSED",
+	"CRIT", "STALE_SNAPSHOT", "CAPTURE_FAILED",
+}
+
+// IsValidNotifyKind — вид в каноническом списке.
+func IsValidNotifyKind(kind string) bool {
+	for _, k := range NotifyKinds {
+		if k == kind {
+			return true
+		}
+	}
+	return false
+}

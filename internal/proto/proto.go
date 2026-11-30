@@ -327,6 +327,11 @@ type Pane struct {
 	// Терминал (13.4 ТЗ): tmux-сессия и сокет панели — для pty_open.
 	Session string `json:"tmux_session,omitempty"`
 	Socket  string `json:"socket,omitempty"`
+	// CaptureFailed — capture-pane не удался N подряд (State=UNKNOWN): узел
+	// шлёт сигнал (v0.3.6), чтобы координатор записал событие capture_failed
+	// (KindNotify) и уведомил оператора. CaptureErr — текст ошибки tmux.
+	CaptureFailed bool   `json:"capture_failed,omitempty"`
+	CaptureErr    string `json:"capture_err,omitempty"`
 }
 
 // GPUCard — карта из телеметрии (Э6).

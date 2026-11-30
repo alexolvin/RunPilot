@@ -428,18 +428,25 @@ func (n *Node) cycle(ctx context.Context, send func(proto.Msg) error) error {
 		if err != nil {
 			// v0.3.5: capture-pane не удался — шлём State=UNKNOWN (а не
 			// heartbeat со старым состоянием): координатор не диспетчеризирует
-			// и не Enter'ит панель с неизвестным содержимым. После N подряд
-			// неудач — событие capture_failed (уведомление оператору).
+			// и не Enter'ит панель с неизвестным содержимым.
+			// v0.3.6: после N подряд неудач узел дополнительно шлёт сигнал
+			// CaptureFailed — координатор пишет событие capture_failed
+			// (KindNotify) и уведомляет оператора (CAPTURE_FAILED).
 			n.captureFailCount[p.PaneID]++
 			n.log.Warn("node: capture-pane не удался",
 				"pane", p.PaneID, "sid", p.SID, "socket", p.Socket,
 				"err", err.Error(), "count", n.captureFailCount[p.PaneID])
 			if pane, ok := n.snap.captureFailed(p, now); ok {
-				send(proto.PaneOf(pane))
-			}
-			if n.captureFailCount[p.PaneID] == captureFailMax {
-				n.log.Error("node: capture_failed (N подряд)",
-					"pane", p.PaneID, "sid", p.SID, "node", n.cfg.Node.Host)
+				if n.captureFailCount[p.PaneID] == captureFailMax {
+					pane.CaptureFailed = true
+					pane.CaptureErr = err.Error()
+					n.log.Error("node: capture_failed (N подряд) → координатору",
+						"pane", p.PaneID, "sid", p.SID, "node", n.cfg.Node.Host,
+						"err", err.Error())
+				}
+				if sendErr := send(proto.PaneOf(pane)); sendErr != nil {
+					return sendErr
+				}
 			}
 			continue
 		}
@@ -481,6 +488,9 @@ func (n *Node) cycle(ctx context.Context, send func(proto.Msg) error) error {
 				n.deleteSystemSettings(ps.info.SID)
 			}
 			n.snap.forget(id)
+			// v0.3.6: панель исчезла — сброс счётчика capture_failed (иначе
+			// «призрачный» счётчик по убитой панели уйдёт за пределы captureFailMax).
+			delete(n.captureFailCount, id)
 		}
 	}
 	// UNMANAGED-панели (8.3 X1): кодер без @runpilot_sid — полный список каждого
