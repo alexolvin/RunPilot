@@ -1,0 +1,23 @@
+v0.3.8 задача 3: stand test — «Подключиться снаружи» (2026-11-30 UTC)
+
+Команда (формат buildConnectCmd):
+  ssh -t botagent@100.126.222.23 "tmux -L rp-test attach -t 'stand test'"
+
+Проверка:
+  $ ssh -t botagent@100.126.222.23 "tmux -L rp-test has-session -t 'stand test'"
+  OK
+  Connection to 100.126.222.23 closed.
+
+Сессию с пробелом в имени ('stand test') создали на rp-test сокете узла
+100.126.222.23 (vzu5, botagent). tmux has-session с одинарными кавычками
+работает — имя с пробелом передаётся как один аргумент.
+
+sudo-промпт: НЕ воспроизведён (ssh -t botagent@100.126.222.23 "cmd" → OK,
+без password prompt). Источник sudo-промпта в ТЗ не найден в текущем
+состоянии: нет ForceCommand в sshd_config, нет sudoers для botagent,
+профиль без sudo-вызовов. Вывод: machine env (был, либо другая машина).
+
+Multi-window targeting (задача 1a):
+  $ tmux -L rp-test new-window -t 'test v038:1' -c /tmp  (локально, vzu5-wall)
+  $ tmux -L rp-test has-session -t 'test v038:1.0'
+  OK: window.pane targeting works
