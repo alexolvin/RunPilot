@@ -1,0 +1,21 @@
+v0.3.6 Task 4: rp-test socket vzu5-big:botagent — полный ход
+Дата: 2026-11-30 (UTC)
+
+Сессия: YQQMN9Y06W (test-v036), узел vzu5-big:botagent, каталог /home/botagent/rp-test
+Сокет: rp-test (tmux -L rp-test)
+
+=== Сырые события (GET /api/v1/events, фильтр SID=YQQMN9Y06W) ===
+{"kind": "SESSION_STATE", "sid": "YQQMN9Y06W", "ts": "2026-11-30T01:48:51.900730115Z", "payload": {"from": "", "to": "IDLE"}}
+{"kind": "SESSION_STATE", "sid": "YQQMN9Y06W", "ts": "2026-11-30T01:50:33.791823075Z", "payload": {"from": "IDLE", "to": "RUNNING"}}
+{"kind": "LEASE_RELEASE", "sid": "YQQMN9Y06W", "server": "3p14", "ts": "2026-11-30T01:51:07.422428736Z", "payload": {"reason": "TURN_DONE", "server": "3p14", "slot": 1}}
+{"kind": "TURN_END", "sid": "YQQMN9Y06W", "ts": "2026-11-30T01:51:07.423711455Z", "payload": {"outcome": "OK", "requests": 2, "servers": "3p14", "turn_id": 551}}
+{"kind": "SESSION_STATE", "sid": "YQQMN9Y06W", "ts": "2026-11-30T01:51:07.423866019Z", "payload": {"from": "RUNNING", "to": "IDLE"}}
+
+=== Проверка stale_snapshot (окно 01:48-01:52 UTC) ===
+stale_snapshot: НЕТ (PASS)
+
+=== Итог ===
+TURN_END: outcome=OK, requests=2, servers=3p14, turn_id=551
+LEASE_RELEASE: reason=TURN_DONE (аренда была выдана и использована)
+stale_snapshot: отсутствует
+Результат: PASS

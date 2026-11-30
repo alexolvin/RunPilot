@@ -1,0 +1,17 @@
+v0.3.6 Task 5: tmux next-3.4 repro на vzu5-wall (socket rp-test)
+Дата: 2026-11-30 01:55:16 UTC
+
+Версия tmux: tmux next-3.4
+Путь (node.tmux_bin): /usr/bin/tmux
+Обёртка-защита: /home/user/.local/bin/tmux (блок capture-pane)
+
+=== Repro: capture-pane в цикле на сокете rp-test (прямой /usr/bin/tmux) ===
+
+tmux server PID: 2879124
+
+50/50 capture-pane: ОК (сервер не упал)
+tmux server PID 2879124: ЖИВ
+Сессии после цикла: repro: 1 windows (created Mon Nov 30 01:55:16 2026)
+
+Результат: PASS — tmux next-3.4 на vzu5-wall: capture-pane не крашит сервер
+Обёртка-защита /home/user/.local/bin/tmux можно оставить (не влияет на node: tmux_bin=/usr/bin/tmux)

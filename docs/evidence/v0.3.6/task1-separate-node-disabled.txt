@@ -1,0 +1,25 @@
+v0.3.6 Task 1: vzu5-wall — отдельный узел остановлен и отключён
+==============================================================
+
+Диагностика (2026-11-30):
+
+$ ps -eo user,pid,lstart,cmd | grep '[r]unpilot'
+user     2481031 Mon Nov 30 00:15:41 2026 /home/user/.local/bin/runpilot serve
+user     2481037 Mon Nov 30 00:15:41 2026 /home/user/.local/bin/runpilot node --config /home/user/.config/runpilot/config.yaml
+
+Источники автозапуска отдельного узла:
+- systemd user unit: ~/.config/systemd/user/runpilot-node.service
+  ExecStart=%h/.local/bin/runpilot node --config %h/.config/runpilot/config.yaml
+  Enabled: symlink в ~/.config/systemd/user/default.target.wants/runpilot-node.service
+- crontab: нет
+- timers: нет
+
+Действия:
+1. StopUnit runpilot-node.service (busctl D-Bus)
+2. rm ~/.config/systemd/user/default.target.wants/runpilot-node.service
+
+Результат:
+$ ps -eo user,pid,lstart,cmd | grep '[r]unpilot'
+user     2481031 Mon Nov 30 00:15:41 2026 /home/user/.local/bin/runpilot serve
+
+Остался ровно ОДИН serve-процесс (координатор с embedded-узлом). PASS.

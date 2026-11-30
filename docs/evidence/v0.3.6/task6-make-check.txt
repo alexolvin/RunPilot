@@ -1,0 +1,54 @@
+v0.3.6 Task 6: make check (go test -race -count=1 ./...)
+Дата: 2026-11-30 01:57:58 UTC
+Go: go version go1.26.11 linux/amd64
+
+?   	runpilot	[no test files]
+ok  	runpilot/cmd/runpilot	3.046s
+?   	runpilot/cmd/runpilot-fakellm	[no test files]
+?   	runpilot/cmd/runpilot-fakeorch	[no test files]
+?   	runpilot/cmd/runpilot-mockcoder	[no test files]
+?   	runpilot/cmd/runpilot-stand	[no test files]
+ok  	runpilot/internal/agentlog	1.027s
+ok  	runpilot/internal/api	76.769s
+ok  	runpilot/internal/backup	1.269s
+ok  	runpilot/internal/browser	2.425s
+?   	runpilot/internal/client	[no test files]
+ok  	runpilot/internal/clock	1.018s
+ok  	runpilot/internal/command	1.025s
+ok  	runpilot/internal/config	1.034s
+ok  	runpilot/internal/detect	1.082s
+ok  	runpilot/internal/doctor	2.639s
+ok  	runpilot/internal/gateway	92.143s
+ok  	runpilot/internal/launchcmd	1.012s
+ok  	runpilot/internal/llmassist	1.011s
+ok  	runpilot/internal/logx	2.062s
+ok  	runpilot/internal/model	1.013s
+ok  	runpilot/internal/monitor	13.462s
+ok  	runpilot/internal/node	30.652s
+?   	runpilot/internal/node/pty	[no test files]
+ok  	runpilot/internal/notify	2.866s
+?   	runpilot/internal/orchsite	[no test files]
+ok  	runpilot/internal/proto	1.013s
+ok  	runpilot/internal/relay	1.029s
+ok  	runpilot/internal/scheduler	78.793s
+ok  	runpilot/internal/sid	1.048s
+ok  	runpilot/internal/store	25.652s
+ok  	runpilot/internal/testutil/fakellm	1.546s
+?   	runpilot/internal/testutil/fakeorch	[no test files]
+?   	runpilot/internal/textnorm	[no test files]
+ok  	runpilot/internal/texts	1.017s
+?   	runpilot/internal/tmux	[no test files]
+ok  	runpilot/internal/web	9.406s
+?   	runpilot/orchestrators	[no test files]
+?   	runpilot/profiles	[no test files]
+?   	runpilot/scripts/check-literals	[no test files]
+?   	runpilot/scripts/protocheck	[no test files]
+?   	runpilot/tools/genicons	[no test files]
+?   	runpilot/tools/linthosts	[no test files]
+?   	runpilot/tools/lintlits	[no test files]
+?   	runpilot/tools/lintweb	[no test files]
+?   	runpilot/tools/screenshots	[no test files]
+?   	runpilot/tools/vendorweb	[no test files]
+?   	runpilot/tools/visualcheck	[no test files]
+
+Exit code: 0
