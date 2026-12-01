@@ -443,6 +443,11 @@ func Schema() []SettingField {
 			"Максимальный размер лог-файла (МБ); 0 — без ротации.", ApplyNextTick),
 		intField("log.backups", "", "Лог", "Бэкапы",
 			"Сколько бэкапов хранить (.1, .2, ...).", ApplyNextTick),
+
+		// v0.3.9: сторож (watchdog).
+		intField("watchdog.stuck_sec", "s", "Сторож", "Застревание",
+			"Несовместимое сочетание дольше этого (сек) → восстановление "+
+				"(перевод в QUEUED/IDLE, WATCHDOG_REPAIR, STUCK_SESSION).", ApplyNextTick),
 	}
 
 	d := Defaults()

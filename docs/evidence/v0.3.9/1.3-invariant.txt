@@ -1,0 +1,21 @@
+П.1.3 — инвариант: нет RUNNING/DISPATCHING/DETACHED без ACTIVE-аренды.
+Тест: TestInvariant* (internal/scheduler/invariant_test.go). -race.
+
+$ date -u '+%Y-%m-%dT%H:%M:%SZ'
+2026-12-01T00:45:23Z
+$ go test -race -count=1 -run 'TestInvariant' -v ./internal/scheduler/
+=== RUN   TestInvariantToolTimeout
+--- PASS: TestInvariantToolTimeout (0.45s)
+=== RUN   TestInvariantApprovalTimeout
+--- PASS: TestInvariantApprovalTimeout (0.47s)
+=== RUN   TestInvariantCrash
+--- PASS: TestInvariantCrash (0.48s)
+=== RUN   TestInvariantServerDown
+--- PASS: TestInvariantServerDown (0.42s)
+=== RUN   TestInvariantPaneUnknown
+--- PASS: TestInvariantPaneUnknown (0.45s)
+=== RUN   TestInvariantRegrantDetached
+--- PASS: TestInvariantRegrantDetached (0.49s)
+PASS
+ok  	runpilot/internal/scheduler	3.769s
+EXIT=0

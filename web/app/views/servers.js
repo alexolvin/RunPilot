@@ -2,7 +2,7 @@
 // метриками. W6 (5.1/5.2): мастер нового сервера (пробный запрос) и удаление
 // в обоих режимах (J6). Данные — store (SSE); история — GET /monitoring.
 import { html } from '../html.js';
-import { useState, useEffect } from 'preact/hooks';
+import { useState, useEffect, useRef } from 'preact/hooks';
 import { useStore, actions } from '../store.js';
 import { get, post, patch, del } from '../api.js';
 import { T } from '../i18n/ru.js';
@@ -170,12 +170,15 @@ export function ServerWizard({ onClose, server }) {
   const [busy, setBusy] = useState(false);
   const [probe, setProbe] = useState(null);
   const [err, setErr] = useState('');
-  const set = (k) => (e) => setV((prev) => ({ ...prev, [k]: e.target.value }));
+  const touched = useRef(false);
+  const set = (k) => (e) => { touched.current = true; setV((prev) => ({ ...prev, [k]: e.target.value })); };
+  const serverName = server ? server.name : '';
 
   // URL апстрима → авто-подстановка health/metrics (base + '/health'|'/metrics'),
   // пока в этих полях нет своего значения — вводить полные URL вручную не нужно.
   const setUpUrl = (e) => {
     const url = e.target.value;
+    touched.current = true;
     setV((prev) => {
       const base = url.replace(/\/+$/, '');
       return {
@@ -187,16 +190,23 @@ export function ServerWizard({ onClose, server }) {
     });
   };
 
-  // Редактирование: конфигурация сервера (не живые метрики).
+  // Редактирование: конфигурация сервера (не живые метрики). Зависимость —
+  // имя (стабильная примитива), НЕ объект server: store-пуши SSE заменяют
+  // server новой ссылкой, и зависимость от объекта перезапускает эффект на
+  // каждом пуше, сбрасывая незаписанный ввод (например, «Слоты» → сохранённому 1).
   useEffect(() => {
-    if (!editing) return;
-    get('/api/v1/servers/' + encodeURIComponent(server.name))
+    if (!editing || !serverName) return;
+    get('/api/v1/servers/' + encodeURIComponent(serverName))
       .then((r) => {
-        if (r.ok && r.data) { setV(wizardFromConfig(r.data)); setReady(true); }
-        else setErr((r.data && r.data.detail) || 'HTTP ' + r.status);
+        if (r.ok && r.data) {
+          // Не перетираем незаписанный ввод, если пользователь уже начал
+          // редактировать, пока летел запрос (гонка «открыл → ввёл → ответ»).
+          if (!touched.current) setV(wizardFromConfig(r.data));
+          setReady(true);
+        } else setErr((r.data && r.data.detail) || 'HTTP ' + r.status);
       })
       .catch(() => setErr('network'));
-  }, [editing, server]);
+  }, [editing, serverName]);
 
   const doProbe = () => {
     setBusy(true); setProbe(null); setErr('');

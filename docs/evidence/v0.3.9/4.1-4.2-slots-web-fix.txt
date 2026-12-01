@@ -1,0 +1,202 @@
+П.4.1 + П.4.2 — «Слоты сервера» в вебе возвращалось к 1 после потери фокуса.
+
+## 4.1 — источник значения 1 (файл:строка)
+Корень (веб): web/app/views/servers.js — эффект загрузки конфигурации при
+редактировании зависел от ОБЪЕКТА `server` (store.js:340/359 на каждом SSE-пуше
+пересобирает `servers` → новая ссылка). Зависимость `[editing, server]`
+перезапускала эффект на каждом пуше → повторный GET → setV(wizardFromConfig)
+перетирал незаписанный ввод «Слоты» на сохранённое значение (1).
+
+## 4.2 — фикс (веб + бэкенд)
+--- web/app/views/servers.js (стабильная зависимость от имени + touched-guard) ---
+  const touched = useRef(false);
+  const set = (k) => (e) => { touched.current = true; setV((prev) => ({ ...prev, [k]: e.target.value })); };
+  const serverName = server ? server.name : '';
+
+  // URL апстрима → авто-подстановка health/metrics (base + '/health'|'/metrics'),
+  // пока в этих полях нет своего значения — вводить полные URL вручную не нужно.
+  const setUpUrl = (e) => {
+    const url = e.target.value;
+    touched.current = true;
+    setV((prev) => {
+      const base = url.replace(/\/+$/, '');
+      return {
+        ...prev,
+        upUrl: url,
+        health: prev.health !== '' ? prev.health : (base ? base + '/health' : ''),
+        metrics: prev.metrics !== '' ? prev.metrics : (base ? base + '/metrics' : ''),
+      };
+    });
+  };
+
+  // Редактирование: конфигурация сервера (не живые метрики). Зависимость —
+  // имя (стабильная примитива), НЕ объект server: store-пуши SSE заменяют
+  // server новой ссылкой, и зависимость от объекта перезапускает эффект на
+  // каждом пуше, сбрасывая незаписанный ввод (например, «Слоты» → сохранённому 1).
+  useEffect(() => {
+    if (!editing || !serverName) return;
+    get('/api/v1/servers/' + encodeURIComponent(serverName))
+      .then((r) => {
+        if (r.ok && r.data) {
+          // Не перетираем незаписанный ввод, если пользователь уже начал
+          // редактировать, пока летел запрос (гонка «открыл → ввёл → ответ»).
+          if (!touched.current) setV(wizardFromConfig(r.data));
+          setReady(true);
+        } else setErr((r.data && r.data.detail) || 'HTTP ' + r.status);
+      })
+      .catch(() => setErr('network'));
+  }, [editing, serverName]);
+
+--- бэкенд: PATCH 400 MODALITY_NO_PASS при пустом/неизменённом input_modalities ---
+Корень: internal/api/media_probe.go mediaProbeAllowed() возвращала «любая:
+медиа-пробы не выполнялись», когда новых модальностей НЕТ (веб всегда шлёт
+input_modalities, включая []). Фикс: короткое замыкание, если новых нет.
+// Возвращает ошибку с ответом vLLM (без base64) на проваленную пробу.
+func (s *Server) mediaProbeAllowed(name string, current, wanted []string) error {
+	cur := map[string]bool{}
+	for _, m := range current {
+		cur[m] = true
+	}
+	// Новая модальность (есть в wanted, нет в current) — та, что требует PASS
+	// медиа-проб. Если новых нет (список не меняется или только снимается),
+	// пробы не нужны: иначе обычный save (веб всегда шлёт input_modalities,
+	// включая пустой список) блокировался MODALITY_NO_PASS «не выполнялись».
+	var fresh []string
+	for _, m := range wanted {
+		if !cur[m] {
+			fresh = append(fresh, m)
+		}
+	}
+	if len(fresh) == 0 {
+		return nil
+	}
+
+## git diff (фикс)
+diff --git a/internal/api/media_probe.go b/internal/api/media_probe.go
+index 752fb47..c804107 100644
+--- a/internal/api/media_probe.go
++++ b/internal/api/media_probe.go
+@@ -365,6 +365,19 @@ func (s *Server) mediaProbeAllowed(name string, current, wanted []string) error
+ 	for _, m := range current {
+ 		cur[m] = true
+ 	}
++	// Новая модальность (есть в wanted, нет в current) — та, что требует PASS
++	// медиа-проб. Если новых нет (список не меняется или только снимается),
++	// пробы не нужны: иначе обычный save (веб всегда шлёт input_modalities,
++	// включая пустой список) блокировался MODALITY_NO_PASS «не выполнялись».
++	var fresh []string
++	for _, m := range wanted {
++		if !cur[m] {
++			fresh = append(fresh, m)
++		}
++	}
++	if len(fresh) == 0 {
++		return nil
++	}
+ 	s.probeMu.Lock()
+ 	defer s.probeMu.Unlock()
+ 	res, ok := s.mediaProbes[name]
+diff --git a/internal/api/media_probe_test.go b/internal/api/media_probe_test.go
+index cb26349..8a5e4e3 100644
+--- a/internal/api/media_probe_test.go
++++ b/internal/api/media_probe_test.go
+@@ -102,9 +102,17 @@ func TestEvalProbe(t *testing.T) {
+ // M5: mediaProbeAllowed — установка модальности только по PASS.
+ func TestMediaProbeAllowed(t *testing.T) {
+ 	s := &Server{}
+-	// Пробы не выполнялись → отклонение.
++	// Без новых модальностей пробы не нужны: пустой список (веб всегда шлёт
++	// input_modalities, включая []) и неизменённый список не блокируются.
++	if err := s.mediaProbeAllowed("srv", nil, []string{}); err != nil {
++		t.Fatalf("пустой список не требует проб: %v", err)
++	}
++	if err := s.mediaProbeAllowed("srv", []string{"image"}, []string{"image"}); err != nil {
++		t.Fatalf("неизменённый список не требует проб: %v", err)
++	}
++	// Новая модальность без проб → отклонение.
+ 	if err := s.mediaProbeAllowed("srv", nil, []string{"image"}); err == nil {
+-		t.Fatalf("без проб должно быть отклонение")
++		t.Fatalf("без проб должна быть отклонена новая модальность")
+ 	}
+ 	// Пробы PASS → установка разрешена.
+ 	s.setMediaProbeResult("srv", &mediaProbeResult{
+diff --git a/web/app/views/servers.js b/web/app/views/servers.js
+index 6735b42..11d8c49 100644
+--- a/web/app/views/servers.js
++++ b/web/app/views/servers.js
+@@ -2,7 +2,7 @@
+ // метриками. W6 (5.1/5.2): мастер нового сервера (пробный запрос) и удаление
+ // в обоих режимах (J6). Данные — store (SSE); история — GET /monitoring.
+ import { html } from '../html.js';
+-import { useState, useEffect } from 'preact/hooks';
++import { useState, useEffect, useRef } from 'preact/hooks';
+ import { useStore, actions } from '../store.js';
+ import { get, post, patch, del } from '../api.js';
+ import { T } from '../i18n/ru.js';
+@@ -170,12 +170,15 @@ export function ServerWizard({ onClose, server }) {
+   const [busy, setBusy] = useState(false);
+   const [probe, setProbe] = useState(null);
+   const [err, setErr] = useState('');
+-  const set = (k) => (e) => setV((prev) => ({ ...prev, [k]: e.target.value }));
++  const touched = useRef(false);
++  const set = (k) => (e) => { touched.current = true; setV((prev) => ({ ...prev, [k]: e.target.value })); };
++  const serverName = server ? server.name : '';
+ 
+   // URL апстрима → авто-подстановка health/metrics (base + '/health'|'/metrics'),
+   // пока в этих полях нет своего значения — вводить полные URL вручную не нужно.
+   const setUpUrl = (e) => {
+     const url = e.target.value;
++    touched.current = true;
+     setV((prev) => {
+       const base = url.replace(/\/+$/, '');
+       return {
+@@ -187,16 +190,23 @@ export function ServerWizard({ onClose, server }) {
+     });
+   };
+ 
+-  // Редактирование: конфигурация сервера (не живые метрики).
++  // Редактирование: конфигурация сервера (не живые метрики). Зависимость —
++  // имя (стабильная примитива), НЕ объект server: store-пуши SSE заменяют
++  // server новой ссылкой, и зависимость от объекта перезапускает эффект на
++  // каждом пуше, сбрасывая незаписанный ввод (например, «Слоты» → сохранённому 1).
+   useEffect(() => {
+-    if (!editing) return;
+-    get('/api/v1/servers/' + encodeURIComponent(server.name))
++    if (!editing || !serverName) return;
++    get('/api/v1/servers/' + encodeURIComponent(serverName))
+       .then((r) => {
+-        if (r.ok && r.data) { setV(wizardFromConfig(r.data)); setReady(true); }
+-        else setErr((r.data && r.data.detail) || 'HTTP ' + r.status);
++        if (r.ok && r.data) {
++          // Не перетираем незаписанный ввод, если пользователь уже начал
++          // редактировать, пока летел запрос (гонка «открыл → ввёл → ответ»).
++          if (!touched.current) setV(wizardFromConfig(r.data));
++          setReady(true);
++        } else setErr((r.data && r.data.detail) || 'HTTP ' + r.status);
+       })
+       .catch(() => setErr('network'));
+-  }, [editing, server]);
++  }, [editing, serverName]);
+ 
+   const doProbe = () => {
+     setBusy(true); setProbe(null); setErr('');
+
+## 4.2/4.3 — реальное вебо (headless Chrome) на стенде: PASS-1 (не затирается)
+##    + PASS-2 (persist-after-save: PATCH 200, GET Slots=2)
+UTC: 2026-12-01T00:58:39Z
+
+stand: http://127.0.0.1:18790 token=runpilot-stand-test-token
+create ver-slots: {"status":201}
+initial slots field: 1
+after set to 2: SET:2
+after store-churn: 2
+dialog closed after save: true
+PATCH responses: [{"req":"{\"priority\":10,\"slots\":2,\"health_url\":\"\",\"metrics_url\":\"\",\"accept\":[\"resume\",\"high\",\"normal\",\"low\"],\"input_modalities\":[],\"upstreams\":{\"openai\":{\"url\":\"http://127.0.0.1:1\",\"model\":\"m\",\"key_env\":\"K\"}}}","status":200,"body":"{\"Name\":\"ver-slots\",\"Priority\":10,\"Slots\":2,\"Accept\":[\"resume\",\"high\",\"normal\",\"low\"],\"HealthURL\":\"\",\"MetricsURL\":\"\",\"MaxOutputTokens\":0,\"ContextTokens\":0,\"FirstByteTimeoutSec\":0,\"RequireDirect\":false,\"InputModalities\":[],\"Upstreams\":{\"OpenAI\":{\"URL\":\"http://127.0.0.1:1\",\"Model\":\"m\",\"KeyEnv\":\"K\"}},\"ExternalOccupiesSlot\":null,\"WakeURL\":\"\"}\n"}]
+GET-after-save: status=200 body={"Name":"ver-slots","Priority":10,"Slots":2,"Accept":["resume","high","normal","low"],"HealthURL":"","MetricsURL":"","MaxOutputTokens":0,"ContextTokens":0,"FirstByteTimeoutSec":0,"RequireDirect":false,"InputModalities":[],"Upstreams":{"OpenAI":{"URL":"http://127.0.0.1:1","Model":"m","KeyEnv":"K"}},"ExternalOccupiesSlot":null,"WakeURL":""}
+
+after save+reopen: 2
+API_SLOTS=2
+----
+PASS-1 no-clobber-on-store-update: true (got "2", want "2")
+PASS-2 persist-after-save:         true (reopen="2" api="API_SLOTS=2")
+VERDICT: PASS

@@ -18,8 +18,8 @@
 #   IS_ACTIVE_CMD [test-hook] проверка активности = `bash -c IS_ACTIVE_CMD`
 #
 # Безопасность:
-#   1. Ворота: 0 ACTIVE аренд и 0 сессий RUNNING/DISPATCHING (без исключений).
-#      Тест-хук RESTART_CMD пропускает ворота.
+#   1. Ворота: 0 ACTIVE аренд и 0 сессий RUNNING/DISPATCHING/DETACHED
+#      (v0.3.9 п.7.2, инвариант 1.3). Тест-хук RESTART_CMD пропускает ворота.
 #   2. vcs.modified=true -> FAIL, бинарник не трогается.
 #   3. Атомарная замена: `cp -a NEW_BIN <dest>.new.$$ && chmod 755 && mv -f`
 #      (temp в каталоге целевого, rename в пределах одного ФС; запись поверх
@@ -50,8 +50,8 @@ fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 command -v go >/dev/null 2>&1 || fail "go не найден"
 command -v sha256sum >/dev/null 2>&1 || fail "sha256sum не найден"
 
-# --- 0/5 pre-flight: ворота «0 активных аренд и 0 RUNNING/DISPATCHING» ---
-# Считывает active_leases и сессии RUNNING/DISPATCHING из /api/v1/state
+# --- 0/5 pre-flight: ворота «0 активных аренд и 0 RUNNING/DISPATCHING/DETACHED» ---
+# Считывает active_leases и сессии RUNNING/DISPATCHING/DETACHED из /api/v1/state
 # действующего координатора. >0 — выкат отложен. Пропуск: тест-хук
 # (RESTART_CMD). Токен не попадает в командную строку (заголовок в 0600-файле).
 if [ -n "$RESTART_CMD" ]; then
@@ -74,22 +74,23 @@ else
   if [ "$ACTIVE" -gt 0 ]; then
     BLOCKING=1
   fi
-  # Сессии RUNNING/DISPATCHING — блокируют выкат (перезапуск при живом ходе).
-  RUNNING_SESSIONS="$(printf '%s' "$STATE_JSON" | python3 -c "
+  # Сессии RUNNING/DISPATCHING/DETACHED — блокируют выкат (перезапуск при
+  # живом ходе / удержанной сессии). v0.3.9 п.7.2: + DETACHED (инвариант 1.3).
+  BLOCKING_SESSIONS="$(printf '%s' "$STATE_JSON" | python3 -c "
 import json,sys
 d=json.load(sys.stdin)
 for s in d.get('sessions',[]):
-    if s.get('State') in ('RUNNING','DISPATCHING'):
+    if s.get('State') in ('RUNNING','DISPATCHING','DETACHED'):
         print(f\"  {s['SID']} {s.get('Name','')} {s['State']}\")
 " 2>/dev/null)"
-  RUNNING_COUNT="$(printf '%s' "$RUNNING_SESSIONS" | grep -c . 2>/dev/null || echo 0)"
-  if [ "$RUNNING_COUNT" -gt 0 ]; then
+  BLOCKING_SESSIONS_COUNT="$(printf '%s' "$BLOCKING_SESSIONS" | grep -c . 2>/dev/null || echo 0)"
+  if [ "$BLOCKING_SESSIONS_COUNT" -gt 0 ]; then
     BLOCKING=1
-    echo "гейт: сессии RUNNING/DISPATCHING:"
-    printf '%s\n' "$RUNNING_SESSIONS"
+    echo "гейт: сессии RUNNING/DISPATCHING/DETACHED:"
+    printf '%s\n' "$BLOCKING_SESSIONS"
   fi
   if [ "$BLOCKING" -gt 0 ]; then
-    fail "гейт: активных аренд = $ACTIVE, RUNNING/DISPATCHING = $RUNNING_COUNT — выкат отложен"
+    fail "гейт: активных аренд = $ACTIVE, блокирующих сессий = $BLOCKING_SESSIONS_COUNT — выкат отложен"
   fi
 fi
 

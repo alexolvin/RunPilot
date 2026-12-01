@@ -102,9 +102,17 @@ func TestEvalProbe(t *testing.T) {
 // M5: mediaProbeAllowed — установка модальности только по PASS.
 func TestMediaProbeAllowed(t *testing.T) {
 	s := &Server{}
-	// Пробы не выполнялись → отклонение.
+	// Без новых модальностей пробы не нужны: пустой список (веб всегда шлёт
+	// input_modalities, включая []) и неизменённый список не блокируются.
+	if err := s.mediaProbeAllowed("srv", nil, []string{}); err != nil {
+		t.Fatalf("пустой список не требует проб: %v", err)
+	}
+	if err := s.mediaProbeAllowed("srv", []string{"image"}, []string{"image"}); err != nil {
+		t.Fatalf("неизменённый список не требует проб: %v", err)
+	}
+	// Новая модальность без проб → отклонение.
 	if err := s.mediaProbeAllowed("srv", nil, []string{"image"}); err == nil {
-		t.Fatalf("без проб должно быть отклонение")
+		t.Fatalf("без проб должна быть отклонена новая модальность")
 	}
 	// Пробы PASS → установка разрешена.
 	s.setMediaProbeResult("srv", &mediaProbeResult{

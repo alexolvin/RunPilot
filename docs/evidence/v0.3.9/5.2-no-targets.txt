@@ -1,0 +1,32 @@
+ТЗ v0.3.9, п.5.2 — «нет целей» ≤1/час + doctor FAIL.
+
+(а) «нет целей» логируется не чаще раза в час (rate-limit).
+  Код: internal/notify/forum.go sendAll — при len(f.targets)==0 WARN
+  «нет целей (rate-limit: раз в час)» пишется только если прошло > 1h
+  от lastNoTargetsLog (счётчик под noTargetsMu, отдельно от f.mu).
+  Тест: TestForum_NoTargetsRateLimit (internal/notify/forum_test.go):
+    - 1-й вызов без целей → 1 WARN;
+    - 2-й в пределах часа → всё ещё 1 (не спамится);
+    - после >1h → 2.
+  Вывод (verbatim):
+    $ go test ./internal/notify/ -run TestForum_NoTargetsRateLimit -count=1
+    ok      runpilot/internal/notify        0.055s
+    $ go test -race ./internal/notify/ -run TestForum_NoTargetsRateLimit -count=5
+    ok      runpilot/internal/notify        3.193s
+
+(б) doctor FAIL, когда виды включены, а целей нет.
+  Код: internal/doctor/doctor.go checkNotifyTargets —
+    kinds>0 и (targets==0 && chat_ids==0) → FAIL «виды включены (N), но целей нет».
+  Демонстрация (пустая БД, чтобы рабочий конфиг из БД не подставил цель):
+    $ /tmp/runpilot doctor --config /tmp/np-doctor-notargets.yaml
+    (конфиг: notify.telegram.kinds=[CRIT], без targets/chat_ids, db_path=пустая)
+    FAIL notify_targets — виды включены (1), но целей нет
+    runpilot: doctor: есть FAIL
+    rc=1
+  Обратный кейс (реальный конфиг с целью):
+    $ /tmp/runpilot doctor --config /home/user/.config/runpilot/config.yaml
+    PASS notify_targets — 1 целей
+  Юнит-тест doctor: internal/doctor/doctor_test.go (киты включены → цели обязательны).
+
+Время (UTC): 2026-12-01T02:03:30Z
+Итог: PASS

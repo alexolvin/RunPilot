@@ -102,7 +102,12 @@ type Options struct {
 	CancelKeys []string // profiles/qwen.yaml: cancel_keys (runpilot cancel)
 	Notify     func(text string)
 	Wake       func() // разбудить ждущих слота в шлюзе
-	Log        *slog.Logger
+	// HeldClose — v0.3.9 (п.2.2): закрыть удержанный HTTP-запрос кодера в
+	// шлюзе (сторож: выдача аренды не удалась за тик → 503 + Retry-After).
+	// Возвращает true, если запрос был в удержании и получил сигнал.
+	// nil — закрытие выключено (тесты планировщика).
+	HeldClose func(sid string) bool
+	Log       *slog.Logger
 	// NoAsyncDispatch — тесты: dispatch не спавнит горутины, reply
 	// подаётся через InjectReply (детерминизм виртуальных часов).
 	NoAsyncDispatch bool
@@ -167,7 +172,10 @@ type Scheduler struct {
 	cancelKeys []string
 	notify     func(text string)
 	wake       func()
-	log        *slog.Logger
+	// heldClose — v0.3.9 (п.2.2): закрыть удержанный запрос в шлюзе
+	// (сторож: выдача не удалась). nil — закрытие выключено (тесты).
+	heldClose func(sid string) bool
+	log       *slog.Logger
 	// reload — v2 (раздел 4.4): источник рабочих настроек (БД); вызывается
 	// в начале тика. nil — настройки статичны.
 	reload func() error
@@ -254,6 +262,9 @@ type Scheduler struct {
 	// Задержки диспетчеризации, мс (grant → SENT): приёмка p95.
 	latencies []int64
 
+	// v0.3.9: сторож — момент следующей проверки (каждые 15 с).
+	watchdogNext time.Time
+
 	// closed — остановка (Start ctx done): таймеры COOLDOWN не тикают после
 	// остановки (страховка от тика после shutdown).
 	closed atomic.Bool
@@ -266,6 +277,9 @@ func New(o Options) *Scheduler {
 	}
 	if o.Wake == nil {
 		o.Wake = func() {}
+	}
+	if o.HeldClose == nil {
+		o.HeldClose = func(string) bool { return false }
 	}
 	if o.Log == nil {
 		o.Log = slog.Default()
@@ -281,6 +295,7 @@ func New(o Options) *Scheduler {
 		cancelKeys:        o.CancelKeys,
 		notify:            o.Notify,
 		wake:              o.Wake,
+		heldClose:         o.HeldClose,
 		log:               o.Log,
 		reload:            o.Reload,
 		onServerIdle:      o.OnServerIdle,
@@ -367,6 +382,7 @@ func (s *Scheduler) Tick() {
 	s.tickAutoEnqueue(now)
 	s.tickServerRemoval(now)
 	s.tickGoneLeases(now)
+	s.tickWatchdog(now)
 }
 
 // --- События извне (узел, шлюз, оператор) ---
@@ -741,7 +757,10 @@ func (s *Scheduler) sessionEvent(sess store.SessionRecord, ev model.SessionEvent
 	// DETACHED: аренда снята в ходе — ставим в очередь (RESUME), чтобы при
 	// свободном слоте планировщик ре-выдал (иначе стаит в «без слота»).
 	// HOLD(APPROVAL_TIMEOUT): то же — ре-выдача, когда панель уйдёт из PROMPT.
-	if to == model.SessionDetached ||
+	// QUEUED (v0.3.9: снята PENDING-аренда до старта): запись уже есть
+	// (поставлена в очередь до выдачи); создаём RESUME, только если её
+	// потеряли — иначе сессия висит в «очередь» без записи.
+	if to == model.SessionDetached || to == model.SessionQueued ||
 		(to == model.SessionHold && hold == model.HoldApprovalTimeout) {
 		if _, err := s.st.QueueGet(sess.SID); err != nil {
 			_ = s.st.QueueUpsert(model.QueueEntry{

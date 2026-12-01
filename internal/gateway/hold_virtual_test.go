@@ -89,7 +89,9 @@ func vclockEnv(t *testing.T, servers []config.Server) (
 		ResumeText:      "continue",
 		NoAsyncDispatch: true,
 		Wake:            gw.Wake,
-		Reload:          func() error { return nil },
+		// v0.3.9 (п.2.2): сторож закрывает удержанный запрос (503).
+		HeldClose: gw.CloseHeldWatchdog,
+		Reload:    func() error { return nil },
 	})
 	gw.Servers().OnChange(sch.ServerState)
 	t.Cleanup(func() {

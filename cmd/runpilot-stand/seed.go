@@ -43,7 +43,7 @@ func (d *dbServers) List() []scheduler.ServerView {
 	out := make([]scheduler.ServerView, 0, len(srvs))
 	for _, s := range srvs {
 		v := scheduler.ServerView{Name: s.Name, Priority: s.Priority, Slots: s.Slots,
-			Accept: s.Accept, State: model.ServerUp}
+			Accept: s.Accept, State: model.ServerUp, MaxModelLen: standModelMaxLen}
 		if m, ok := d.met[s.Name]; ok {
 			v.Running, v.Waiting = m.Running, m.Waiting
 			v.KV, v.GenTokS, v.Ext, v.Missing = m.KV, m.GenTokS, m.Ext, m.Missing
@@ -71,8 +71,9 @@ func srvView(name string, prio, slots int, state model.ServerState,
 	kv, gen float64, gpu int) scheduler.ServerView {
 	return scheduler.ServerView{
 		Name: name, Priority: prio, Slots: slots, State: state,
-		Accept: []string{"*"},
-		KV: pFloat(kv), GenTokS: pFloat(gen), GPUPct: pInt(gpu),
+		Accept:        []string{"*"},
+		MaxModelLen:   standModelMaxLen,
+		KV:            pFloat(kv), GenTokS: pFloat(gen), GPUPct: pInt(gpu),
 	}
 }
 
@@ -156,6 +157,9 @@ func seedNode(hub *api.Hub, host, ip, ver string, sockets []string) {
 func seedPane(hub *api.Hub, host, sid, name, state string) {
 	hub.SetPanes(host, []proto.Pane{{
 		PaneID: "p-" + sid, SID: sid, State: state, InputEmpty: state != "BUSY",
+		// tmux-сессия/сокет панели — для команды «Подключиться снаружи»
+		// (в веб: session.js connectCmd + sessions.js unmanagedRow).
+		Session: name, Socket: "rp-test",
 	}})
 }
 
@@ -210,6 +214,17 @@ func seedNormal(st *store.Store, hub *api.Hub, now time.Time) *dbServers {
 	}
 	// Отсоединённая.
 	addSession(st, next(), "task-detached", nNodeHost, model.SessionDetached, model.ClassLow, "", now)
+
+	// Внешние панели (вне runpilot) — для кнопок v0.3.8 1a:
+	// «Подключиться снаружи», «Перезапустить под runpilot»/«Завершить»,
+	// «Скрыть». SetUnmanaged (не SetPanes) — /state.unmanaged.
+	hub.SetUnmanaged(nNodeHost, []proto.UnmanagedPane{{
+		PaneID: "p-um-cron", Session: "cron-job", Dir: "/opt/cron",
+		Socket: "rp-test", TmuxBin: "/usr/bin/tmux", OsUser: "botagent",
+	}, {
+		PaneID: "p-um-legacy", Session: "legacy-job", Dir: "/opt/legacy",
+		CWDDeleted: true, Socket: "rp-test", TmuxBin: "/usr/bin/tmux", OsUser: "botagent",
+	}})
 
 	seedTurns(st, now, nTurnN, []string{nSrvOne, nSrvTwo})
 	seedEvents(st, now, nEventN, views)

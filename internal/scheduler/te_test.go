@@ -123,16 +123,98 @@ func runningWithLease(t *testing.T, h *harn, sid, host, server string) {
 }
 
 // TestTE_C2 — кодер завис: BUSY без запросов turn.tool_hold_max_sec →
-// DETACHED (аренда снята TOOL_TIMEOUT).
+// DETACHED (аренда снята TOOL_TIMEOUT). Запрос хода завершён (requests=1) —
+// отсчёт простоя идёт от last_request_end.
 func TestTE_C2(t *testing.T) {
 	h := newHarn(t, []ServerView{srv("s", 10, 1)})
 	runningWithLease(t, h, "s1", "host", "s")
+	h.sch.RequestTick("s1", true)
+	now := h.clk.Now()
+	if err := h.st.RequestRecord(model.Request{
+		SID: "s1", Server: "s", Path: "v1/chat/completions", Status: 200,
+		TStart: now, TEnd: now.Add(time.Second),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	h.flush() // асинхронная запись запроса закоммичена (аренда requests=1)
+	h.sch.RequestTick("s1", false) // запрос завершился → last_request_end
 	h.setPane("s1", "host", model.PaneBusy, 1, false)
 	toolHold := time.Duration(h.cfg.Turn.ToolHoldMaxSec) * time.Second
 	h.advance(toolHold + time.Second)
 	h.tick()
 	if st := h.sessionState("s1"); st != model.SessionDetached {
 		t.Fatalf("state=%s, хочу DETACHED (BUSY без запросов tool_hold_max_sec)", st)
+	}
+	if _, ok := h.leaseOf("s1"); ok {
+		t.Fatal("аренда не снята (TOOL_TIMEOUT)")
+	}
+}
+
+// TestToolTimeoutHeldGrant (v0.3.9, инцидент 2026-11-30) — аренда удержанному
+// запросу НЕ снимается TOOL_TIMEOUT «в ту же миллисекунду» выдачи.
+// Сценарий: панель BUSY давно (старое состояние, простой от stateSince уже
+// больше tool_hold_max_sec), удержание шлюзом дольше порога, выдача аренды
+// (requests=0) → в том же тике checkTurn не снимает аренду; запрос
+// проксирован и завершён → отсчёт от max(last_request_end, granted_at);
+// только после tool_hold_max_sec простоя ПОСЛЕ запроса — TOOL_TIMEOUT.
+func TestToolTimeoutHeldGrant(t *testing.T) {
+	h := newHarn(t, []ServerView{srv("s", 10, 1)})
+	toolHold := time.Duration(h.cfg.Turn.ToolHoldMaxSec) * time.Second
+
+	// Панель BUSY давно (кодер висит на инструменте предыдущего хода):
+	// stateSince = t0, а сейчас t0+toolHold+60s — по старой формуле
+	// (max(last_request_end, stateSince)) TOOL_TIMEOUT сработал бы сразу.
+	h.addSession("s1", "s1", "host", model.SessionRunning, model.ClassNormal, model.NoConstraint)
+	h.setPane("s1", "host", model.PaneBusy, 1, false)
+	h.advance(toolHold + 60*time.Second)
+
+	// Выдача аренды удержанному запросу (requests=0, granted_at = сейчас).
+	if _, err := h.st.LeaseCreate(model.Lease{SID: "s1", Server: "s", Slot: 1,
+		State: model.LeaseActive, Origin: model.LeaseOriginImplicit,
+		GrantedAt: h.clk.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.st.TurnStart("s1", h.clk.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	// Тот же тик: выдача (tickGrant) + проверка хода (tickComplete).
+	// Аренда requests=0 — TOOL_TIMEOUT не должен снять её.
+	h.tick()
+	if l, ok := h.leaseOf("s1"); !ok {
+		t.Fatal("аренда снята сразу после выдачи (TOOL_TIMEOUT, requests=0) — инцидент воспроизведён")
+	} else if l.State != model.LeaseActive {
+		t.Fatalf("аренда %s, хочу ACTIVE", l.State)
+	}
+	if st := h.sessionState("s1"); st != model.SessionRunning {
+		t.Fatalf("state=%s, хочу RUNNING", st)
+	}
+
+	// Запрос удержанного проксирован в апстрим и завершён.
+	h.sch.RequestTick("s1", true)
+	now := h.clk.Now()
+	if err := h.st.RequestRecord(model.Request{
+		SID: "s1", Server: "s", Path: "v1/chat/completions", Status: 200,
+		TStart: now, TEnd: now.Add(time.Second),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	h.flush() // асинхронная запись запроса закоммичена (аренда requests=1)
+	h.sch.RequestTick("s1", false) // last_request_end = now+1s
+
+	// Простой tool_hold_max_sec − 1s после запроса — аренды ещё нет (отсчёт
+	// от last_request_end, не от stateSince).
+	h.advance(toolHold - time.Second)
+	h.tick()
+	if _, ok := h.leaseOf("s1"); !ok {
+		t.Fatal("аренда снята до истечения tool_hold_max_sec от last_request_end")
+	}
+
+	// Простой tool_hold_max_sec после запроса — TOOL_TIMEOUT.
+	h.advance(2 * time.Second)
+	h.tick()
+	if st := h.sessionState("s1"); st != model.SessionDetached {
+		t.Fatalf("state=%s, хочу DETACHED (TOOL_TIMEOUT после запроса)", st)
 	}
 	if _, ok := h.leaseOf("s1"); ok {
 		t.Fatal("аренда не снята (TOOL_TIMEOUT)")

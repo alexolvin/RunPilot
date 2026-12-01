@@ -208,7 +208,10 @@ func newServeCmd() *cobra.Command {
 				CancelKeys: []string{prof.CancelKeys},
 				Notify:     func(text string) { log.Info("runpilot: " + text) },
 				Wake:       gw.Wake,
-				Log:        log,
+				// v0.3.9 (п.2.2): сторож закрывает удержанный запрос (503 +
+				// Retry-After), если выдача аренды не удалась за тик.
+				HeldClose: gw.CloseHeldWatchdog,
+				Log:       log,
 				// v2 раздел 4.4: рабочие настройки пере-read'ятся из БД на
 				// каждом тике (изменения действуют со следующего тика).
 				Reload: func() error { return st.LoadWorkingInto(cfg) },

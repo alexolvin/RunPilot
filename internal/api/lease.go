@@ -45,6 +45,31 @@ func (s *Server) handleLeaseRelease(w http.ResponseWriter, r *http.Request) {
 	_ = s.store.EventRecord(model.Event{
 		TS: s.clk.Now(), Kind: model.KindLeaseRelease, SID: req.SID, Payload: payload,
 	})
+	// v0.3.9 (инвариант: RUNNING/DISPATCHING без аренды не остаётся):
+	// штатный переход по автомату + SESSION_STATE (веб ресинчится).
+	// RUNNING → DETACHED (RESUME-запись, если её нет); DISPATCHING → QUEUED
+	// (запись, поставленная до выдачи, сохраняется).
+	if sess, err := s.store.GetSession(req.SID); err == nil {
+		if to, terr := model.NextSessionState(sess.State, model.EvLeaseRevoked); terr == nil {
+			now := s.clk.Now()
+			_ = s.store.SetSessionState(req.SID, to, "", now)
+			evPayload, _ := json.Marshal(map[string]any{"from": string(sess.State), "to": string(to)})
+			_ = s.store.EventRecord(model.Event{
+				TS: now, Kind: model.KindSessionState, SID: req.SID, Payload: evPayload,
+			})
+			if to == model.SessionDetached || to == model.SessionQueued {
+				if _, qerr := s.store.QueueGet(req.SID); qerr != nil {
+					_ = s.store.QueueUpsert(model.QueueEntry{
+						SID:        req.SID,
+						Class:      model.ClassResume,
+						EnqueuedAt: now,
+						Constraint: model.Constraint{Kind: sess.ConstraintKind, Server: sess.ConstraintServer},
+						Mode:       model.QueueModeResume,
+					})
+				}
+			}
+		}
+	}
 	s.log.Info("api: аренда снята оператором", "sid", req.SID, "server", l.Server)
 	writeJSON(w, map[string]any{"released": true, "sid": req.SID, "server": l.Server})
 }

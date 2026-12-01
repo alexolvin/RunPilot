@@ -429,6 +429,9 @@ const (
 	// Подключение узла (auto_install): результат ssh-установки. payload:
 	// result (ok/failed), output. Server = host узла.
 	KindNodeEnroll = "NODE_ENROLL"
+	// v0.3.9: сторож (watchdog) — несовместимое сочетание обнаружено и
+	// восстановлено. payload: was, became, reason.
+	KindWatchdogRepair = "WATCHDOG_REPAIR"
 )
 
 // Коды снятия аренды (раздел 8 ТЗ + диспетчеризация).
@@ -557,7 +560,7 @@ type IgnoreRule struct {
 var NotifyKinds = []string{
 	"PROMPT", "QUEUE_WAIT", "NODE_OFFLINE", "SERVER_DOWN",
 	"SLEEPING_WAIT", "EXTERNAL_HOLD", "UPDATE_REFUSED",
-	"CRIT", "STALE_SNAPSHOT", "CAPTURE_FAILED",
+	"CRIT", "STALE_SNAPSHOT", "CAPTURE_FAILED", "STUCK_SESSION",
 }
 
 // IsValidNotifyKind — вид в каноническом списке.
@@ -583,4 +586,5 @@ var NotifyKindLabels = map[string]string{
 	"CRIT":           "Критический сбой",
 	"STALE_SNAPSHOT": "Stale-снимок",
 	"CAPTURE_FAILED": "Ошибка снимка",
+	"STUCK_SESSION":  "Застрявшая сессия",
 }

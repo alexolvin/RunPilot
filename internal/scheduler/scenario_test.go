@@ -49,6 +49,9 @@ type harn struct {
 	panes *fakePanes
 	sch   *Scheduler
 	cfg   *config.Config
+	// heldClosed — v0.3.9 (п.2.2): sid, для которых сторож закрыл
+	// удержанный запрос (вызов HeldClose), число вызовов.
+	heldClosed map[string]int
 }
 
 func testConfig() *config.Config {
@@ -98,6 +101,8 @@ func newHarn(t *testing.T, servers []ServerView) *harn {
 
 	fs := &fakeServers{list: servers}
 	panes := &fakePanes{bySID: map[string]PaneSnap{}, byPane: map[string]PaneSnap{}}
+	h := &harn{t: t, clk: clk, st: st, srv: fs, panes: panes, cfg: cfg,
+		heldClosed: map[string]int{}}
 	sch := New(Options{
 		Cfg: cfg, Store: st, Clk: clk, Servers: fs, Panes: panes,
 		Dispatch: func(ctx context.Context, key model.PaneKey, m proto.Msg) (proto.Msg, error) {
@@ -105,9 +110,12 @@ func newHarn(t *testing.T, servers []ServerView) *harn {
 		},
 		ResumeText:      "continue",
 		NoAsyncDispatch: true,
-		Reload:          func() error { return st.LoadWorkingInto(cfg) },
+		// v0.3.9 (п.2.2): захват закрытий удержанных запросов сторожем.
+		HeldClose: func(sid string) bool { h.heldClosed[sid]++; return true },
+		Reload:    func() error { return st.LoadWorkingInto(cfg) },
 	})
-	return &harn{t: t, clk: clk, st: st, srv: fs, panes: panes, sch: sch, cfg: cfg}
+	h.sch = sch
+	return h
 }
 
 // srv — сервер с accept на все классы. OccupiesSlot=true — реальный дефолт

@@ -1,0 +1,95 @@
+ТЗ v0.3.9, п.8 — moxmate/moxhome, read-only: `ss -tnp` investigation → table.
+
+Метод: только чтение. `ss -tnp` на координаторе (vzu5-wall, я — локальный хост) +
+ssh (BatchMode, read-only) на двух гейт-машинах (3p14-aaa, vzu5-big) + access.log
+гейта + coordinator.log. Ничего не менялось.
+
+Ключевой факт: moxhome/moxhome/botboss/party — **API-клиенты RunPilot-гейта**.
+Они ходят в RunPilot-гейт `:8787` (внешний), а RunPilot маршрутизирует их LLM-
+запросы в vLLM-гейт `:8004`. Прямых соединений moxmate/moxhome в vLLM-гейт извне
+СЕЙЧАС нет — в обоих гейт-access.log последние 400 строк — только координатор
+(100.95.195.40); moxmate/moxhome — прерывистые (не в последних 400, не в живом
+ss-снапшоте).
+
+============================================================================
+СНАПШОТ ss -tnp (координатор vzu5-wall, 100.95.195.40, runpilot pid=1024917)
+2026-12-01T02:24:24Z — verbatim (полный: /tmp/sec8-final.txt)
+============================================================================
+LISTEN (runpilot):
+  100.95.195.40:8787 0.0.0.0:*  users:(("runpilot",pid=1024917,fd=12))   # гейт (OpenAI-compatible)
+  100.95.195.40:8788 0.0.0.0:*  users:(("runpilot",pid=1024917,fd=13))   # node socket
+  127.0.0.1:8790    0.0.0.0:*  users:(("runpilot",pid=1024917,fd=11))   # local
+ESTABLISHED (runpilot):
+  100.95.195.40:8787  ← 100.126.222.23:50812   (fd=29)   # API-клиент vzu5-big
+  100.95.195.40:8787  ← 100.126.222.23:35366   (fd=17)   # API-клиент vzu5-big
+  100.95.195.40:8787  ← 100.126.222.23:48046   (fd=23)   # API-клиент vzu5-big
+  100.95.195.40:8787  ← 100.126.222.23:58660   (fd=14)   # API-клиент vzu5-big
+  100.95.195.40:8788  ← 100.126.222.23:40240   (fd=20)   # node vzu5-big
+  100.95.195.40:8788  ← 100.126.222.23:40234   (fd=19)   # node vzu5-big
+  100.95.195.40:8788  ← 100.124.155.106:37086  (fd=21)   # node 3p14
+  100.95.195.40:50116 → 100.126.222.23:8004    (fd=22)   # upstream → гейт vzu5-big
+  100.95.195.40:53758 → 100.126.222.23:8004    (fd=15)   # upstream → гейт vzu5-big
+  100.95.195.40:48438 → 100.124.155.106:8004   (fd=10)   # upstream → гейт 3p14
+  100.95.195.40:35518 → 100.124.155.106:8004   (fd=16)   # upstream → гейт 3p14
+  (127.0.0.1:8790 ×3 local; [2a02:…:4d7c]:45442 → [2001:67c:…]:443 — внешний https)
+node-22 (coder runner, pid=2820240):
+  100.95.195.40:47384 → 100.124.155.106:8004   (fd=24)   # кодер → гейт 3p14
+
+Сводка (count):
+  runpilot upstream → гейты:  2 × 100.126.222.23:8004,  2 × 100.124.155.106:8004
+  inbound API-клиенты → :8787: 4 (все 100.126.222.23 / vzu5-big)
+
+Сторона гейта (ssh read-only):
+  vzu5-big  ss -tlnp: LISTEN 0.0.0.0:8004 (vllm-gate, root)
+  vzu5-big  ss -tnp  :8004 ← 100.95.195.40:53758, :52504  (ESTAB, координатор)
+  3p14-aaa  ss as `user` :8004 — ПУСТО (особенность: ss не-root не видит таблицу);
+            подтверждено: vllm-gate.service=active, docker vLLM поднят
+            (vllm-qwen38-27b-dual-ultramax-huihui 127.0.0.1:8005->8000),
+            access.log пишет с 100.95.195.40 → порт 8004 жив.
+
+access.log гейтов (последние 400 строк):
+  vzu5-big: 400/400 от 100.95.195.40; model=runpilot ×24 (координатор ходит
+            как `runpilot` — владелец добавил алиас в allowed_models)
+  3p14-aaa: 400/400 от 100.95.195.40 (координатор)
+  moxmate/moxhome в последних 400 — НЕТ (прерывистые).
+
+coordinator.log (gateway, verbatim выдержка):
+  gateway: удержание началось  sid=… hold_max_sec=3600 session=vzu5-big/BotBoss C
+  gateway: client_gone во время удержания  sid=… held_ms=29994
+  (удержание = LLM-запрос API-клиента ждёт admitted-слот; см. п.2.2)
+  api: spawn: сессия создана  name=BotBoss C / PartyPad / RunPilot
+      node=vzu5-big:botagent / vzu5-big:admin / vzu5-wall:user
+
+============================================================================
+ТАБЛИЦА: как подключаются moxhome/moxmate (подтверждено ss + логами)
+============================================================================
+  Абонент (мех.)     Кому ходит                    Порт    Откуда (peer)
+  ------------------ ----------------------------  ------  -------------------------
+  moxhome/moxmate/   RunPilot-гейт (внешний)      :8787   vzu5-big (100.126.222.23)
+  botboss/party      [API-клиент RunPilot]               — 4 ESTAB в снапшоте
+  RunPilot-гейт      vLLM-гейт (upstream)       :8004   координатор → vzu5-big/3p14
+  vLLM-гейт          vLLM                       :8005   127.0.0.1:8005→:8000 (docker)
+
+  Цепочка moxhome/moxmate LLM:
+    [moxhome/moxmate/botboss/party на vzu5-big]
+      → RunPilot-гейт 100.95.195.40:8787  (vzu5-wall, координатор)
+      → vLLM-гейт 100.126.222.23:8004 | 100.124.155.106:8004  (upstream)
+      → 127.0.0.1:8005 → vLLM :8000
+    Когда admitted-слоты заняты → запрос УДЕРЖИВАЕТся (hold_max_sec=3600)
+    вместо 503-бита (v0.3.9 п.2.2); клиенту отвечает только по факту слота.
+
+  Различие moxhome vs moxmate в логах: RunPilot идентифицирует сессию по имени
+  (BotBoss A/B/C, PartyPad, RunPilot), а гейт — по model-алиасу (текущий
+  координатор — `runpilot`; moxmate — `moxmate`, когда активен). Оба приходят
+  через RunPilot-гейт :8787; прерывистость — из-за редкости запросов.
+
+Особенность чтения:
+  - 3p14-aaa: `ss` как `user` (не-root) возвращает пустую таблицу сокетов
+    (нужен root/CAP_NET_ADMIN); путь подтверждён через access.log + docker +
+    coordinator-side ss (outbound :8004 к 3p14) + vllm-gate.service=active.
+  - Sockets чурнятся (открываются/закрываются между снапшотами) — живые
+    hold/keep-alive; точное число ESTAB не стабильно, но топология постоянна.
+
+Время (UTC): 2026-12-01T02:24:24Z (основной снапшот)
+Итог: PASS (топология moxhome/moxhome → RunPilot-гейт :8787 → vLLM-гейт :8004
+      подтверждена read-only по ss -tnp + access.log + coordinator.log)

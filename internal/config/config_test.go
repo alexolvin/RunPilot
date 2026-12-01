@@ -149,6 +149,7 @@ var configKeys = []string{
 	"browser.page_load_timeout_sec", "browser.idle_stop_min", "browser.view_jpeg_quality",
 	"browser.view_max_width", "browser.view_idle_close_min",
 	"log", "log.path", "log.max_mb", "log.backups",
+	"watchdog", "watchdog.stuck_sec",
 }
 
 // flattenYAMLKeys — рекурсивно собирает yaml-пути полей структуры.

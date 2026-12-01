@@ -1,0 +1,39 @@
+ТЗ v0.3.9, п.6.2 — стенд показывает 262k + формулу авто-компрессии.
+
+Контекст (п.7 исходного ТЗ / п.6 сводного): Qwen Code в статусе выводил
+«1.0m Context» (вычислял окно по ИМЕНИ модели), тогда как реальное
+max_model_len = 262144. Следствие: автосжатие истории не срабатывало до
+предела vLLM → длинные сессии получали ошибку длины контекста.
+Фикс (п.6.1): context_tokens = 262144 → min по допущенным серверам →
+contextWindowSize в per-сессии system-settings.json (база авто-компрессии).
+п.6.2: стенд отображает это окно (262144) в веб.
+
+Команда:
+  # стенд с окном 262144 (standModelMaxLen в cmd/runpilot-stand/consts.go,
+  # подставляется в scheduler.ServerView.MaxModelLen в seed.go)
+  RUNPILOT_STAND_TOKEN=runpilot-stand-test-token /tmp/stand62 \
+    -web-port 18091 -control-port 18092 -scenario normal
+  # логин + /state (cookie-аутентификация):
+  curl -s -c /tmp/c62.txt -X POST http://127.0.0.1:18091/web/login \
+    -H 'Content-Type: application/json' -d '{"token":"runpilot-stand-test-token"}'
+  curl -s -b /tmp/c62.txt http://127.0.0.1:18091/api/v1/state
+
+ВЫВОД /state (servers[].max_model_len):
+  servers: [('srv-01', 262144, 4), ('srv-02', 262144, 2)]
+
+Верификация в настоящем браузере (headless Chrome, go-rod; driver
+.qwen/tmp/ctx62/main.go):
+  stand: http://127.0.0.1:18111 token=runpilot-stand-test-token
+  Окно контекста (server page): 262144
+  screenshot: /tmp/ctx62-server-1280.png
+  VERDICT: PASS (stand shows 262k context window)
+
+Веб показывает «Окно контекста» = 262144 (262k) на странице сервера
+(web/app/views/servers.js:74, T.servers.ctxTokens(server.max_model_len)).
+Это же значение (min по допущенным серверам) — contextWindowSize в
+per-сессии system-settings.json, т.е. база авто-компрессии Qwen Code.
+
+Скриншот: docs/evidence/v0.3.9/6.2-stand-context-1280.png (1280px)
+
+Время (UTC): 2026-12-01T01:19:24Z
+Итог: PASS

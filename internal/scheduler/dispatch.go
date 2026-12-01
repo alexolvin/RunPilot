@@ -159,6 +159,13 @@ func (s *Scheduler) grant(e model.QueueEntry, sess store.SessionRecord, f slotRe
 			s.sessionEvent(sess, model.EvEnterHasSlot, "")
 		case model.SessionDetached, model.SessionHold:
 			s.sessionEvent(sess, model.EvResumeRequest, "")
+		case model.SessionQueued:
+			// v0.3.9: held-запрос у QUEUED-сессии — та же последовательность,
+			// что и в шлюзе (sessionGrantedEvents): DISPATCHING → RUNNING.
+			s.sessionEvent(sess, model.EvLeaseGranted, "")
+			if fresh, err := s.st.GetSession(sess.SID); err == nil {
+				s.sessionEvent(fresh, model.EvStartConfirmed, "")
+			}
 		}
 		// Неявная аренда: ход создан атомарно с выдачей (идемпотентно).
 		s.ensureTurn(sess.SID, now, now)

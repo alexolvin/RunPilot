@@ -58,6 +58,8 @@ type Config struct {
 	Relay     Relay     `yaml:"relay"`
 	Browser   Browser   `yaml:"browser"`
 	LlmAssist LlmAssist `yaml:"llm_assist"`
+	// v0.3.9: сторож (watchdog) — проверка несовместимых сочетаний.
+	Watchdog Watchdog `yaml:"watchdog"`
 }
 
 // Browser — параметры браузера координатора (ТЗ Relay, раздел 8/16):
@@ -126,6 +128,13 @@ type LlmAssist struct {
 	TimeoutSec     int    `yaml:"timeout_sec"`     // таймаут одного вызова
 	MaxInputKB     int    `yaml:"max_input_kb"`    // обрезка входа с конца (КБ)
 	MinQuoteChars  int    `yaml:"min_quote_chars"` // мин. длина quote (проверка)
+}
+
+// Watchdog — v0.3.9: сторож (каждые 15 с) — несовместимые сочетания
+// (состояние сессии × аренда × запись очереди × удержанный запрос).
+type Watchdog struct {
+	// StuckSec — недопустимое сочетание дольше этого (сек) → восстановление.
+	StuckSec int `yaml:"stuck_sec"`
 }
 
 // Log — параметры ротации лога координатора.
@@ -649,6 +658,8 @@ func (c *Config) Validate() error {
 		"retention.external_days":        c.Retention.ExternalDays,
 		"backup.keep":                    c.Backup.Keep,
 		"media.probe_many_images":        c.Media.ProbeManyImages,
+		// v0.3.9: сторож.
+		"watchdog.stuck_sec":             c.Watchdog.StuckSec,
 	}
 	for name, v := range positive {
 		if v <= 0 {

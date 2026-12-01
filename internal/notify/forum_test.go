@@ -91,6 +91,56 @@ func TestForum_ThreadIDOmittedForGeneral(t *testing.T) {
 	}
 }
 
+// countWarnHandler — slog-обработчик, считает WARN-записи с «нет целей».
+type countWarnHandler struct {
+	mu    sync.Mutex
+	count int
+}
+
+func (h *countWarnHandler) Enabled(context.Context, slog.Level) bool { return true }
+func (h *countWarnHandler) Handle(_ context.Context, r slog.Record) error {
+	if r.Level == slog.LevelWarn && strings.Contains(r.Message, "нет целей") {
+		h.mu.Lock()
+		h.count++
+		h.mu.Unlock()
+	}
+	return nil
+}
+func (h *countWarnHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
+func (h *countWarnHandler) WithGroup(string) slog.Handler      { return h }
+
+// TestForum_NoTargetsRateLimit — v0.3.9 п.5.2: «нет целей» логируется не чаще
+// раза в час (не spammed при каждом событии).
+func TestForum_NoTargetsRateLimit(t *testing.T) {
+	var body map[string]any
+	var mu sync.Mutex
+	f, _ := newTestForum(t, &body, &mu)
+	f.targets = nil // целей нет
+	ch := &countWarnHandler{}
+	f.log = slog.New(ch)
+
+	// Первый вызов без целей → ошибка + одна WARN-запись.
+	if _, err := f.sendAll(context.Background(), "x"); err == nil {
+		t.Fatal("ожидалась ошибка «нет целей»")
+	}
+	if ch.count != 1 {
+		t.Fatalf("ожидал 1 запись «нет целей», got %d", ch.count)
+	}
+	// Повтор в пределах часа → больше НЕ логируется (rate-limit).
+	_, _ = f.sendAll(context.Background(), "y")
+	if ch.count != 1 {
+		t.Fatalf("rate-limit: ожидал всё ещё 1, got %d", ch.count)
+	}
+	// После часа → снова логируется.
+	f.noTargetsMu.Lock()
+	f.lastNoTargetsLog = time.Now().Add(-time.Hour - time.Second)
+	f.noTargetsMu.Unlock()
+	_, _ = f.sendAll(context.Background(), "z")
+	if ch.count != 2 {
+		t.Fatalf("после часа ожидал 2 записи, got %d", ch.count)
+	}
+}
+
 func TestForum_EventMapping(t *testing.T) {
 	cases := []struct {
 		ev   model.Event

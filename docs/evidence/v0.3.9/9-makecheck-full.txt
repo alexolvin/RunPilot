@@ -1,0 +1,59 @@
+CGO_ENABLED=0 go vet ./...
+CGO_ENABLED=0 go run honnef.co/go/tools/cmd/staticcheck@latest ./...
+go test -race ./...
+?   	runpilot	[no test files]
+ok  	runpilot/cmd/runpilot	(cached)
+?   	runpilot/cmd/runpilot-fakellm	[no test files]
+?   	runpilot/cmd/runpilot-fakeorch	[no test files]
+?   	runpilot/cmd/runpilot-mockcoder	[no test files]
+?   	runpilot/cmd/runpilot-stand	[no test files]
+ok  	runpilot/internal/agentlog	(cached)
+ok  	runpilot/internal/api	(cached)
+ok  	runpilot/internal/backup	(cached)
+ok  	runpilot/internal/browser	(cached)
+?   	runpilot/internal/client	[no test files]
+ok  	runpilot/internal/clock	(cached)
+ok  	runpilot/internal/command	(cached)
+ok  	runpilot/internal/config	(cached)
+ok  	runpilot/internal/detect	(cached)
+ok  	runpilot/internal/doctor	(cached)
+ok  	runpilot/internal/gateway	(cached)
+ok  	runpilot/internal/launchcmd	(cached)
+ok  	runpilot/internal/llmassist	(cached)
+ok  	runpilot/internal/logx	(cached)
+ok  	runpilot/internal/model	(cached)
+ok  	runpilot/internal/monitor	(cached)
+ok  	runpilot/internal/node	(cached)
+?   	runpilot/internal/node/pty	[no test files]
+ok  	runpilot/internal/notify	2.345s
+?   	runpilot/internal/orchsite	[no test files]
+ok  	runpilot/internal/proto	(cached)
+ok  	runpilot/internal/relay	(cached)
+ok  	runpilot/internal/scheduler	(cached)
+ok  	runpilot/internal/sid	(cached)
+ok  	runpilot/internal/store	(cached)
+ok  	runpilot/internal/testutil/fakellm	(cached)
+?   	runpilot/internal/testutil/fakeorch	[no test files]
+?   	runpilot/internal/textnorm	[no test files]
+ok  	runpilot/internal/texts	(cached)
+?   	runpilot/internal/tmux	[no test files]
+ok  	runpilot/internal/web	(cached)
+?   	runpilot/orchestrators	[no test files]
+?   	runpilot/profiles	[no test files]
+?   	runpilot/scripts/check-literals	[no test files]
+?   	runpilot/scripts/protocheck	[no test files]
+?   	runpilot/tools/genicons	[no test files]
+?   	runpilot/tools/linthosts	[no test files]
+?   	runpilot/tools/lintlits	[no test files]
+?   	runpilot/tools/lintweb	[no test files]
+?   	runpilot/tools/screenshots	[no test files]
+?   	runpilot/tools/v037_stand_test	[no test files]
+?   	runpilot/tools/vendorweb	[no test files]
+?   	runpilot/tools/visualcheck	[no test files]
+go run ./tools/lintlits
+OK: R2 — запрещённых числовых/URL/IP/хост-литералов нет
+go run ./tools/lintweb
+OK: R2 — цвета/кириллица/числа в web/ на своих местах
+go run ./tools/linthosts
+OK: в коде нет имён реальных хостов и CGNAT-адресов машин
+MAKE_CHECK_EXIT=0

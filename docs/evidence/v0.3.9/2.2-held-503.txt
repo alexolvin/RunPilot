@@ -1,0 +1,14 @@
+П.2.2 — held-запрос ждёт > stuck_sec при свободном UP admitted-сервере -> попытка выдачи; не выдан в этом тике ->
+закрыть held 503 + Retry-After:1 + тело в формате OpenAI + событие + уведомление.
+Тесты: TestWatchdogCloseHeld503, TestWatchdogHeldGranted200 (internal/gateway). -race.
+
+$ date -u '+%Y-%m-%dT%H:%M:%SZ'
+2026-12-01T00:45:55Z
+$ go test -race -count=1 -run 'TestWatchdog' -v ./internal/gateway/
+=== RUN   TestWatchdogCloseHeld503
+--- PASS: TestWatchdogCloseHeld503 (0.35s)
+=== RUN   TestWatchdogHeldGranted200
+--- PASS: TestWatchdogHeldGranted200 (0.37s)
+PASS
+ok  	runpilot/internal/gateway	1.735s
+EXIT=0

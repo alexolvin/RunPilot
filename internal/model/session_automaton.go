@@ -97,6 +97,10 @@ var sessionTransitions = []Transition{
 	{SessionDispatching, EvPaneChanged, SessionQueued},     // PANE_CHANGED
 	{SessionDispatching, EvEmptyInput, SessionHold},        // EMPTY_INPUT
 	{SessionDispatching, EvStartNotConfirmed, SessionHold}, // START_NOT_CONFIRMED
+	// v0.3.9: снята PENDING-аренда ДО подтверждения старта (оператор,
+	// сервер удалён из конфига, сторож) — сессия не остаётся
+	// DISPATCHING без аренды: в очередь, запись сохраняется.
+	{SessionDispatching, EvLeaseRevoked, SessionQueued},    // аренда снята до старта
 	{SessionIdle, EvEnterHasSlot, SessionRunning},          // ручной Enter, слот есть
 	{SessionIdle, EvEnterNoSlot, SessionQueued},            // ручной Enter, слота нет
 	{SessionRunning, EvTurnDone, SessionIdle},              // ход завершён OK
@@ -105,6 +109,10 @@ var sessionTransitions = []Transition{
 	{SessionDetached, EvResumeRequest, SessionRunning},     // новый запрос хода
 	{SessionHold, EvResumeRequest, SessionRunning},         // активность на шлюзе: вывод из HOLD
 	{SessionDetached, EvIdleNoError, SessionIdle},          // панель IDLE без ошибки
+	// v0.3.9: плановая ре-выдача снятой в ходе аренды (RESUME-запись) —
+	// сессия должна уйти в DISPATCHING и получить dispatch resume; без этой
+	// строки ре-выдача оставала сессию DETACHED при живой аренде.
+	{SessionDetached, EvLeaseGranted, SessionDispatching},  // ре-выдача после снятия в ходе
 	{SessionRunning, EvErrorRetryable, SessionQueued},      // ошибка, attempts ≤ max
 	{SessionRunning, EvErrorFatal, SessionHold},            // ошибка, attempts > max
 	{SessionHold, EvRequeue, SessionQueued},                // requeue

@@ -25,13 +25,13 @@ func (s *Scheduler) tickComplete(now time.Time) {
 		if err != nil || lease.State != model.LeaseActive {
 			continue
 		}
-		s.checkTurn(sess, now)
+		s.checkTurn(sess, lease, now)
 	}
 }
 
 // checkTurn — завершение хода (RUNNING и DETACHED) либо снятие аренды
 // посреди хода (только RUNNING). Правило завершения — раздел 8 ТЗ.
-func (s *Scheduler) checkTurn(sess store.SessionRecord, now time.Time) {
+func (s *Scheduler) checkTurn(sess store.SessionRecord, lease *model.Lease, now time.Time) {
 	pr := s.paneRec[sess.SID]
 	inflight := s.inflight[sess.SID]
 	lastEnd, haveEnd := s.lastReqEnd[sess.SID]
@@ -51,15 +51,18 @@ func (s *Scheduler) checkTurn(sess store.SessionRecord, now time.Time) {
 	// --- Снятие аренды посреди хода (к любой ACTIVE-аренде; раздел 8, таблица) ---
 	{
 		// Панель BUSY, запросов нет tool_hold_max_sec → TOOL_TIMEOUT.
-		if pr != nil && pr.state == model.PaneBusy && inflight == 0 {
-			since := time.Time{}
+		// v0.3.9: отсчёт — от max(last_request_end, lease.granted_at) и только
+		// после завершения хотя бы одного запроса в этой аренде
+		// (lease.requests > 0). Своя аренда удержанного запроса не снимается
+		// «в ту же миллисекунду» выдачи: до первого завершённого запроса
+		// простой ещё не шёл (инцидент 2026-11-30: LEASE_GRANT held:true +
+		// LEASE_RELEASE TOOL_TIMEOUT, requests 0, запрос висел 2 ч).
+		if pr != nil && pr.state == model.PaneBusy && inflight == 0 && lease.Requests > 0 {
+			since := lease.GrantedAt
 			if haveEnd && lastEnd.After(since) {
 				since = lastEnd
 			}
-			if pr.stateSince.After(since) {
-				since = pr.stateSince
-			}
-			if !since.IsZero() && now.Sub(since) >= s.toolHoldMax() {
+			if now.Sub(since) >= s.toolHoldMax() {
 				s.releaseLeaseLocked(sess.SID, model.ReleaseToolTimeout, now)
 				s.sessionEvent(sess, model.EvLeaseRevoked, "")
 				return

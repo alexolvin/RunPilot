@@ -1,0 +1,75 @@
+ТЗ v0.3.9, п.3 — веб-регрессии v0.3.8 (инвентаризация кнопок + скриншоты).
+
+Суть: в v0.3.8 часть кнопок на веб «пропала»/спряталась. Задача — убедиться,
+что все функции вернулись, и зафиксировать это скриншотами 390/1280px.
+Функции проверялись в настоящем браузере (headless Chrome, go-rod), а не
+только в DOM-тестах. Стенд: cmd/runpilot-stand -scenario normal.
+
+Команды:
+  RUNPILOT_STAND_TOKEN=runpilot-stand-test-token /tmp/stand62 \
+    -web-port <p1> -control-port <p2> -scenario normal -info-file <f>
+  # логин (cookie) + /state:
+  curl -s -c /tmp/c.txt -X POST http://127.0.0.1:<p1>/web/login \
+    -H 'Content-Type: application/json' -d '{"token":"runpilot-stand-test-token"}'
+  curl -s -b /tmp/c.txt http://127.0.0.1:<p1>/api/v1/state
+  # драйверы: .qwen/tmp/sec3shot/main.go (скриншоты), .qwen/tmp/sec3dump/main.go (DOM-дамп)
+
+=== п.3.1 инвентаризация кнопок (всё на месте) ===
+
+Карточка сессии (task-run-1, RUNNING) — DOM-дамп (go-rod, 1280px):
+  button[Перезапустить кодер]:   true   (v0.3.8 задача 2 — диалог перезапуска)
+  button[Подключиться снаружи]:  true   (v0.3.8 задача 1a/3 — connect cmd)
+  button[Удержать]:              true
+  button[Отменить ход]:          true
+
+Панели «Вне runpilot» (unmanaged) — DOM-дамп (go-rod, 1280px):
+  cron-job    (dir=/opt/cron):   ["Подключиться снаружи", "Перезапустить под runpilot", "Скрыть"]
+  legacy-job  (cwd_deleted=true):["Подключиться снаружи", "Завершить", "Скрыть"]
+  → кнопки adopt (или kill при удалённом каталоге) + connect + hide — на месте.
+
+Вывод: ни одна функция v0.3.8 не удалена; все кнопки отрисованы.
+
+=== п.3.2 диалог перезапуска с сохранением контекста ===
+  Кнопка «Перезапустить кодер» → диалог с чекбоксом «Сохранить контекст».
+  waitText("Сохранить контекст") → PASS. Скриншот: sec3-restart-dialog-1280.png.
+
+=== п.3.3 «Подключиться снаружи» на сессии И на каждой панели ===
+  Сессия task-run-1 (TmuxSession=task-run-1, host=node-01):
+    ssh -t node-01 "tmux -L rp-test attach -t 'task-run-1'"
+  Панель cron-job (os_user=botagent, tmux_bin=/usr/bin/tmux, socket=rp-test):
+    ssh -t botagent@node-01 "/usr/bin/tmux -L rp-test attach -t 'cron-job'"
+  Панель legacy-job (cwd_deleted):
+    ssh -t botagent@node-01 "/usr/bin/tmux -L rp-test attach -t 'legacy-job'"
+  → 3-строчная команда (host + tmux attach) присутствует и на сессии, и на
+    каждой внешней панели. Скриншот: sec3-connect-cmd-1280.png.
+
+=== п.3.4 скриншоты 390/1280px ===
+  sec3-session-detail-1280.png   карточка сессии (группы кнопок)
+  sec3-restart-dialog-1280.png   диалог перезапуска (сохранить контекст)
+  sec3-connect-cmd-1280.png      команда «Подключиться снаружи»
+  sec3-sessions-list-1280.png    список сессий + секция «Вне runpilot»
+  sec3-session-detail-390.png    карточка сессии (телефон)
+  sec3-sessions-list-390.png     список сессий + внешние панели (телефон)
+  Все 6 сохранены в docs/evidence/v0.3.9/.
+
+=== /state (servers сессий + unmanaged, вербально) ===
+  sessions: 10 (RUNNING/DISPATCHING/HOLD/QUEUED/DETACHED/IDLE)
+  unmanaged:
+    {"pane_id":"p-um-cron","session":"cron-job","dir":"/opt/cron",
+     "socket":"rp-test","os_user":"botagent","tmux_bin":"/usr/bin/tmux","host":"node-01"}
+    {"pane_id":"p-um-legacy","session":"legacy-job","dir":"/opt/legacy",
+     "cwd_deleted":true,"socket":"rp-test","os_user":"botagent",
+     "tmux_bin":"/usr/bin/tmux","host":"node-01"}
+
+Драйверский вывод (go-rod, verbatim):
+  picked sid: SS00000001
+  button[Перезапустить кодер]: true / button[Подключиться снаружи]: true
+  button[Удержать]: true / button[Отменить ход]: true
+  connect cmd: ssh -t node-01 "tmux -L rp-test attach -t 'task-run-1'"
+  unmanaged rows:
+    cron-job   buttons=[Подключиться снаружи,Перезапустить под runpilot,Скрыть]
+    legacy-job buttons=[Подключиться снаружи,Завершить,Скрыть]
+  VERDICT: screenshots captured
+
+Время (UTC): 2026-12-01T01:57:58Z
+Итог: PASS

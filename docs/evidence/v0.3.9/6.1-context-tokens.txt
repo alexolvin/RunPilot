@@ -1,0 +1,15 @@
+П.6.1 — Окно контекста: context_tokens=262144, min по допущенным серверам (ctxObserver.Min / MinContextWindow),
+в push config/spawn/restart (msg.ContextWindow) и per-сессии system-settings.json. Тест: TestCtxObserver* (cmd/runpilot). -race.
+
+$ date -u '+%Y-%m-%dT%H:%M:%SZ'
+2026-12-01T00:50:40Z
+$ go test -race -count=1 -v ./cmd/runpilot/ -run 'Context|Ctx|ctx'
+=== RUN   TestCtxObserverMinEmpty
+--- PASS: TestCtxObserverMinEmpty (0.00s)
+=== RUN   TestCtxObserverMinSingleAndMultiple
+--- PASS: TestCtxObserverMinSingleAndMultiple (0.00s)
+=== RUN   TestCtxObserverUpdateAndIgnore
+--- PASS: TestCtxObserverUpdateAndIgnore (0.00s)
+PASS
+ok  	runpilot/cmd/runpilot	1.021s
+EXIT=0

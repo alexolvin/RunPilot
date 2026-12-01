@@ -1,0 +1,32 @@
+ТЗ v0.3.9, п.7.1 — убрать SKIP_LEASE_GATE + обходные пути выката.
+
+Работу сделана в HEAD (45c59aa, «v0.3.9 partial … deploy gate, doctor»):
+обходной env-флаг SKIP_LEASE_GATE=1 из deploy-coordinator.sh удалён. Теперь
+гейт пропускает ТОЛЬКО тест-хук RESTART_CMD (ставится только в
+deploy-coordinator.sandbox-test.sh:87, в проде не используется — там идёт
+systemctl).
+
+Доказательства (git, verbatim):
+
+  $ git log --oneline -S 'SKIP_LEASE_GATE' -- deploy/deploy-coordinator.sh
+  45c59aa (HEAD -> main) v0.3.9 partial: context_tokens, telegram rate-limit, deploy gate, doctor   ← УДАЛИЛ
+  28c945c migration vzu5-wall: …гейт 0 аренд…                                                        ← ввёл (v0.3.8)
+
+Текущий скрипт (HEAD) — SKIP_LEASE_GATE нет, только RESTART_CMD:
+  $ grep -nE 'SKIP_LEASE_GATE|RESTART_CMD' deploy/deploy-coordinator.sh
+  17:#   RESTART_CMD   [test-hook] рестарт = `bash -c RESTART_CMD` (вместо systemctl)
+  22:#      (v0.3.9 п.7.2, инвариант 1.3). Тест-хук RESTART_CMD пропускает ворота.
+  38:RESTART_CMD="${RESTART_CMD:-}"
+  57:if [ -n "$RESTART_CMD" ]; then
+  58:  echo "(гейт: пропущен — тест-хук RESTART_CMD)"
+  (SKIP_LEASE_GATE — 0 совпадений)
+
+Тест-хук RESTART_CMD test-only:
+  $ grep -nE 'RESTART_CMD' deploy/deploy-coordinator.sandbox-test.sh
+  87:    RESTART_CMD='true' IS_ACTIVE_CMD='true'
+
+Вывод: производственный выкат (systemctl) теперь всегда проходит гейт;
+обходной флаг из v0.3.8 убран.
+
+Время (UTC): 2026-12-01T02:13:00Z
+Итог: PASS

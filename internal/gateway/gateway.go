@@ -37,6 +37,10 @@ import (
 // errHoldTimeout — удержание истекло (gateway.hold_max_sec).
 var errHoldTimeout = errors.New("gateway: hold timeout")
 
+// errWatchdogClose — v0.3.9 (п.2.2): сторож закрыл удержанный запрос
+// (выдача аренды не удалась) — кодеру 503 + Retry-After.
+var errWatchdogClose = errors.New("gateway: held closed by watchdog")
+
 // errMigrate — служебная: копия тела остановлена из-за 502/503/504
 // до первого байта (раздел 6 ТЗ: миграция).
 var errMigrate = errors.New("gateway: migrate before first byte")
@@ -106,6 +110,12 @@ type Gateway struct {
 	// обрывается последний удерживаемый запрос этой sid.
 	hm2       sync.Mutex
 	heldCount map[string]int
+
+	// Каналы закрытия удержанного запроса по sid (v0.3.9, п.2.2): сторож
+	// закрывает HTTP-запрос кодера (503 + Retry-After), если выдача не
+	// удалась. Один активный удерживаемый запрос на sid.
+	hcMu       sync.Mutex
+	heldClose  map[string]chan struct{}
 
 	// Сумма тел в памяти шлюза (проксируемые + удержанные), байт (W15 этап 1).
 	// Превышение gateway.max_buffered_mb → 503 runpilot_gateway_busy.
@@ -188,6 +198,7 @@ func NewGateway(cfg *config.Config, st *store.Store, clk clock.Clock, log *slog.
 		metrics:      NewMetrics(),
 		wakeHTTP:     &http.Client{Timeout: wakeHTTPTimeoutSec * time.Second},
 		heldCount:    map[string]int{},
+		heldClose:    map[string]chan struct{}{},
 		sticky:       map[string]stickyLeaseRec{},
 		stickyTimers: map[string]*time.Timer{},
 	}
@@ -341,6 +352,13 @@ func (g *Gateway) handleGenerative(w http.ResponseWriter, r *http.Request, sess 
 	if err != nil {
 		if errors.Is(err, errHoldTimeout) {
 			g.writeNoSlot(w, g.queuePositionOrOne(sess.SID))
+			g.metrics.RecordRequest("", "503")
+			return
+		}
+		if errors.Is(err, errWatchdogClose) {
+			// v0.3.9 (п.2.2): сторож закрыл удержанный запрос — кодер
+			// получает 503 + Retry-After: 1 и повторит.
+			g.writeWatchdog503(w)
 			g.metrics.RecordRequest("", "503")
 			return
 		}
@@ -707,6 +725,52 @@ func (g *Gateway) ReleaseOnGone(sid, reason string) {
 // Wake — разбудить ждущих слота (удержание): вызывается планировщиком,
 // когда он выдал аренду или снял её.
 func (g *Gateway) Wake() { g.wake() }
+
+// heldCloseRegister — канал закрытия удержанного запроса sid (v0.3.9,
+// п.2.2). Возвращает канал; select в holdPass закрывает запрос по его
+// сигналу. Одновременно держится один активный удерживаемый запрос.
+func (g *Gateway) heldCloseRegister(sid string) chan struct{} {
+	ch := make(chan struct{})
+	g.hcMu.Lock()
+	g.heldClose[sid] = ch
+	g.hcMu.Unlock()
+	return ch
+}
+
+// heldCloseDec — снять канал закрытия (запрос завершил удержание).
+func (g *Gateway) heldCloseDec(sid string) {
+	g.hcMu.Lock()
+	delete(g.heldClose, sid)
+	g.hcMu.Unlock()
+}
+
+// CloseHeldWatchdog — v0.3.9 (п.2.2): закрыть удержанный HTTP-запрос
+// кодера (сторож: выдача аренды не удалась за тик). Возвращает true,
+// если запрос был в удержании и получил сигнал 503; false — запрос уже
+// завершён (аренда выдана / таймаут / клиент ушёл).
+func (g *Gateway) CloseHeldWatchdog(sid string) bool {
+	g.hcMu.Lock()
+	ch, ok := g.heldClose[sid]
+	if ok {
+		delete(g.heldClose, sid)
+	}
+	g.hcMu.Unlock()
+	if !ok {
+		return false
+	}
+	close(ch)
+	return true
+}
+
+// writeWatchdog503 — v0.3.9 (п.2.2): удержанный запрос закрыт сторожем
+// (выдача не удалась) — кодеру 503 + Retry-After: 1, тело OpenAI-формата
+// (кодер повторит запрос).
+func (g *Gateway) writeWatchdog503(w http.ResponseWriter) {
+	w.Header().Set("Retry-After", "1")
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusServiceUnavailable)
+	fmt.Fprint(w, `{"error":{"message":"runpilot: watchdog closed held request, no slot granted, retry","type":"server_error","code":"runpilot_watchdog_stuck"}}`)
+}
 
 // setLastRequestEnd — lease.last_request_end (раздел 6 ТЗ).
 func (g *Gateway) setLastRequestEnd(leaseID int64, at time.Time) {

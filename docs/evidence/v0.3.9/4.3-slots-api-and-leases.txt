@@ -1,0 +1,21 @@
+П.4.3 — Слоты сервера: (a) API PATCH slots=2 -> GET=2 -> рестарт координатора -> GET=2 (персистентность через
+БД); (b) планировщик: slots 1->2 выдаёт 2 одновременные аренды (S1+S2). -race.
+
+$ date -u '+%Y-%m-%dT%H:%M:%SZ'
+2026-12-01T00:47:19Z
+
+### 4.3a — API: PATCH slots=2 -> GET=2 -> restart coordinator -> GET=2 (persist across restart)
+$ go test -race -count=1 -run 'TestServerSlotsPersistAcrossRestart' -v ./internal/api/
+=== RUN   TestServerSlotsPersistAcrossRestart
+--- PASS: TestServerSlotsPersistAcrossRestart (0.35s)
+PASS
+ok  	runpilot/internal/api	1.364s
+EXIT=0
+
+### 4.3b — scheduler: slots 1->2 выдаёт 2 одновременные аренды
+$ go test -race -count=1 -run 'TestApplyWhenServerSlots' -v ./internal/scheduler/
+=== RUN   TestApplyWhenServerSlots
+--- PASS: TestApplyWhenServerSlots (0.53s)
+PASS
+ok  	runpilot/internal/scheduler	1.543s
+EXIT=0

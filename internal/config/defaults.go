@@ -234,6 +234,9 @@ func Defaults() *Config {
 			MaxInputKB:    64,
 			MinQuoteChars: 8,
 		},
+		Watchdog: Watchdog{
+			StuckSec: 120,
+		},
 		Browser: Browser{
 			ChromePath:         "/usr/bin/google-chrome",
 			XvfbPath:           "/usr/bin/Xvfb",

@@ -43,6 +43,7 @@ func classAndConstraint(sess store.SessionRecord) (model.QueueClass, model.Const
 //  4. слота нет → удержание до gateway.hold_max_sec; таймаут →
 //     errHoldTimeout (запись остаётся: held_request=false, mode=resume).
 func (g *Gateway) resolvePass(ctx context.Context, sess store.SessionRecord) (*leaseDecision, error) {
+	released := false
 	// Правила 1–2: действующая аренда.
 	if lease, err := g.st.LeaseGet(sess.SID); err == nil {
 		srv := g.servers.ByName(lease.Server)
@@ -61,6 +62,7 @@ func (g *Gateway) resolvePass(ctx context.Context, sess store.SessionRecord) (*l
 		// Сервера больше нет в конфигурации: аренда не пригодна,
 		// переходим к захвату нового слота.
 		_ = g.st.LeaseRelease(sess.SID, releaseReasonServerDown, g.clk.Now())
+		released = true
 		g.wake()
 	}
 
@@ -73,6 +75,9 @@ func (g *Gateway) resolvePass(ctx context.Context, sess store.SessionRecord) (*l
 
 	// Правило 4: удержание. v0.3.0 B6: если все подходящие серверы спят —
 	// попытаться разбудить (wake_url) и держать запрос в очереди.
+	if released {
+		g.revokeNoSlot(sess)
+	}
 	g.wakeSleeping(ctx, class)
 	return g.holdPass(ctx, sess, class, constraint, nil)
 }
@@ -105,12 +110,28 @@ func (g *Gateway) migratePass(ctx context.Context, sess store.SessionRecord,
 		_ = g.st.SetSessionMigratedFrom(sess.SID, failed.Cfg.Name)
 		return &leaseDecision{server: srv, lease: lease, migrated: true}, nil
 	}
+	if decision.lease != nil {
+		g.revokeNoSlot(sess)
+	}
 	d, err := g.holdPass(ctx, sess, class, constraint, exclude)
 	if err != nil {
 		return nil, err
 	}
 	d.migrated = true
 	return d, nil
+}
+
+// revokeNoSlot — v0.3.9 (инвариант: RUNNING/DISPATCHING без аренды не
+// остаётся): аренда сессии снята (сервер из конфига / отказ апстрима),
+// нового слота нет — запрос идёт в удержание. Штатный переход по
+// автомату: RUNNING → DETACHED (ре-выдача — RESUME-записью, которую
+// создаёт удержание/планировщик), DISPATCHING → QUEUED (запись,
+// поставленная до выдачи, сохраняется).
+func (g *Gateway) revokeNoSlot(sess store.SessionRecord) {
+	switch sess.State {
+	case model.SessionRunning, model.SessionDispatching:
+		g.applySessionEvent(sess, model.EvLeaseRevoked)
+	}
 }
 
 // pickServers — кандидаты в порядке приоритета с учётом pin/prefer.
@@ -178,6 +199,9 @@ func (g *Gateway) holdPass(ctx context.Context, sess store.SessionRecord,
 	g.log.Info("gateway: удержание началось", "sid", sess.SID, "hold_max_sec", g.cfg.Gateway.HoldMaxSec)
 	wake := g.subscribeWake()
 	defer g.unsubscribeWake(wake)
+	// v0.3.9 (п.2.2): канал закрытия — сторож закрывает удержанный запрос
+	// (503 + Retry-After), если выдача аренды не удалась.
+	closeCh := g.heldCloseRegister(sess.SID)
 	timer := time.NewTimer(time.Duration(g.cfg.Gateway.HoldMaxSec) * time.Second)
 	defer timer.Stop()
 
@@ -206,6 +230,15 @@ func (g *Gateway) holdPass(ctx context.Context, sess store.SessionRecord,
 			return nil, errHoldTimeout
 		case <-wake:
 			// Слот мог освободиться (LEASE_GRANT планировщика) — проверять заново.
+		case <-closeCh:
+			// v0.3.9 (п.2.2): сторож не выдал аренду за тик — запрос
+			// кодера получает ответ 503 + Retry-After (кодер повторит).
+			// Запись остаётся held (повторный запрос удержится заново).
+			g.heldCloseDec(sess.SID)
+			g.metrics.RecordHold(float64(heldMS()) / msToSec)
+			g.log.Info("gateway: удержание закрыто сторожем (503)", "sid", sess.SID, "held_ms", heldMS())
+			_ = g.st.RequestError(sess.SID, "WATCHDOG_STUCK", g.clk.Now(), heldMS())
+			return nil, errWatchdogClose
 		}
 	}
 }

@@ -1,0 +1,13 @@
+П.1.2 — TOOL_TIMEOUT считается от max(last_request_end, lease.granted_at), только после >=1 запроса.
+Тест: TestToolTimeoutHeldGrant, TestInvariantToolTimeout (internal/scheduler). -race.
+
+$ date -u '+%Y-%m-%dT%H:%M:%SZ'
+2026-12-01T00:46:13Z
+$ go test -race -count=1 -run 'TestToolTimeoutHeldGrant|TestInvariantToolTimeout' -v ./internal/scheduler/
+=== RUN   TestInvariantToolTimeout
+--- PASS: TestInvariantToolTimeout (0.46s)
+=== RUN   TestToolTimeoutHeldGrant
+--- PASS: TestToolTimeoutHeldGrant (0.50s)
+PASS
+ok  	runpilot/internal/scheduler	1.984s
+EXIT=0

@@ -365,6 +365,19 @@ func (s *Server) mediaProbeAllowed(name string, current, wanted []string) error 
 	for _, m := range current {
 		cur[m] = true
 	}
+	// Новая модальность (есть в wanted, нет в current) — та, что требует PASS
+	// медиа-проб. Если новых нет (список не меняется или только снимается),
+	// пробы не нужны: иначе обычный save (веб всегда шлёт input_modalities,
+	// включая пустой список) блокировался MODALITY_NO_PASS «не выполнялись».
+	var fresh []string
+	for _, m := range wanted {
+		if !cur[m] {
+			fresh = append(fresh, m)
+		}
+	}
+	if len(fresh) == 0 {
+		return nil
+	}
 	s.probeMu.Lock()
 	defer s.probeMu.Unlock()
 	res, ok := s.mediaProbes[name]

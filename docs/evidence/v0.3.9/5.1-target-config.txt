@@ -1,0 +1,28 @@
+ТЗ v0.3.9, п.5.1 — telegram-цель: chat_id -1004292530645, thread_id 1.
+
+Координатор работает на vzu5-wall (эта машина). Конфиг:
+~/.config/runpilot/config.yaml → секция notify.telegram:
+
+  notify:
+      telegram:
+          bot_token_env: RUNPILOT_TG_TOKEN
+          targets:
+              - chat_id: -1004292530645
+                thread_id: 1
+          allowed_user_ids:
+              - 187636719
+          coalesce_sec: 10
+
+Сверка с живым (рабочим) значением через `runpilot doctor` (doctor грузит
+рабочий конфиг из БД поверх YAML):
+  $ /tmp/runpilot doctor --config /home/user/.config/runpilot/config.yaml
+  ...
+  PASS notify_targets — 1 целей
+  (effective_config строка) notify.telegram.targets=[{"ChatID":-1004292530645,"ThreadID":1}]
+
+→ цель на месте: chat_id -1004292530645, thread_id 1 (General-тема;
+  thread_id 0/1 → поле message_thread_id в Bot API не отправляется, см.
+  internal/notify/forum.go sendAll/editAll и TestForum_ThreadIDOmittedForGeneral).
+
+Время (UTC): 2026-12-01T02:03:30Z
+Итог: PASS
