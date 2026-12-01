@@ -1,0 +1,54 @@
+ТЗ v0.3.9, п.9 — 30-min проверка рабочей системы после выката.
+
+Метод: каждые 60 с (30 замеров, 03:43:20Z→04:12:22Z) проверяли:
+  - systemctl --user is-active runpilot
+  - MainPID не изменился (нет crash-рестарта)
+  - /api/v1/state отвечает (active_leases, sessions)
+После окна: число новых ERROR/WARN в coordinator.log + watchdog-события.
+Реальный трафик моxhome/botboss API-клиентов шёл в фоне (al 0↔1).
+
+Вывод (verbatim, /tmp/check30.out):
+### S9 30-min working-system check (post-deploy)
+### start: 2026-12-01T03:43:20Z
+### baseline PID=697652 sha256=3e1ab13ddd67242719e6f12eb2c75fc5f57ca6f63d71cde52da56ed1860360b5 logline=1460
+[03:43:20Z sample 1/30] ok pid=697652 al=1 n=6
+[03:44:21Z sample 2/30] ok pid=697652 al=1 n=6
+[03:45:21Z sample 3/30] ok pid=697652 al=1 n=6
+[03:46:21Z sample 4/30] ok pid=697652 al=1 n=6
+[03:47:21Z sample 5/30] ok pid=697652 al=1 n=6
+[03:48:21Z sample 6/30] ok pid=697652 al=1 n=6
+[03:49:21Z sample 7/30] ok pid=697652 al=1 n=6
+[03:50:21Z sample 8/30] ok pid=697652 al=1 n=6
+[03:51:21Z sample 9/30] ok pid=697652 al=1 n=6
+[03:52:21Z sample 10/30] ok pid=697652 al=1 n=6
+[03:53:21Z sample 11/30] ok pid=697652 al=1 n=6
+[03:54:21Z sample 12/30] ok pid=697652 al=1 n=6
+[03:55:21Z sample 13/30] ok pid=697652 al=1 n=6
+[03:56:21Z sample 14/30] ok pid=697652 al=1 n=6
+[03:57:21Z sample 15/30] ok pid=697652 al=1 n=6
+[03:58:21Z sample 16/30] ok pid=697652 al=1 n=6
+[03:59:21Z sample 17/30] ok pid=697652 al=1 n=6
+[04:00:21Z sample 18/30] ok pid=697652 al=1 n=6
+[04:01:21Z sample 19/30] ok pid=697652 al=0 n=6
+[04:02:21Z sample 20/30] ok pid=697652 al=1 n=6
+[04:03:21Z sample 21/30] ok pid=697652 al=1 n=6
+[04:04:21Z sample 22/30] ok pid=697652 al=1 n=6
+[04:05:21Z sample 23/30] ok pid=697652 al=1 n=6
+[04:06:21Z sample 24/30] ok pid=697652 al=1 n=6
+[04:07:21Z sample 25/30] ok pid=697652 al=1 n=6
+[04:08:21Z sample 26/30] ok pid=697652 al=1 n=6
+[04:09:21Z sample 27/30] ok pid=697652 al=1 n=6
+[04:10:22Z sample 28/30] ok pid=697652 al=1 n=6
+[04:11:22Z sample 29/30] ok pid=697652 al=1 n=6
+[04:12:22Z sample 30/30] ok pid=697652 al=1 n=6
+### end: 2026-12-01T04:12:22Z
+### result: samples_failed=0/30  new_error_warn=0  watchdog_events=0
+### verdict: PASS
+CHECK30_EXIT=0
+
+Интерпретация: PID 697652 стабилен 30 мин (рестарта не было), API отвечает
+во всех 30 замерах, новых ERROR/WARN за окно 0, watchdog-репаров 0 (зависаний
+нет). al колеблется 0/1 — живые удержания/ход реальных API-клиентов.
+
+Время (UTC): 2026-12-01T04:12:22Z (конец окна)
+Итог: PASS

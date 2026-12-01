@@ -1,0 +1,41 @@
+ТЗ v0.3.9, п.9 — выкат v0.3.9 через гейты (без обходных путей).
+
+Состояние до выката: make check зелёный (9-makecheck-full.txt), кодом закоммичено
+(e7ca783), бинарник собран из чистого HEAD (vcs.modified=false).
+
+Гейт «0 активных аренд + 0 RUNNING/DISPATCHING/DETACHED»:
+  Перед выкатом гейт БЛОКИРОВАЛ (active_leases=2, RUNNING: BotBoss B, PartyPad —
+  удержанные LLM-запросы moxhome/botboss API-клиентов, п.8). По правилу ТЗ (остановиться
+  и сообщить) — ждали тихого окна (фоновый поллер /tmp/gatepoll.sh). Окно открылось
+  (active_leases=0, без блокирующих) → выкат выполнен. Гейт НЕ пропускали/не скипали.
+
+Выкат (verbatim, deploy/deploy-coordinator.sh ./runpilot):
+  гейт: active_leases=0 (http://100.95.195.40:8788)
+  vcs.revision: e7ca783217e72d27008a7ea001adfe46ee297c7d
+  vcs.modified: false
+  бэкап: /home/user/.local/bin/runpilot.bak-20261201T033021Z
+  бинарник: 3e1ab13ddd67242719e6f12eb2c75fc5f57ca6f63d71cde52da56ed1860360b5
+  dist_dir : /home/user/.local/share/runpilot/dist/runpilot (sha256 3e1ab13d…)
+  ИТОГ: PASS
+
+Примечание: в первом прогоне на чистом гейте (0 блокирующих) был шум
+  deploy/deploy-coordinator.sh: line 87: [: 0\n0: integer expression expected
+(баг счёта, введён в п.7.2; поведению не вредил). Исправлен отдельным коммитом
+ba18f7f — см. 9-deploy-gate-count-fix.txt. Повторный (чистый) прогейт без шума.
+
+Post-deploy здоровье:
+  systemctl --user is-active runpilot   → active
+  MainPID=697652  (запущен Tue Dec 1 03:30:51 2026, т.е. после выката)
+  go version -m /home/user/.local/bin/runpilot:
+      vcs.revision=e7ca783217e72d27008a7ea001adfe46ee297c7d
+      vcs.modified=false
+  sha256: 3e1ab13ddd67242719e6f12eb2c75fc5f57ca6f63d71cde52da56ed1860360b5
+  /api/v1/state: active_leases=0 sessions=6 (отвечает)
+
+p.5.3: проверочное Telegram-сообщение после выката → {"ok":true} HTTP 200
+  (см. 5.3-test-message.txt).
+
+30-min проверка рабочей системы: см. 9-30min-check.txt.
+
+Время (UTC): 2026-12-01T03:30:51Z (запуск нового процесса)
+Итог: PASS (выкат через гейты, без SKIP/RESTART_CMD-обхода)

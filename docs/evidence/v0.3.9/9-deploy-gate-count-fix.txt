@@ -1,0 +1,38 @@
+ТЗ v0.3.9, п.9 — fix бага счёта в гейте выката (deploy-coordinator.sh).
+
+Баг (введён в п.7.2):
+  BLOCKING_SESSIONS_COUNT="$(printf '%s' "$BLOCKING_SESSIONS" | grep -c . || echo 0)"
+`grep -c` печатает счётчик (0..N) И возвращает exit 1 при 0 совпадений. Поэтому в
+чистом случае (0 блокирующих) `|| echo 0` добавлял ВТОРОЙ 0 → значение "0\n0"
+→ `[ "0\n0" -gt 0 ]` → `[: integer expression expected` (line 87). Поведению не
+вредило (if→false → шёл дальше, гейт проходил), но это шум в критическом пути.
+
+Симптом в реальном выкате (9-deploy.txt, первый прогон):
+  гейт: active_leases=0 (http://100.95.195.40:8788)
+  deploy/deploy-coordinator.sh: line 87: [: 0
+  0: integer expression expected
+
+Исправление (коммит ba18f7f): убрать `|| echo 0`, добавить дефолт 0.
+  BLOCKING_SESSIONS_COUNT="$(printf '%s' "$BLOCKING_SESSIONS" | grep -c . 2>/dev/null)"
+  BLOCKING_SESSIONS_COUNT="${BLOCKING_SESSIONS_COUNT:-0}"
+
+Валидация 1 — изолированная логика счёта (verbatim):
+  input=[] count=0 -> PASS
+  input=[  ZQJ7KEGQAR BotBoss B RUNNING] count=1 -> BLOCK
+  input=[  A x RUNNING
+    B y DETACHED] count=2 -> BLOCK
+
+Валидация 2 — end-to-end mock /api/v1/state (0 блокирующих, компактный JSON),
+LEASE_GATE_ADDR на мок; COORD_BIN/COORD_SERVICE/DIST_DIR на временных путях (реальный
+координатор не тронут), RESTART_CMD НЕ задан (т.е. гейт реально прогоняется)
+(verbatim, гейт-строки):
+  гейт: active_leases=0 (http://127.0.0.1:18472)
+  vcs.modified: false
+  FAIL: рестарт mock-svc-notexist не удался        # ожидаемо: мок-сервиса нет
+  (строки «integer expression expected» — НЕТ)
+
+Вывод: чистый гейт (0 блокирующих) теперь проходит без шума; блокирующие
+(≥1 RUNNING/DISPATCHING/DETACHED) по-прежнему БЛОК. bash -n OK.
+
+Время (UTC): 2026-12-01T03:3x:xxZ
+Итог: PASS

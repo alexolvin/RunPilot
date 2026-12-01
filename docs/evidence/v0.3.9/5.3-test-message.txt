@@ -1,0 +1,18 @@
+ТЗ v0.3.9, п.5.3 — тестовое сообщение после деплоя.
+
+После выката v0.3.9 (PID 697652, e7ca783) отправлено проверочное Telegram-
+сообщение в настроенный цель (п.5.1: chat_id -1004292530645, thread_id 1) через
+API `POST /api/v1/settings/notify-test`.
+
+Команда (verbatim):
+  $ curl -sS -m 20 -X POST -H "Authorization: Bearer $TOKEN" \
+        "http://100.95.195.40:8788/api/v1/settings/notify-test"
+Вывод (verbatim):
+  {"ok":true}
+  HTTP=200
+
+HTTP 200 + {"ok":true} = проверочное сообщение доставлено в цель (нет NO_BOT
+503 и TG_ERROR 502) → notify-цель после деплоя работает.
+
+Время (UTC): 2026-12-01T03:3x:xxZ
+Итог: PASS
