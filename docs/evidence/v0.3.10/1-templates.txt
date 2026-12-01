@@ -1,0 +1,82 @@
+# п.1 — Тексты Telegram по именам (не по кодам)
+
+Дата: 2026-12-01 (UTC). Источники: templates.go (единый словарь всех 11 видов) +
+render на реальных данных стенда (тест TestStandDumpTemplates, //go:build stand,
+копия БД стенда, имена: сессия moxhome, узел vzu5-big:admin, серверы 3p14, vzu5).
+Сырой вывод теста: ниже, раздел «Сырой dump».
+
+## Таблица «вид → пример текста» (реальные данные стенда)
+
+| Вид | Пример текста (реально отрендерено) |
+|---|---|
+| PROMPT | moxhome — кодер ждёт подтверждения или выбора. (кнопка «Открыть»: https://vzu5-wall.tail46a65f.ts.net/#/sessions/api:moxhome) |
+| QUEUE_WAIT | moxhome ждёт в очереди 11 мин. Серверы: 3p14 — занят PartyPad, vzu5 — свободен (кнопка «Открыть»: …) |
+| NODE_OFFLINE | Узел vzu5-big:admin оффлайн. (кнопка «Открыть»: …) |
+| SERVER_DOWN | Сервер 3p14 DOWN. (кнопка «Открыть»: …) |
+| SLEEPING_WAIT | Сервер vzu5 спит — запрос moxhome в очереди. (кнопка «Открыть»: …) |
+| EXTERNAL_HOLD | Внешний процесс claude на узле vzu5-big:admin держит сервер уже 15 мин. |
+| UPDATE_REFUSED | Узел vzu5-big:admin отклонил обновление. (кнопка «Открыть»: …) |
+| CRIT | Критический сбой: oom-killer. Сессия moxhome. (кнопка «Открыть»: …) |
+| STALE_SNAPSHOT | Узел vzu5-big:admin: снимок панели устарел (90 с) — сессия moxhome в очереди. (кнопка «Открыть»: …) |
+| CAPTURE_FAILED | Узел vzu5-big:admin: capture-pane не удался (панель %42), сессия moxhome: tmux: no server running (кнопка «Открыть»: …) |
+| STUCK_SESSION | Сессия moxhome застряла: нет хода 30 мин. (кнопка «Открыть»: …) |
+
+Проверка по пункту задания:
+- Имя сессии и узла вместо 10-символьного Crockford-sid; голый sid — только
+  когда имя не удалось разрешить (render: name != "" ? name : sid).
+- Причина — словами («кодер ждёт подтверждения», «снимок панели устарел»,
+  «нет хода 30 мин»), без кодов состояний.
+- Веб-ссылка = inline-кнопка «Открыть» (reply_markup url_button), не голый URL.
+- Все шаблоны — в одном файле: internal/notify/templates.go.
+
+## Сырой dump (TestStandDumpTemplates, PASS)
+
+=== RUN   TestStandDumpTemplates
+данные стенда: сессия moxhome (api:moxhome, узел vzu5-big:admin); серверы: 3p14, vzu5
+
+### PROMPT
+moxhome — кодер ждёт подтверждения или выбора.
+(кнопка «Открыть»: https://vzu5-wall.tail46a65f.ts.net/#/sessions/api:moxhome)
+
+### QUEUE_WAIT
+moxhome ждёт в очереди 11 мин. Серверы: 3p14 — занят PartyPad, vzu5 — свободен
+(кнопка «Открыть»: https://vzu5-wall.tail46a65f.ts.net/#/sessions/api:moxhome)
+
+### NODE_OFFLINE
+Узел vzu5-big:admin оффлайн.
+(кнопка «Открыть»: https://vzu5-wall.tail46a65f.ts.net/#/nodes/vzu5-big:admin)
+
+### SERVER_DOWN
+Сервер 3p14 DOWN.
+(кнопка «Открыть»: https://vzu5-wall.tail46a65f.ts.net/#/servers/3p14)
+
+### SLEEPING_WAIT
+Сервер vzu5 спит — запрос moxhome в очереди.
+(кнопка «Открыть»: https://vzu5-wall.tail46a65f.ts.net/#/servers/vzu5)
+
+### EXTERNAL_HOLD
+Внешний процесс claude на узле vzu5-big:admin держит сервер уже 15 мин.
+
+### UPDATE_REFUSED
+Узел vzu5-big:admin отклонил обновление.
+(кнопка «Открыть»: https://vzu5-wall.tail46a65f.ts.net/#/nodes/vzu5-big:admin)
+
+### CRIT
+Критический сбой: oom-killer. Сессия moxhome.
+(кнопка «Открыть»: https://vzu5-wall.tail46a65f.ts.net/#/sessions/api:moxhome)
+
+### STALE_SNAPSHOT
+Узел vzu5-big:admin: снимок панели устарел (90 с) — сессия moxhome в очереди.
+(кнопка «Открыть»: https://vzu5-wall.tail46a65f.ts.net/#/sessions/api:moxhome)
+
+### CAPTURE_FAILED
+Узел vzu5-big:admin: capture-pane не удался (панель %42), сессия moxhome: tmux: no server running
+(кнопка «Открыть»: https://vzu5-wall.tail46a65f.ts.net/#/sessions/api:moxhome)
+
+### STUCK_SESSION
+Сессия moxhome застряла: нет хода 30 мин.
+(кнопка «Открыть»: https://vzu5-wall.tail46a65f.ts.net/#/sessions/api:moxhome)
+
+--- PASS: TestStandDumpTemplates (0.03s)
+PASS
+ok  	runpilot/internal/notify	0.035s

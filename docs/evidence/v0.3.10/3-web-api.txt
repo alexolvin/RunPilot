@@ -1,0 +1,95 @@
+# п.3 — Настройка Telegram из веба: путь стенда и API-ответы
+
+Дата: 2026-12-01 (UTC). Стенд: /tmp/tgstand (свой координатор v0.3.10 на
+127.0.0.1:18092-18094, БД /tmp/tgstand/runpilot.db), реальный токен бота из
+~/.config/runpilot/env, реальные Telegram-цели. Веб: http://127.0.0.1:18094.
+Драйвер: headless Chrome (go-rod), скрипт /tmp/tgstand/main.go.
+
+## Путь стенда (по пункту задания): пусто → токен → найти чаты → цель → тестовое сообщение
+
+Фаза 1 (ПУСТО → токен), из вывода драйвера:
+```
+STATUS-EMPTY: не задан
+screenshot: tg-empty-390.png
+screenshot: tg-empty-1280.png
+STATUS-AFTER-TOKEN: токен сохранён (write-only)
+CHECK-TOKEN: I am RunPilot (@IamRunPilot_bot)
+screenshot: tg-token-1280.png
+```
+- Токен write-only: поле в форме, статус «не задан» → после сохранения
+  «задан, …Z68c — из настроек»; GET настроек возвращает маску, не сам токен.
+- «Проверить токен» → getMe → «Бот: I am RunPilot (@IamRunPilot_bot)».
+- Изменение применилось БЕЗ рестарта координатора (статус переключился на
+  «из настроек» вживую, бот сразу стал опрашиваться с токен из БД).
+
+Фаза 2 (НАЙТИ ЧАТЫ → цель → тестовое сообщение), вывод драйвера 2026-12-01:
+```
+STATUS-FROM-SETTINGS: задан, …last4 — из настроек (без рестарта)
+FIND-CHATS: выбран MyTargets (-1004292530645, 1)
+TARGETS: сохранены из найденного чата
+CHECK-TARGET: сообщение доставлено
+screenshot: tg-target-1280.png
+ALLOWED: 187636719 сохранён
+screenshot: tg-final-390.png
+screenshot: tg-final-1280.png
+SUMMARY: {"allowed_saved":"187636719","check_target":"доставлено","check_token":"см. CHECK-TOKEN (phase 1)","empty":"не задан","token_saved":"write-only, «задан, …last4 — из настроек»"}
+```
+- «Найти чаты»: бот запомнил группу из /myid (команда боту в топике; в
+  приватном режиме группы бот видит команды/упоминания). Нажатие на строку
+  в списке заполнило строку цели; топик 0 → General → 1.
+- «Проверить» по цели: тестовое сообщение доставлено (см. raw ниже).
+- allowed_user_ids: 187636719 сохранён (подсказка «напишите боту /myid» —
+  бот ответил user_id в личку).
+
+## API-ответы (зафиксированы после фазы 2)
+
+### GET /api/v1/notifications/telegram/status
+```json
+{"set":true,"last4":"Z68c","source":"settings"}
+```
+
+### POST /api/v1/notifications/telegram/find-chats
+```json
+{"chats":[{"chat_id":-1004292530645,"thread_id":0,"name":"MyTargets"}]}
+```
+(т.е. бот реально запомнил группу из getUpdates — до этой правки «Найти
+чаты» всегда был пустым: pollButtons глотал апдейты не запоминая чаты;
+правка — rememberChat/rememberMessage/rememberCallback, internal/notify/forum.go)
+
+### POST /api/v1/notifications/telegram/check-target (chat -1004292530645, topic 1)
+```json
+{"ok":true}
+```
+(реальное тестовое сообщение ушло в топик General группы MyTargets)
+
+### GET /api/v1/settings → notify.telegram.* (токен маскирован, правый верхний срез)
+```json
+{
+  "notify.telegram.allowed_user_ids": [187636719],
+  "notify.telegram.chat_ids": null,
+  "notify.telegram.external_hold_warn_sec": 900,
+  "notify.telegram.kinds": ["PROMPT","QUEUE_WAIT","NODE_OFFLINE","SERVER_DOWN","SLEEPING_WAIT","EXTERNAL_HOLD","UPDATE_REFUSED","CRIT","STALE_SNAPSHOT","CAPTURE_FAILED","STUCK_SESSION"],
+  "notify.telegram.min_turn_sec": 60,
+  "notify.telegram.queue_wait_warn_sec": 600,
+  "notify.telegram.remind_every_min": 15,
+  "notify.telegram.targets": [{"chat_id": -1004292530645, "name": "MyTargets", "thread_id": 1}],
+  "notify.telegram.token": "задан, …Z68c"
+}
+```
+(все 11 kinds + remind_every_min — часть панели: чекбоксы видов и напоминания
+настраиваются в блоке; targets — через блок Telegram, не через общую сетку)
+
+## Скриншоты (в этом каталоге, 390 и 1280 px)
+- tg-empty-390.png / tg-empty-1280.png — пустое состояние («не задан»)
+- tg-token-1280.png — токен сохранён (write-only), getMe
+- tg-target-1280.png — цель из «Найти чаты» сохранена, «сообщение доставлено»
+- tg-final-390.png / tg-final-1280.png — финал: цель + allowed_user_ids
+
+## Найденные по пути дефекты (исправлены, вошли в v0.3.10)
+1. settings-telegram.js: лишняя скобка `))` в тернарном «Найти чаты» →
+   SyntaxError ломала ВСЮ SPA (динамический import падал, #app пустой).
+   Найдено в реальном браузере (go-rod) по цепочке app.js → pages.js →
+   settings.js → settings-telegram.js.
+2. internal/notify/forum.go: pollButtons не запоминал чаты из getUpdates →
+   «Найти чаты» всегда пуст. Добавлены rememberChat/rememberMessage/
+   rememberCallback (чаты с ID<0; из сообщений и callback'ов, с темой).

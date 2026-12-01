@@ -639,6 +639,44 @@ func (f *Forum) FindChats(ctx context.Context) ([]FoundChat, error) {
 	return out, nil
 }
 
+// rememberChat — запоминает группу/тему из getUpdates (для «Найти чаты»).
+// Частные чаты (ID > 0) не запоминаем: цель — группы/форумы.
+func (f *Forum) rememberChat(chatID, threadID int64, name string) {
+	if chatID > 0 {
+		return
+	}
+	f.chatsMu.Lock()
+	defer f.chatsMu.Unlock()
+	for _, c := range f.chats {
+		if c.ChatID == chatID && c.ThreadID == threadID {
+			return
+		}
+	}
+	f.chats = append(f.chats, FoundChat{ChatID: chatID, ThreadID: threadID, Name: name})
+}
+
+func (f *Forum) rememberMessage(m *tgMessageIn) {
+	if m == nil || m.Chat == nil {
+		return
+	}
+	var thread int64
+	if m.MessageThreadID != nil {
+		thread = *m.MessageThreadID
+	}
+	f.rememberChat(m.Chat.ID, thread, m.Chat.Title)
+}
+
+func (f *Forum) rememberCallback(cb *tgCallbackQuery) {
+	if cb == nil || cb.FromChat == nil {
+		return
+	}
+	var thread int64
+	if cb.MessageThreadID != nil {
+		thread = *cb.MessageThreadID
+	}
+	f.rememberChat(cb.FromChat.ID, thread, cb.FromChat.Title)
+}
+
 // HandleMyID — бот отвечает user его числовым ID (на /myid).
 func (f *Forum) HandleMyID(ctx context.Context, userID int64) error {
 	f.reload()
@@ -689,9 +727,11 @@ func (f *Forum) pollButtons(ctx context.Context) {
 			offset = up.UpdateID + 1
 			switch {
 			case up.CallbackQuery != nil:
+				f.rememberCallback(up.CallbackQuery)
 				f.handleCallback(ctx, up.CallbackQuery)
-			case up.Message != nil && up.Message.From != nil:
-				if trimText(up.Message.Text) == "/myid" {
+			case up.Message != nil:
+				f.rememberMessage(up.Message)
+				if up.Message.From != nil && trimText(up.Message.Text) == "/myid" {
 					_ = f.HandleMyID(ctx, up.Message.From.ID)
 				}
 			}

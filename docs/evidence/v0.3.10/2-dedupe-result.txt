@@ -1,0 +1,85 @@
+# п.2 — Повторы: одно событие = одно сообщение + напоминания + одна правка
+
+Дата: 2026-12-01 (UTC).
+
+## Тест виртуальных часов (50 минут)
+
+Тест: internal/notify/stand_dedupe_test.go (TestStandDedupeRawCalls, //go:build stand).
+Виртуальные часы, реальная цель стенда (-1004292530645, топик 1 = General,
+для неё message_thread_id по конвенции Telegram не передаётся), сессия
+PhoneBroker (KRTTWE7BDE) в очереди 11 мин.
+
+Таймлайн (t0 — первое сообщение):
+- t0     sendMessage  «PhoneBroker (vzu5-wall:user) ждёт в очереди 11 мин.» + кнопка «Открыть»
+- t0+15  sendMessage  «Всё ещё: PhoneBroker ждёт в очереди, уже 15 мин.» (ответ на первое, reply_to_message_id=42)
+- t0+30  sendMessage  «Всё ещё: … уже 30 мин.» (reply)
+- t0+45  sendMessage  «Всё ещё: … уже 45 мин.» (reply)
+- t0+50  editMessageText первого сообщения → «✔ решено через 50 мин» (одна правка)
+- t0+65  — (условие снято: новых сообщений нет, правок нет)
+
+Итог: ровно 1 первичное сообщение + 3 напоминания (каждые
+notify.telegram.remind_every_min=15) + 1 правка. Всего API-вызовов: 5.
+Assert'ы теста: sendMessage=4, editMessageText=1, total=5 — PASS.
+
+Сырые вызовы API (telegram sendMessage/editMessageText, тело запроса):
+docs/evidence/v0.3.10/2-raw-api-calls.jsonl (5 строк, seq 1..5).
+
+Поведение, проверенное пунктом задания:
+- Условие держится → новых сообщений/правок нет (активное событие живёт в
+  map, а не в окне таймера).
+- Напоминание = ответ (reply) на ПЕРВОЕ сообщение каждые 15 мин:
+  «Всё ещё: <суть>, уже N мин».
+- Условие снято → первое сообщение отредактировано ОДИН РАЗ:
+  «✔ решено через N мин».
+
+## Откуда был повтор каждые ~15 с в v0.3.9 (механизм)
+
+Файл: internal/notify/forum.go, v0.3.9 (tag v0.3.9, commit 53bc429),
+функция coalesceSend, строки 181–205:
+
+```go
+func (f *Forum) coalesceSend(ctx context.Context, kind, text, sid, server string) {
+	key := kind + "|" + sid + "|" + server
+	...
+	if f.coalesce > 0 {
+		if id, ok := f.lastMsg[key]; ok {
+			f.editAll(ctx, id, text)   // в окне — правим
+			return
+		}
+	}
+	id, err := f.sendAll(ctx, text)    // вне окна — НОВОЕ сообщение
+	...
+	if f.coalesce > 0 && id > 0 {
+		f.lastMsg[key] = id
+		go func() {
+			time.Sleep(f.coalesce)
+			f.mu.Lock()
+			delete(f.lastMsg, key)   // строка 201: ключ удаляется через coalesce сек
+			f.mu.Unlock()
+		}()
+	}
+}
+```
+
+Механизм повтора:
+1. t0: событие → sendMessage; lastMsg[key] записан, запущен goroutine
+   time.Sleep(coalesce) → delete(f.lastMsg, key).
+2. Окно коалесценции — ФИКСИРОВАННЫЙ таймер от момента отправки, а не
+   «пока условие активно». По истечении coalesce ключ стирался, даже если
+   условие (запрос в очереди) всё ещё держалось.
+3. Повторные проверки идут по тиковому опросу очереди с периодом
+   queueWaitTickSec = 15 (internal/notify/consts.go:18, v0.3.9).
+4. В живом конфиге (~/..config/runpilot/config.yaml, строка 38, бэкап
+   config.yaml.bak-v0.3.10) было `coalesce_sec: 10` — МЕНЬШЕ периода тика 15.
+   Поэтому: t0 — сообщение; t0+10 — ключ стёрт; t0+15 — тик видит ключ
+   отсутствующим → НОВОЕ sendMessage. И так каждые 15 с, пока условие
+   живёт: «повтор каждые ~10–15 с».
+5. Даже с дефолтом defaultCoalesceSec=60 (consts.go:12) окно истекало:
+   событие в очереди 10+ мин давало ~40 новых сообщений вместо одного.
+
+Правка в v0.3.10:
+- coalesce_sec убран из конфига (в живом конфиге строка удалена, бэкап
+  сохранён).
+- Активные события живут в map до снятия условия (нет таймера-истечения);
+  внутри условия — только периодические напоминания-ответы
+  (remind_every_min, по умолчанию 15) и одна правка при снятии.

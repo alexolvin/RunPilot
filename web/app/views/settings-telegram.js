@@ -236,7 +236,7 @@ export function TelegramPanel({ current, onSaved }) {
                 onClick=${() => pickChat(c)}>
                 ${c.name || String(c.chat_id)}${c.topic_title ? ' — ' + c.topic_title : ''}
                 <span style=${MUTE}> (${c.chat_id}, ${c.thread_id || 1})</span>
-              </button>`)) : html`<div style=${MUTE}>${T.settings.tgFindChatsEmpty}</div>`}
+              </button>`) : html`<div style=${MUTE}>${T.settings.tgFindChatsEmpty}</div>`}
           </div>` : null}
         </div>
       </div>
