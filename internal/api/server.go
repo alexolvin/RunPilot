@@ -22,6 +22,7 @@ import (
 	"runpilot/internal/gateway"
 	"runpilot/internal/model"
 	"runpilot/internal/monitor"
+	"runpilot/internal/notify"
 	"runpilot/internal/proto"
 	"runpilot/internal/scheduler"
 	"runpilot/internal/sid"
@@ -84,6 +85,11 @@ type Server struct {
 	// notifyTestFn — «Отправить проверочное сообщение» (v0.3.0 Этап 1): вызов
 	// Forum.TestMessage. Ставится из serve.go; nil (тесты/нет бота) → 503.
 	notifyTestFn func(context.Context) error
+
+	// notifyForum — движок Telegram-уведомлений (v0.3.10): статус токена,
+	// проверка токена/цели, «Найти чаты». Ставится из serve.go; nil (тесты)
+	// → 503 NO_BOT.
+	notifyForum *notify.Forum
 
 	// gw — шлюз: при GONE отменяет идущие запросы sid и снимает аренду
 	// ТОЛЬКО после inflight(sid)=0. Ставится из serve.go; nil (тесты) →
@@ -318,6 +324,10 @@ func (s *Server) SetExecRootsPusher(p *ExecRootsPusher) { s.execRootsPusher = p 
 // SetNotifyTest — «Отправить проверочное сообщение» (v0.3.0 Этап 1): функция
 // Forum.TestMessage. Ставится из serve.go, когда бот поднят.
 func (s *Server) SetNotifyTest(fn func(context.Context) error) { s.notifyTestFn = fn }
+
+// SetNotifyForum — движок Telegram-уведомлений (v0.3.10, п.3): статус
+// токена, check-token, check-target, find-chats. Ставится из serve.go.
+func (s *Server) SetNotifyForum(f *notify.Forum) { s.notifyForum = f }
 
 // SetGateway — шлюз для снятия аренды при GONE (отмена идущих запросов +
 // аренда после inflight(sid)=0). Вызывается из serve.go.
@@ -558,6 +568,11 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/v1/settings/import", s.handleSettingsImport)
 	// v0.3.0 Этап 1: «Настройки → Уведомления → Отправить проверочное сообщение».
 	mux.HandleFunc("POST /api/v1/settings/notify-test", s.handleNotifyTest)
+	// v0.3.10 (п.3): полная настройка Telegram из веба.
+	mux.HandleFunc("GET /api/v1/notifications/telegram/status", s.handleTgStatus)
+	mux.HandleFunc("POST /api/v1/notifications/telegram/check-token", s.handleTgCheckToken)
+	mux.HandleFunc("POST /api/v1/notifications/telegram/check-target", s.handleTgCheckTarget)
+	mux.HandleFunc("POST /api/v1/notifications/telegram/find-chats", s.handleTgFindChats)
 	// v2 (раздел 12): командная строка — общий разбор веб/Telegram.
 	mux.HandleFunc("POST /api/v1/command", s.handleCommand)
 	mux.HandleFunc("GET /api/v1/command/complete", s.handleCommandComplete)

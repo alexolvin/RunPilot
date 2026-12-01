@@ -144,6 +144,13 @@ func newServeCmd() *cobra.Command {
 			if err := st.LoadWorkingInto(cfg); err != nil {
 				return fmt.Errorf("serve: настройки из БД: %w", err)
 			}
+			// v0.3.10 (п.4): рабочие значения Telegram (токен из env, цель,
+			// допущенные user_id) сеются в БД один раз (idempotent).
+			if seeded, err := st.SeedTelegramWorking(cfg, clk.Now()); err != nil {
+				return fmt.Errorf("serve: seed настроек Telegram: %w", err)
+			} else if seeded {
+				log.Info("serve: рабочие значения Telegram перенесены в БД (миграция)")
+			}
 			if servers, err := st.ListServers(); err != nil {
 				return fmt.Errorf("serve: серверы из БД: %w", err)
 			} else if len(servers) > 0 {
@@ -377,12 +384,15 @@ func newServeCmd() *cobra.Command {
 			go mon.Run(ctx)              // Э6: health + /metrics + ext
 			go hub.StartPinger(ctx, log) // Э6: ping координатор→узел
 			go srv.RetentionLoop(ctx)    // retention.*: очистка хранилища (раздел 14)
-			// v0.3.0 Этап 1: Telegram-форум (канал уведомлений). Токен в
-			// env → поднимается; иначе деградирует до логирования (как раньше).
-			if forum, ok := notify.NewForum(cfg.Notify.Telegram, st, srv.Executor(), log); ok {
-				srv.SetNotifyTest(forum.TestMessage) // Настройки → Уведомления → тест
-				go forum.Run(ctx)
-			}
+			// v0.3.0 Этап 1: Telegram-форум (канал уведомлений). v0.3.10:
+			// токен — из БД (секретная настройка) или env; настройки
+			// перечитываются без рестарта. Токен не задан — деградирует до
+			// логирования (веб покажет «не задан»).
+			forum := notify.NewForum(st, srv.Executor(),
+				cfg.Notify.Telegram.BotTokenEnv, cfg.Web.PublicURL, clk, log)
+			srv.SetNotifyTest(forum.TestMessage) // Настройки → Уведомления → тест
+			srv.SetNotifyForum(forum)            // v0.3.10: статус/проверки/«Найти чаты»
+			go forum.Run(ctx)
 			// v2 2.5: встроённый узел (embedded_node=true) — сессии хоста
 			// координатора видны без отдельного runpilot-node (внутренний транспорт).
 			if cfg.Coordinator.EmbeddedNode {

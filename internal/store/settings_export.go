@@ -46,6 +46,8 @@ func (s *Store) ExportSettings() ([]byte, error) {
 		}
 		m[p] = x
 	}
+	// v0.3.10 (п.3): секретные значения в экспорте маскируются.
+	config.MaskSecret(m)
 	return yaml.Marshal(SettingsExport{Settings: m, Servers: servers})
 }
 
@@ -68,6 +70,14 @@ func (s *Store) ImportSettings(data []byte, dryRun bool, author string, now time
 	cfg := config.Defaults()
 	snap := make(map[string]json.RawMessage, len(exp.Settings))
 	for p, v := range exp.Settings {
+		// v0.3.10 (п.3): маскированное секретное значение («не задан» /
+		// «задан, …XXXX») — no-op: токен при импорте не меняется.
+		if s, ok := v.(string); ok && config.IsMaskedValue(s) {
+			f, known := config.ByPath(p)
+			if known && f.Secret {
+				continue
+			}
+		}
 		d, err := json.Marshal(v)
 		if err != nil {
 			return nil, fmt.Errorf("store: import: %s: %w", p, err)

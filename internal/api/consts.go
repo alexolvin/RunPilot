@@ -32,6 +32,9 @@ const (
 	statsDefaultHours = 24
 	// peekDefault — количество записей по умолчанию в /peek.
 	peekDefault = 40
+	// tgTokenTail — сколько последних символов токена показывать в
+	// /notifications/telegram/status (v0.3.10, п.3).
+	tgTokenTail = 4
 	// settingsRevisionsLimit — сколько ревизий настроек вернуть списком.
 	settingsRevisionsLimit = 100
 	// journalDefaultPageSize — страница журнала при unset web.page_size.

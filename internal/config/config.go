@@ -49,11 +49,11 @@ type Config struct {
 	Web         Web         `yaml:"web"`
 	Log         Log         `yaml:"log"`
 	// v2 (раздел 4.2): новые рабочие группы.
-	Faults   Faults   `yaml:"faults"`
-	Enroll   Enroll   `yaml:"enroll"`
-	External External `yaml:"external"`
-	Jobs     Jobs     `yaml:"jobs"`
-	Backup   Backup   `yaml:"backup"`
+	Faults    Faults    `yaml:"faults"`
+	Enroll    Enroll    `yaml:"enroll"`
+	External  External  `yaml:"external"`
+	Jobs      Jobs      `yaml:"jobs"`
+	Backup    Backup    `yaml:"backup"`
 	Media     Media     `yaml:"media"`
 	Relay     Relay     `yaml:"relay"`
 	Browser   Browser   `yaml:"browser"`
@@ -65,19 +65,19 @@ type Config struct {
 // Browser — параметры браузера координатора (ТЗ Relay, раздел 8/16):
 // Xvfb + Google Chrome под управлением go-rod.
 type Browser struct {
-	ChromePath   string `yaml:"chrome_path"`
-	XvfbPath     string `yaml:"xvfb_path"`
-	Display      string `yaml:"display"`
-	Screen       string `yaml:"screen"`
-	ProfileDir   string `yaml:"profile_dir"`
-	MaxTabs      int    `yaml:"max_tabs"`
-	Proxy        string `yaml:"proxy"`
-	Headless     bool   `yaml:"headless"`
-	PageLoadTimeoutSec int `yaml:"page_load_timeout_sec"`
-	IdleStopMin  int    `yaml:"idle_stop_min"`
-	ViewJPEGQuality   int `yaml:"view_jpeg_quality"`
-	ViewMaxWidth      int `yaml:"view_max_width"`
-	ViewIdleCloseMin  int `yaml:"view_idle_close_min"`
+	ChromePath         string `yaml:"chrome_path"`
+	XvfbPath           string `yaml:"xvfb_path"`
+	Display            string `yaml:"display"`
+	Screen             string `yaml:"screen"`
+	ProfileDir         string `yaml:"profile_dir"`
+	MaxTabs            int    `yaml:"max_tabs"`
+	Proxy              string `yaml:"proxy"`
+	Headless           bool   `yaml:"headless"`
+	PageLoadTimeoutSec int    `yaml:"page_load_timeout_sec"`
+	IdleStopMin        int    `yaml:"idle_stop_min"`
+	ViewJPEGQuality    int    `yaml:"view_jpeg_quality"`
+	ViewMaxWidth       int    `yaml:"view_max_width"`
+	ViewIdleCloseMin   int    `yaml:"view_idle_close_min"`
 }
 
 // Relay — параметры связи сессии с проектом оркестратора (ТЗ Relay, раздел 16).
@@ -97,19 +97,19 @@ type Relay struct {
 	// RecordingWaitMaxSec — макс. ожидание записи перед переходом к терминалу.
 	RecordingWaitMaxSec int `yaml:"recording_wait_max_sec"`
 	// ScrollbackLines — глубина истории терминала (capture-pane -S).
-	ScrollbackLines int `yaml:"scrollback_lines"`
-	AttachMaxFiles  int `yaml:"attach_max_files"`
-	AttachMaxKB     int `yaml:"attach_max_kb"`
-	UploadTimeoutSec int `yaml:"upload_timeout_sec"`
-	SendTemplate    string `yaml:"send_template"`
-	QuestionTemplate string `yaml:"question_template"`
+	ScrollbackLines      int    `yaml:"scrollback_lines"`
+	AttachMaxFiles       int    `yaml:"attach_max_files"`
+	AttachMaxKB          int    `yaml:"attach_max_kb"`
+	UploadTimeoutSec     int    `yaml:"upload_timeout_sec"`
+	SendTemplate         string `yaml:"send_template"`
+	QuestionTemplate     string `yaml:"question_template"`
 	OversizeNoteTemplate string `yaml:"oversize_note_template"`
-	MinSendIntervalSec int `yaml:"min_send_interval_sec"`
-	SendConfirmSec     int `yaml:"send_confirm_sec"`
-	AnswerTimeoutMin   int `yaml:"answer_timeout_min"`
-	AnswerStableSec    int `yaml:"answer_stable_sec"`
-	InputWaitSec       int `yaml:"input_wait_sec"`
-	MaxAutoCycles      int `yaml:"max_auto_cycles"`
+	MinSendIntervalSec   int    `yaml:"min_send_interval_sec"`
+	SendConfirmSec       int    `yaml:"send_confirm_sec"`
+	AnswerTimeoutMin     int    `yaml:"answer_timeout_min"`
+	AnswerStableSec      int    `yaml:"answer_stable_sec"`
+	InputWaitSec         int    `yaml:"input_wait_sec"`
+	MaxAutoCycles        int    `yaml:"max_auto_cycles"`
 }
 
 // Media — параметры медиа-проб (цикл W15). ProbeManyImages — N картинок в
@@ -123,11 +123,11 @@ type Media struct {
 // JOB-арендой relay-assist, temperature 0; строгий JSON, невалидный → 1 повтор
 // → HOLD(LLM_INVALID).
 type LlmAssist struct {
-	Class          string `yaml:"class"`           // класс модели шлюза
-	MaxTokens      int    `yaml:"max_tokens"`      // лимит токенов ответа
-	TimeoutSec     int    `yaml:"timeout_sec"`     // таймаут одного вызова
-	MaxInputKB     int    `yaml:"max_input_kb"`    // обрезка входа с конца (КБ)
-	MinQuoteChars  int    `yaml:"min_quote_chars"` // мин. длина quote (проверка)
+	Class         string `yaml:"class"`           // класс модели шлюза
+	MaxTokens     int    `yaml:"max_tokens"`      // лимит токенов ответа
+	TimeoutSec    int    `yaml:"timeout_sec"`     // таймаут одного вызова
+	MaxInputKB    int    `yaml:"max_input_kb"`    // обрезка входа с конца (КБ)
+	MinQuoteChars int    `yaml:"min_quote_chars"` // мин. длина quote (проверка)
 }
 
 // Watchdog — v0.3.9: сторож (каждые 15 с) — несовместимые сочетания
@@ -155,11 +155,11 @@ type Coordinator struct {
 	ShutdownGraceSec int      `yaml:"shutdown_grace_sec"`
 	// v2 (раздел 2.3): повтор привязки API/шлюза к coordinator.bind и
 	// встроенный узел.
-	BindRetrySec  int    `yaml:"bind_retry_sec"`
-	BindAlertMin  int    `yaml:"bind_alert_min"`
-	HeartbeatSec  int    `yaml:"heartbeat_sec"`
-	DistDir       string `yaml:"dist_dir"`
-	EmbeddedNode  bool   `yaml:"embedded_node"`
+	BindRetrySec int    `yaml:"bind_retry_sec"`
+	BindAlertMin int    `yaml:"bind_alert_min"`
+	HeartbeatSec int    `yaml:"heartbeat_sec"`
+	DistDir      string `yaml:"dist_dir"`
+	EmbeddedNode bool   `yaml:"embedded_node"`
 	// SSHKeys — приватные ключи координатора для ssh-подключения к узлам
 	// (enroll auto_install). Пусто = ssh сам перебирает ~/.ssh/ (старое
 	// поведение). Ротация без простоя: добавить новый ключ в список (ssh
@@ -180,17 +180,17 @@ type Web struct {
 	LoginRatePerMin int    `yaml:"login_rate_per_min"`
 	// v2 (раздел 4.2): рабочие ключи веб-подсистемы.
 	ServerMetricsIntervalMS int `yaml:"server_metrics_interval_ms"`
-	PasteVerifySec        int `yaml:"paste_verify_sec"`
-	PasteMaxKB            int `yaml:"paste_max_kb"`
-	SpawnReadySec         int `yaml:"spawn_ready_sec"`
-	DirsMax               int `yaml:"dirs_max"`
-	SSEReplay             int `yaml:"sse_replay"`
-	SSEClientsMax         int `yaml:"sse_clients_max"`
-	UndoSec               int `yaml:"undo_sec"`
-	PageSize              int `yaml:"page_size"`
-	IdempotencyTTLSec     int `yaml:"idempotency_ttl_sec"`
+	PasteVerifySec          int `yaml:"paste_verify_sec"`
+	PasteMaxKB              int `yaml:"paste_max_kb"`
+	SpawnReadySec           int `yaml:"spawn_ready_sec"`
+	DirsMax                 int `yaml:"dirs_max"`
+	SSEReplay               int `yaml:"sse_replay"`
+	SSEClientsMax           int `yaml:"sse_clients_max"`
+	UndoSec                 int `yaml:"undo_sec"`
+	PageSize                int `yaml:"page_size"`
+	IdempotencyTTLSec       int `yaml:"idempotency_ttl_sec"`
 	// W6 (5.1/5.3/14.2): таймауты операций управления.
-	ProbeTimeoutSec  int `yaml:"probe_timeout_sec"`  // пробный запрос сервера (5.1)
+	ProbeTimeoutSec  int `yaml:"probe_timeout_sec"`   // пробный запрос сервера (5.1)
 	NodeOpTimeoutSec int `yaml:"node_op_timeout_sec"` // dirs / uninstall узла (5.3, 13.2)
 	UpdateTimeoutSec int `yaml:"update_timeout_sec"`  // self-update узла (14.2)
 }
@@ -288,23 +288,23 @@ type Limits struct {
 
 // Server — локальный OpenAI-совместимый бэкенд (vLLM).
 type Server struct {
-	Name                string    `yaml:"name"`
-	Priority            int       `yaml:"priority"`
-	Slots               int       `yaml:"slots"`
-	Accept              []string  `yaml:"accept"`
-	HealthURL           string    `yaml:"health_url"`
-	MetricsURL          string    `yaml:"metrics_url"`
-	MaxOutputTokens     int       `yaml:"max_output_tokens"`
+	Name            string   `yaml:"name"`
+	Priority        int      `yaml:"priority"`
+	Slots           int      `yaml:"slots"`
+	Accept          []string `yaml:"accept"`
+	HealthURL       string   `yaml:"health_url"`
+	MetricsURL      string   `yaml:"metrics_url"`
+	MaxOutputTokens int      `yaml:"max_output_tokens"`
 	// ContextTokens — max_model_len vLLM сервера (статическое значение из
 	// compose-файла; не зависит от /v1/models). Окно сессии = min по серверам.
-	ContextTokens       int       `yaml:"context_tokens"`
-	FirstByteTimeoutSec int       `yaml:"first_byte_timeout_sec"`
-	RequireDirect       bool      `yaml:"require_direct"`
+	ContextTokens       int  `yaml:"context_tokens"`
+	FirstByteTimeoutSec int  `yaml:"first_byte_timeout_sec"`
+	RequireDirect       bool `yaml:"require_direct"`
 	// InputModalities — входные модальности сервера (подмножество {image,
 	// video}); пусто по умолчанию. Ставится только по PASS медиа-проб (этап
 	// 2 цикла W15); установка без PASS отклоняется с ответом vLLM.
-	InputModalities []string    `yaml:"input_modalities"`
-	Upstreams       Upstreams   `yaml:"upstreams"`
+	InputModalities []string  `yaml:"input_modalities"`
+	Upstreams       Upstreams `yaml:"upstreams"`
 	// ExternalOccupiesSlot — v0.3.0 этап 3: внешний клиент прокси (другой
 	// арендатор, не RunPilot) занимает слот. nil = по умолчанию true (внешняя
 	// нагрузка выводит слоты в EXTERNAL, RunPilot не переполняет сервер).
@@ -365,12 +365,16 @@ type Notify struct {
 
 type Telegram struct {
 	// BotTokenEnv — bootstrap (раздел 4.1): имя переменной с секретом.
+	// Запасной источник токена: если в настройках (БД) пусто — берётся env.
 	BotTokenEnv string `yaml:"bot_token_env"`
+	// v0.3.10: токен бота в БД (секретная настройка). Пусто → env BotTokenEnv.
+	Token string `yaml:"token"`
+	// v0.3.10: напоминание по активному условию (мин). 0 → default 15.
+	RemindEveryMin int `yaml:"remind_every_min"`
 	// v2 (раздел 4.2): рабочие ключи.
-	ChatIDs     []string `yaml:"chat_ids"`
-	MinTurnSec  int      `yaml:"min_turn_sec"`
-	CoalesceSec int      `yaml:"coalesce_sec"`
-	Kinds       []string `yaml:"kinds"`
+	ChatIDs    []string `yaml:"chat_ids"`
+	MinTurnSec int      `yaml:"min_turn_sec"`
+	Kinds      []string `yaml:"kinds"`
 	// v0.3.0: цели-форумы {chat_id, thread_id}. thread_id 0/1 → поле
 	// message_thread_id НЕ отправляется (тема 1 = General). Пустой список —
 	// цели из ChatIDs (thread_id=0). Заменяет ChatIDs при заполненности.
@@ -386,9 +390,14 @@ type Telegram struct {
 }
 
 // Target — цель уведомления: чат (супергруппа-форум) и её тема.
+// Name — человекочитаемое название цели (веб, v0.3.10); не влияет на отправку.
+// json-теги: рабочий снимок (SetFieldJSON) и веб используют те же имена,
+// что yaml; старое значение в БД (имена полей Go) тоже разбирается —
+// encoding/json совпадает и по точному имени поля.
 type Target struct {
-	ChatID   int64 `yaml:"chat_id"`
-	ThreadID int64 `yaml:"thread_id"`
+	Name     string `yaml:"name" json:"name"`
+	ChatID   int64  `yaml:"chat_id" json:"chat_id"`
+	ThreadID int64  `yaml:"thread_id" json:"thread_id"`
 }
 
 // Alerts — рабочие ключи оповещений (v2 раздел 4.2).
@@ -605,7 +614,6 @@ func (c *Config) Validate() error {
 		"retention.events_days":           c.Retention.EventsDays,
 		"retention.gone_sessions_days":    c.Retention.GoneSessionsDays,
 		"notify.telegram.min_turn_sec":    c.Notify.Telegram.MinTurnSec,
-		"notify.telegram.coalesce_sec":    c.Notify.Telegram.CoalesceSec,
 		"node.scan_interval_sec":          c.Node.ScanIntervalSec,
 		"node.pulse_interval_sec":         c.Node.PulseIntervalSec,
 		"coordinator.shutdown_grace_sec":  c.Coordinator.ShutdownGraceSec,
@@ -616,50 +624,50 @@ func (c *Config) Validate() error {
 		"web.session_ttl_days":            c.Web.SessionTTLDays,
 		"web.login_rate_per_min":          c.Web.LoginRatePerMin,
 		// v2 (раздел 4.2): новые рабочие ключи.
-		"turn.kill_grace_sec":            c.Turn.KillGraceSec,
-		"monitor.models_refresh_sec":     c.Monitor.ModelsRefreshSec,
-		"monitor.disk_free_min_mb":       c.Monitor.DiskFreeMinMB,
-		"monitor.disk_check_sec":         c.Monitor.DiskCheckSec,
-		"monitor.safe_probe_sec":         c.Monitor.SafeProbeSec,
-		"faults.window_sec":              c.Faults.WindowSec,
-		"faults.quarantine_count":        c.Faults.QuarantineCount,
-		"faults.quarantine_sec":          c.Faults.QuarantineSec,
-		"faults.flap_count":              c.Faults.FlapCount,
-		"faults.flap_window_sec":         c.Faults.FlapWindowSec,
-		"web.server_metrics_interval_ms": c.Web.ServerMetricsIntervalMS,
-		"web.paste_verify_sec":           c.Web.PasteVerifySec,
-		"web.paste_max_kb":               c.Web.PasteMaxKB,
-		"web.spawn_ready_sec":            c.Web.SpawnReadySec,
-		"web.dirs_max":                   c.Web.DirsMax,
-		"web.sse_replay":                 c.Web.SSEReplay,
-		"web.sse_clients_max":            c.Web.SSEClientsMax,
-		"web.undo_sec":                   c.Web.UndoSec,
-		"web.page_size":                  c.Web.PageSize,
-		"web.idempotency_ttl_sec":        c.Web.IdempotencyTTLSec,
-		"enroll.token_ttl_min":           c.Enroll.TokenTTLMin,
-		"enroll.update_retry_min":        c.Enroll.UpdateRetryMin,
-		"enroll.selftest_timeout_sec":    c.Enroll.SelftestTimeoutSec,
-		"node.offline_after_sec":         c.Node.OfflineAfterSec,
-		"node.health_interval_sec":       c.Node.HealthIntervalSec,
-		"external.kill_grace_sec":        c.External.KillGraceSec,
-		"jobs.heartbeat_sec":             c.Jobs.HeartbeatSec,
-		"jobs.heartbeat_timeout_sec":     c.Jobs.HeartbeatTimeoutSec,
-		"jobs.wait_max_default_sec":      c.Jobs.WaitMaxDefaultSec,
-		"jobs.slots":                     c.Jobs.Slots,
-		"notify.alerts.queue_wait_min":   c.Notify.Alerts.QueueWaitMin,
-		"notify.alerts.wait_ui_sec":      c.Notify.Alerts.WaitUISec,
+		"turn.kill_grace_sec":             c.Turn.KillGraceSec,
+		"monitor.models_refresh_sec":      c.Monitor.ModelsRefreshSec,
+		"monitor.disk_free_min_mb":        c.Monitor.DiskFreeMinMB,
+		"monitor.disk_check_sec":          c.Monitor.DiskCheckSec,
+		"monitor.safe_probe_sec":          c.Monitor.SafeProbeSec,
+		"faults.window_sec":               c.Faults.WindowSec,
+		"faults.quarantine_count":         c.Faults.QuarantineCount,
+		"faults.quarantine_sec":           c.Faults.QuarantineSec,
+		"faults.flap_count":               c.Faults.FlapCount,
+		"faults.flap_window_sec":          c.Faults.FlapWindowSec,
+		"web.server_metrics_interval_ms":  c.Web.ServerMetricsIntervalMS,
+		"web.paste_verify_sec":            c.Web.PasteVerifySec,
+		"web.paste_max_kb":                c.Web.PasteMaxKB,
+		"web.spawn_ready_sec":             c.Web.SpawnReadySec,
+		"web.dirs_max":                    c.Web.DirsMax,
+		"web.sse_replay":                  c.Web.SSEReplay,
+		"web.sse_clients_max":             c.Web.SSEClientsMax,
+		"web.undo_sec":                    c.Web.UndoSec,
+		"web.page_size":                   c.Web.PageSize,
+		"web.idempotency_ttl_sec":         c.Web.IdempotencyTTLSec,
+		"enroll.token_ttl_min":            c.Enroll.TokenTTLMin,
+		"enroll.update_retry_min":         c.Enroll.UpdateRetryMin,
+		"enroll.selftest_timeout_sec":     c.Enroll.SelftestTimeoutSec,
+		"node.offline_after_sec":          c.Node.OfflineAfterSec,
+		"node.health_interval_sec":        c.Node.HealthIntervalSec,
+		"external.kill_grace_sec":         c.External.KillGraceSec,
+		"jobs.heartbeat_sec":              c.Jobs.HeartbeatSec,
+		"jobs.heartbeat_timeout_sec":      c.Jobs.HeartbeatTimeoutSec,
+		"jobs.wait_max_default_sec":       c.Jobs.WaitMaxDefaultSec,
+		"jobs.slots":                      c.Jobs.Slots,
+		"notify.alerts.queue_wait_min":    c.Notify.Alerts.QueueWaitMin,
+		"notify.alerts.wait_ui_sec":       c.Notify.Alerts.WaitUISec,
 		"notify.alerts.prompt_remind_min": c.Notify.Alerts.PromptRemindMin,
 		// v0.3.0: Telegram-форум (Этап 1). Списки (targets/allowed_user_ids) —
 		// как chat_ids/kinds, через list-механизм; сюда только int-ключи.
 		"notify.telegram.queue_wait_warn_sec":    c.Notify.Telegram.QueueWaitWarnSec,
 		"notify.telegram.external_hold_warn_sec": c.Notify.Telegram.ExternalHoldWarnSec,
-		"retention.audit_days":           c.Retention.AuditDays,
-		"retention.notifications_days":   c.Retention.NotificationsDays,
-		"retention.external_days":        c.Retention.ExternalDays,
-		"backup.keep":                    c.Backup.Keep,
-		"media.probe_many_images":        c.Media.ProbeManyImages,
+		"retention.audit_days":                   c.Retention.AuditDays,
+		"retention.notifications_days":           c.Retention.NotificationsDays,
+		"retention.external_days":                c.Retention.ExternalDays,
+		"backup.keep":                            c.Backup.Keep,
+		"media.probe_many_images":                c.Media.ProbeManyImages,
 		// v0.3.9: сторож.
-		"watchdog.stuck_sec":             c.Watchdog.StuckSec,
+		"watchdog.stuck_sec": c.Watchdog.StuckSec,
 	}
 	for name, v := range positive {
 		if v <= 0 {

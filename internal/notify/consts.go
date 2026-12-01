@@ -7,9 +7,9 @@ package notify
 const tgBase = "https://api.telegram.org"
 
 const (
-	// defaultCoalesceSec — окно коалесценции по умолчанию (сек): повтор того
-	// же события редактирует предыдущее сообщение, а не создаёт новое.
-	defaultCoalesceSec = 60
+	// defaultRemindEveryMin — напоминание по активному условию по умолчанию
+	// (мин): ответ на первое сообщение «Всё ещё: …, уже N мин».
+	defaultRemindEveryMin = 15
 	// httpTimeoutSec — таймаут одного запроса к Bot API (сек).
 	httpTimeoutSec = 35
 	// eventTickSec — период опроса событий координатора (сек).

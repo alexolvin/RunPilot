@@ -52,6 +52,8 @@ func (s *Server) workingView() (map[string]any, error) {
 		}
 		m[p] = x
 	}
+	// v0.3.10 (п.3): секретные значения маскируются — сырой токен не в GET.
+	config.MaskSecret(m)
 	return m, nil
 }
 

@@ -27,4 +27,10 @@ const (
 	// sqliteMainCodeMask — выделение базового кода из extended-кода SQLite
 	// (напр. 1555 → 19 = SQLITE_CONSTRAINT).
 	sqliteMainCodeMask = 0xff
+
+	// Рабочие значения Telegram на боевом стенде до v0.3.10 (п.4: разовая
+	// миграция в БД; env остаётся запасным источником токена).
+	seedTgChatID        = -1004292530645 // супергруппа RunPilot
+	seedTgThreadID      = 1              // тема General
+	seedTgAllowedUserID = 187636719      // оператор
 )

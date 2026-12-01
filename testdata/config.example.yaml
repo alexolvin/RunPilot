@@ -97,7 +97,6 @@ notify:
     bot_token_env: RUNPILOT_TG_TOKEN
     chat_ids: [000000000]
     min_turn_sec: 60
-    coalesce_sec: 10
 
 retention:
   requests_days: 30

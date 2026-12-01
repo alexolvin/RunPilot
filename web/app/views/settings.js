@@ -9,6 +9,15 @@ import { T } from '../i18n/ru.js';
 import { W6 } from '../constants.js';
 import { Button } from '../components/button.js';
 import { Section, SectionEmpty } from '../components/section.js';
+import { TelegramPanel } from './settings-telegram.js';
+
+// v0.3.10 (п.3): ключи, редактируемые блоком Telegram (не в общей сетке).
+const TG_PANEL_KEYS = new Set([
+  'notify.telegram.token',
+  'notify.telegram.targets',
+  'notify.telegram.chat_ids',
+  'notify.telegram.allowed_user_ids',
+]);
 
 const TABS = ['form', 'revisions', 'io', 'about'];
 
@@ -35,6 +44,18 @@ export function SettingsPage() {
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
+
+  const refresh = () => {
+    get('/api/v1/settings')
+      .then((cur) => {
+        if (cur.ok && cur.data) {
+          setCurrent(cur.data);
+          const v = {};
+          for (const f of schema) v[f.path] = valToString(f, cur.data[f.path]);
+          setValues(v);
+        }
+      });
+  };
 
   useEffect(() => {
     Promise.all([get('/api/v1/settings/schema'), get('/api/v1/settings')])
@@ -88,7 +109,7 @@ export function SettingsPage() {
     </div>
     ${tab === 'form' ? html`<${SettingsForm} schema=${schema} values=${values} setVal=${setVal}
       dirty=${dirty} onSave=${save} busy=${busy} msg=${msg} query=${query} setQuery=${setQuery}
-      current=${current} />` : null}
+      current=${current} onChanged=${refresh} />` : null}
     ${tab === 'revisions' ? html`<${RevisionsTab} onReverted=${save} />` : null}
     ${tab === 'io' ? html`<${ImportExportTab} />` : null}
     ${tab === 'about' ? html`<${AboutTab} />` : null}
@@ -167,10 +188,10 @@ function MultiselectField({ field, value, setVal, current }) {
 }
 
 function SettingsForm(props) {
-  const { schema, values, setVal, dirty, onSave, busy, msg, query, setQuery, current } = props;
+  const { schema, values, setVal, dirty, onSave, busy, msg, query, setQuery, current, onChanged } = props;
   const q = query.toLowerCase();
-  const fields = schema.filter((f) => !q || f.path.toLowerCase().includes(q)
-    || (f.label || '').toLowerCase().includes(q));
+  const fields = schema.filter((f) => !TG_PANEL_KEYS.has(f.path)
+    && (!q || f.path.toLowerCase().includes(q) || (f.label || '').toLowerCase().includes(q)));
   const groups = {};
   for (const f of fields) { (groups[f.group] = groups[f.group] || []).push(f); }
   const dirtySet = new Set(dirty.map((f) => f.path));
@@ -209,7 +230,9 @@ function SettingsForm(props) {
               ${dirtySet.has(f.path) ? html`<span class="badge" style=${{ '--tone': 'var(--color-warning)' }}>●</span>` : null}
             </div>
           </div>`)}
-        ${g === T.settings.notifyGroup ? html`<${NotifyTestButton} />` : null}
+        ${g === T.settings.notifyGroup ? html`
+          <${TelegramPanel} current=${current} onSaved=${onChanged} />
+          <${NotifyTestButton} />` : null}
       </div>`
     ) : html`<${SectionEmpty} text=${T.settings.noResults} />`}
     <div style=${{ display: 'flex', gap: 'var(--space-2)', marginTop: 'var(--space-4)' }}>

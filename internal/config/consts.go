@@ -15,4 +15,7 @@ const (
 	minutesPerHour = 60
 	// msPerSec — миллисекунд в секунде (client_timeout_sec -> client_timeout_ms).
 	msPerSec = 1000
+	// secretTailLen — сколько последних символов секрета показывать в маске
+	// «задан, …XXXX» (v0.3.10, п.3).
+	secretTailLen = 4
 )

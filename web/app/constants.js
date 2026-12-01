@@ -71,6 +71,7 @@ export const W6 = {
   nameSuffixStart: 2,        // W13 этап 8: суффикс занятого имени (-2, -3…)
   parseIntBase: 10,          // основа parseInt
   nameSuffixGroup: 2,        // индекс группы regex для суффикса
+  labelWeight: 500,          // жирность подписей полей (settings: внятный label)
 };
 
 // Число серверных цветов (tokens.css: --server-1..--server-5).

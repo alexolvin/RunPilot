@@ -81,13 +81,13 @@ func expectValidation400(t *testing.T, raw []byte, path, code string) {
 	t.Fatalf("нет проблемы %s/%s в списке: %s", path, code, raw)
 }
 
-// 4.5: GET /api/v1/settings — все 100 рабочих ключа с действующими значениями.
+// 4.5: GET /api/v1/settings — все рабочие ключи с действующими значениями.
 func TestSettingsGetReturnsWorkingValues(t *testing.T) {
 	ts, st, _ := testServer(t)
 	// Пустая БД → значения из defaults.
 	m := getSettings(t, ts)
-	if len(m) != 150 {
-		t.Fatalf("ключей = %d, хочу 150", len(m))
+	if len(m) != 151 {
+		t.Fatalf("ключей = %d, хочу 151", len(m))
 	}
 	if v, ok := m["scheduler.aging_sec"].(float64); !ok || int(v) != 900 {
 		t.Fatalf("scheduler.aging_sec = %v (defaults 900)", m["scheduler.aging_sec"])
@@ -122,8 +122,8 @@ func TestSettingsSchemaEndpoint(t *testing.T) {
 	if err := json.Unmarshal(raw, &fields); err != nil {
 		t.Fatalf("schema не JSON: %v", err)
 	}
-	if len(fields) != 150 {
-		t.Fatalf("полей схемы = %d, хочу 150", len(fields))
+	if len(fields) != 151 {
+		t.Fatalf("полей схемы = %d, хочу 151", len(fields))
 	}
 	for _, f := range fields {
 		if f["path"] == nil || f["type"] == nil || f["group"] == nil ||
@@ -329,6 +329,102 @@ func TestSettingsImport(t *testing.T) {
 	}
 	if v, _ := getSettings(t, ts)["scheduler.aging_sec"].(float64); int(v) != 111 {
 		t.Fatalf("aging_sec = %v после import, хочу 111", v)
+	}
+}
+
+// v0.3.10 (п.3): токен — секретная настройка. GET показывает маску, сырой
+// токен не в GET/экспорте/ошибках; status — источник (settings/env/none);
+// импорт маскированного значения — no-op.
+func TestSettingsTokenSecret(t *testing.T) {
+	ts, _, _ := testServer(t)
+	const tok = "123456789:AAAbbb"
+
+	// Не задан: GET показывает «не задан».
+	status, raw := doRaw(t, "GET", ts.URL+"/api/v1/settings", nil)
+	if status != http.StatusOK {
+		t.Fatalf("GET: %d", status)
+	}
+	var m map[string]any
+	_ = json.Unmarshal(raw, &m)
+	if v := m["notify.telegram.token"]; v != "не задан" {
+		t.Fatalf("token = %v, хочу «не задан»", v)
+	}
+	if strings.Contains(string(raw), tok) {
+		t.Error("сырой токен в GET (хотя его ещё нет — инвариант на будущее)")
+	}
+
+	// PATCH задаёт токен; GET — «задан, …last4», сырого нет.
+	if status, raw := patchSettings(t, ts, map[string]any{"notify.telegram.token": tok}); status != http.StatusOK {
+		t.Fatalf("PATCH token: %d %s", status, raw)
+	}
+	status, raw = doRaw(t, "GET", ts.URL+"/api/v1/settings", nil)
+	if status != http.StatusOK {
+		t.Fatalf("GET settings после PATCH: %d", status)
+	}
+	_ = json.Unmarshal(raw, &m)
+	if v := m["notify.telegram.token"]; v != "задан, …Abbb" {
+		t.Fatalf("token = %v, хочу «задан, …Abbb»", v)
+	}
+	if strings.Contains(string(raw), tok) {
+		t.Error("сырой токен в GET /settings")
+	}
+
+	// status: источник = settings.
+	status, raw = doRaw(t, "GET", ts.URL+"/api/v1/notifications/telegram/status", nil)
+	if status != http.StatusOK {
+		t.Fatalf("status: %d %s", status, raw)
+	}
+	var st struct {
+		Set    bool   `json:"set"`
+		Last4  string `json:"last4"`
+		Source string `json:"source"`
+	}
+	_ = json.Unmarshal(raw, &st)
+	if !st.Set || st.Source != "settings" || st.Last4 != "Abbb" {
+		t.Fatalf("status = %+v, хочу set/source=settings/last4=Abbb", st)
+	}
+
+	// Экспорт маскирует токен.
+	status, raw = doRaw(t, "GET", ts.URL+"/api/v1/settings/export", nil)
+	if status != http.StatusOK {
+		t.Fatalf("export: %d", status)
+	}
+	if strings.Contains(string(raw), tok) {
+		t.Error("сырой токен в экспорте")
+	}
+	if !strings.Contains(string(raw), "задан, …Abbb") {
+		t.Error("экспорт: нет маскированного значения")
+	}
+
+	// check-token / check-target / find-chats без бота → 503 NO_BOT.
+	for _, p := range []string{
+		"/api/v1/notifications/telegram/check-token",
+		"/api/v1/notifications/telegram/check-target",
+		"/api/v1/notifications/telegram/find-chats",
+	} {
+		status, raw = doRaw(t, "POST", ts.URL+p, []byte("{}"))
+		if status != http.StatusServiceUnavailable {
+			t.Fatalf("%s: %d %s, хочу 503", p, status, raw)
+		}
+	}
+}
+
+// v0.3.10 (п.3): токен из env — source=env, если в БД пусто.
+func TestTgStatusEnvSource(t *testing.T) {
+	t.Setenv("RUNPILOT_TG_TOKEN", "envtok12345")
+	ts, _, _ := testServer(t)
+	status, raw := doRaw(t, "GET", ts.URL+"/api/v1/notifications/telegram/status", nil)
+	if status != http.StatusOK {
+		t.Fatalf("status: %d %s", status, raw)
+	}
+	var st struct {
+		Set    bool   `json:"set"`
+		Last4  string `json:"last4"`
+		Source string `json:"source"`
+	}
+	_ = json.Unmarshal(raw, &st)
+	if !st.Set || st.Source != "env" || st.Last4 != "2345" {
+		t.Fatalf("status = %+v, хочу set/source=env/last4=2345", st)
 	}
 }
 

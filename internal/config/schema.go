@@ -46,18 +46,21 @@ const (
 
 // SettingField — описание одного рабочего ключа.
 type SettingField struct {
-	Path      string        `json:"path"`
-	Type      FieldType     `json:"type"`
-	Unit      string        `json:"unit,omitempty"`
-	Default   any           `json:"default,omitempty"`
-	Min       *int          `json:"min,omitempty"`
-	Max       *int          `json:"max,omitempty"`
-	Options   []EnumOption  `json:"options,omitempty"`
-	Group     string        `json:"group"`
-	Label     string        `json:"label"`
-	Help      string        `json:"help"`
-	ApplyWhen ApplyWhen     `json:"apply_when"`
-	Dangerous bool          `json:"dangerous,omitempty"`
+	Path      string       `json:"path"`
+	Type      FieldType    `json:"type"`
+	Unit      string       `json:"unit,omitempty"`
+	Default   any          `json:"default,omitempty"`
+	Min       *int         `json:"min,omitempty"`
+	Max       *int         `json:"max,omitempty"`
+	Options   []EnumOption `json:"options,omitempty"`
+	Group     string       `json:"group"`
+	Label     string       `json:"label"`
+	Help      string       `json:"help"`
+	ApplyWhen ApplyWhen    `json:"apply_when"`
+	Dangerous bool         `json:"dangerous,omitempty"`
+	// Secret — секретная настройка (v0.3.10): значение маскируется в
+	// GET /api/v1/settings и в экспорте; задаётся отдельным endpoint'ом.
+	Secret bool `json:"secret,omitempty"`
 }
 
 func intPtr(n int) *int { return &n }
@@ -71,6 +74,13 @@ func intField(path, unit, group, label, help string, aw ApplyWhen) SettingField 
 func stringField(path, unit, group, label, help string, aw ApplyWhen) SettingField {
 	return SettingField{Path: path, Type: TypeString, Unit: unit,
 		Group: group, Label: label, Help: help, ApplyWhen: aw}
+}
+
+// secretField — строковый секретный ключ (v0.3.10): маскируется в GET и
+// экспорте, задаётся отдельным endpoint'ом (не через общий PATCH).
+func secretField(path, group, label, help string, aw ApplyWhen) SettingField {
+	return SettingField{Path: path, Type: TypeString, Group: group, Label: label,
+		Help: help, ApplyWhen: aw, Secret: true}
 }
 
 func boolField(path, group, label, help string, aw ApplyWhen) SettingField {
@@ -230,18 +240,24 @@ func Schema() []SettingField {
 				"<= gateway.hold_max_sec + max(servers[].first_byte_timeout_sec).", ApplyNewSession),
 
 		// Уведомления (раздел 4.4: со следующего тика).
-		listField("notify.telegram.chat_ids", "Уведомления", "Чаты Telegram",
-			"ID чатов для уведомлений.", ApplyNextTick),
+		secretField("notify.telegram.token", "Уведомления", "Токен Telegram-бота",
+			"Токен бота (секрет, хранится в БД). Пусто — из env RUNPILOT_TG_TOKEN. "+
+				"Веб задаёт его отдельной кнопкой; GET показывает «задан, …последние 4».",
+			ApplyNextTick),
+		intField("notify.telegram.remind_every_min", "min", "Уведомления", "Напоминание по условию",
+			"Активное условие: повторное напоминание ответом на первое сообщение "+
+				"каждые N минут (пока условие не исчезло).", ApplyNextTick),
+		listField("notify.telegram.chat_ids", "Уведомления", "Чаты Telegram (legacy)",
+			"ID чатов для уведомлений (если цели-форумы не заданы).", ApplyNextTick),
 		intField("notify.telegram.min_turn_sec", "s", "Уведомления", "Минимум хода",
 			"Минимальная длительность хода для уведомления.", ApplyNextTick),
-		intField("notify.telegram.coalesce_sec", "s", "Уведомления", "Слияние",
-			"Слияние уведомлений в интервале.", ApplyNextTick),
 		multiselectField("notify.telegram.kinds", "Уведомления", "Виды уведомлений",
 			"Включённые виды уведомлений.", notifyKindOptions(), ApplyNextTick),
-		listField("notify.telegram.targets", "Уведомления", "Форумы (цели)",
-			"Цели-форумы {chat_id, thread_id}; thread_id 0/1 = General.", ApplyNextTick),
+		listField("notify.telegram.targets", "Уведомления", "Цели (группы/темы)",
+			"Редактируется блоком Telegram ниже: название, ID группы, ID темы.", ApplyNextTick),
 		listField("notify.telegram.allowed_user_ids", "Уведомления", "Допущенные user_id",
-			"user_id, которым разрешены кнопки-действия.", ApplyNextTick),
+			"user_id, которым разрешены кнопки-действия. "+
+				"Узнать свой ID: напишите боту /myid — он ответит числом.", ApplyNextTick),
 		intField("notify.telegram.queue_wait_warn_sec", "s", "Уведомления", "Ожидание в очереди (warn)",
 			"Запрос в очереди старше этого (сек) → уведомление.", ApplyNextTick),
 		intField("notify.telegram.external_hold_warn_sec", "s", "Уведомления", "Внешнее удержание (warn)",
