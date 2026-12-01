@@ -1,0 +1,103 @@
+=== make check -count=1 (v0.3.10, HEAD=9377491 , 2026-12-01 UTC, 2-й проход после фикса seed) ===
+
+--- go vet ---
+vet exit=0
+
+--- staticcheck ---
+staticcheck exit=0
+
+--- go test -race -count=1 ./... ---
+?   	runpilot	[no test files]
+ok  	runpilot/cmd/runpilot	10.684s
+?   	runpilot/cmd/runpilot-fakellm	[no test files]
+?   	runpilot/cmd/runpilot-fakeorch	[no test files]
+?   	runpilot/cmd/runpilot-mockcoder	[no test files]
+?   	runpilot/cmd/runpilot-stand	[no test files]
+ok  	runpilot/internal/agentlog	1.046s
+ok  	runpilot/internal/api	135.904s
+ok  	runpilot/internal/backup	1.579s
+ok  	runpilot/internal/browser	3.129s
+?   	runpilot/internal/client	[no test files]
+ok  	runpilot/internal/clock	1.071s
+ok  	runpilot/internal/command	1.071s
+ok  	runpilot/internal/config	1.087s
+ok  	runpilot/internal/detect	1.178s
+ok  	runpilot/internal/doctor	6.974s
+ok  	runpilot/internal/gateway	138.876s
+ok  	runpilot/internal/launchcmd	1.076s
+ok  	runpilot/internal/llmassist	1.070s
+ok  	runpilot/internal/logx	5.268s
+ok  	runpilot/internal/model	1.034s
+ok  	runpilot/internal/monitor	22.140s
+ok  	runpilot/internal/node	41.910s
+?   	runpilot/internal/node/pty	[no test files]
+ok  	runpilot/internal/notify	14.792s
+?   	runpilot/internal/orchsite	[no test files]
+ok  	runpilot/internal/proto	1.020s
+ok  	runpilot/internal/relay	1.034s
+ok  	runpilot/internal/scheduler	141.777s
+ok  	runpilot/internal/sid	1.052s
+ok  	runpilot/internal/store	43.066s
+ok  	runpilot/internal/testutil/fakellm	1.554s
+?   	runpilot/internal/testutil/fakeorch	[no test files]
+?   	runpilot/internal/textnorm	[no test files]
+ok  	runpilot/internal/texts	1.038s
+?   	runpilot/internal/tmux	[no test files]
+ok  	runpilot/internal/web	13.232s
+?   	runpilot/orchestrators	[no test files]
+?   	runpilot/profiles	[no test files]
+?   	runpilot/scripts/check-literals	[no test files]
+?   	runpilot/scripts/protocheck	[no test files]
+?   	runpilot/tools/genicons	[no test files]
+?   	runpilot/tools/linthosts	[no test files]
+?   	runpilot/tools/lintlits	[no test files]
+?   	runpilot/tools/lintweb	[no test files]
+?   	runpilot/tools/screenshots	[no test files]
+?   	runpilot/tools/v037_stand_test	[no test files]
+?   	runpilot/tools/vendorweb	[no test files]
+?   	runpilot/tools/visualcheck	[no test files]
+test exit=0
+
+--- lint-literals ---
+OK: R2 — запрещённых числовых/URL/IP/хост-литералов нет
+lintlits exit=0
+
+--- lint-web ---
+OK: R2 — цвета/кириллица/числа в web/ на своих местах
+lintweb exit=0
+
+--- lint-hosts ---
+OK: в коде нет имён реальных хостов и CGNAT-адресов машин
+linthosts exit=0
+
+=== ВСЕ ШАГИ PASS ===
+гейт: active_leases=0 (http://100.95.195.40:8788)
+vcs.revision: 93774912f6af8a55704b7e3dbedfb955ec285910
+vcs.modified: false
+бэкап: /home/user/.local/bin/runpilot.bak-20261201T115353Z
+бинарник: 287bcfdad1a8eafb9980ed34bb9e9c8241ddb48822efcc64017c9acb51034608
+dist_dir : /home/user/.local/share/runpilot/dist/runpilot (sha256 287bcfdad1a8eafb9980ed34bb9e9c8241ddb48822efcc64017c9acb51034608)
+
+==================================================
+ИТОГ: PASS
+  vcs.revision: 93774912f6af8a55704b7e3dbedfb955ec285910
+  бинарник    : /home/user/.local/bin/runpilot
+  dist_dir    : /home/user/.local/share/runpilot/dist/runpilot
+  бэкап       : /home/user/.local/bin/runpilot.bak-20261201T115353Z
+==================================================
+
+=== 2-й выкат (seed-фикс, 12:04 UTC) ===
+гейт: active_leases=0 (http://100.95.195.40:8788)
+vcs.revision: adca33ce94dd2280ee3deccd0ebc0847c7586c05
+vcs.modified: false
+бэкап: /home/user/.local/bin/runpilot.bak-20261201T120434Z
+бинарник: b80ff53d80cc7e1a5c220601d80a5148e7184432f13c0f0fe371e9b9965ddf2e
+dist_dir : /home/user/.local/share/runpilot/dist/runpilot (sha256 b80ff53d80cc7e1a5c220601d80a5148e7184432f13c0f0fe371e9b9965ddf2e)
+
+==================================================
+ИТОГ: PASS
+  vcs.revision: adca33ce94dd2280ee3deccd0ebc0847c7586c05
+  бинарник    : /home/user/.local/bin/runpilot
+  dist_dir    : /home/user/.local/share/runpilot/dist/runpilot
+  бэкап       : /home/user/.local/bin/runpilot.bak-20261201T120434Z
+==================================================

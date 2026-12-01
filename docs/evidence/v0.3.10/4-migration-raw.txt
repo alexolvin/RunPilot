@@ -1,0 +1,46 @@
+=== 2026-12-01T12:05:39Z — production, v0.3.10 (vcs.revision=adca33ce) ===
+
+## GET /api/v1/notifications/telegram/status
+{"set":true,"last4":"Z68c","source":"settings"}
+
+
+## GET /api/v1/settings → notify.telegram.* (токен маскирован, без сырого значения)
+{
+  "notify.telegram.allowed_user_ids": [
+    187636719
+  ],
+  "notify.telegram.chat_ids": null,
+  "notify.telegram.external_hold_warn_sec": 900,
+  "notify.telegram.kinds": [
+    "PROMPT",
+    "QUEUE_WAIT",
+    "NODE_OFFLINE",
+    "SERVER_DOWN",
+    "SLEEPING_WAIT",
+    "EXTERNAL_HOLD",
+    "UPDATE_REFUSED",
+    "CRIT",
+    "STALE_SNAPSHOT",
+    "CAPTURE_FAILED",
+    "STUCK_SESSION"
+  ],
+  "notify.telegram.min_turn_sec": 60,
+  "notify.telegram.queue_wait_warn_sec": 600,
+  "notify.telegram.remind_every_min": 15,
+  "notify.telegram.targets": [
+    {
+      "chat_id": -1004292530645,
+      "name": "RunPilot",
+      "thread_id": 1
+    }
+  ],
+  "notify.telegram.token": "задан, …Z68c"
+}
+
+## POST /api/v1/notifications/telegram/check-target → рабочий форум (-1004292530645, тема 1)
+{"ok":true}
+
+## Ревизии миграции (source=migration)
+18 2026-12-01T12:05:04Z | [{"path":"notify.telegram.allowed_user_ids","old":null,"new":[187636719]},{"path":"notify.telegram.targets","old":[{"name":"","chat_id":0,"thread_id":0}],"new":[{"name":"RunPilot","chat_id":-1004292530645,"thread_id":1}]}]
+17 2026-12-01T11:53:54Z | [{"path":"notify.telegram.remind_every_min","old":null,"new":15},{"path":"notify.telegram.targets","old":[{"ChatID":-1004292530645,"ThreadID":1}],"new":[{"name":"","chat_id":0,"thread_id":0}]},{"path":"notify.telegram.token","old":null,"new":"9278661728:AAHv2exN_uWc4pFGrIuKqQQJWmWo9nlZ68c"}]
+1 2026-09-27T19:47:28Z | [{"path":"node.scan_interval_sec","old":null,"new":2},{"path":"web.session_ttl_days","old":null,"new":14}]
