@@ -83,7 +83,10 @@ for s in d.get('sessions',[]):
     if s.get('State') in ('RUNNING','DISPATCHING','DETACHED'):
         print(f\"  {s['SID']} {s.get('Name','')} {s['State']}\")
 " 2>/dev/null)"
-  BLOCKING_SESSIONS_COUNT="$(printf '%s' "$BLOCKING_SESSIONS" | grep -c . 2>/dev/null || echo 0)"
+  # grep -c печатает счётчик (0..N) и возвращает 1 при 0 совпадений — поэтому
+  # БЕЗ «|| echo 0» (он добавлял второй 0 → «0\n0» → integer expression expected).
+  BLOCKING_SESSIONS_COUNT="$(printf '%s' "$BLOCKING_SESSIONS" | grep -c . 2>/dev/null)"
+  BLOCKING_SESSIONS_COUNT="${BLOCKING_SESSIONS_COUNT:-0}"
   if [ "$BLOCKING_SESSIONS_COUNT" -gt 0 ]; then
     BLOCKING=1
     echo "гейт: сессии RUNNING/DISPATCHING/DETACHED:"
