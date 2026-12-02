@@ -7,19 +7,23 @@ import { T } from '../i18n/ru.js';
 import { Badge } from './badge.js';
 import { navigate } from '../router.js';
 
-// slotStateLabel — состояние слота (W13 этап 2): свободен / занят <сессия> /
-// внешняя нагрузка / охлаждение.
-function slotStateLabel(meta, sl) {
+// slotRowLabel — строка слота (v0.3.12 7.2): «слот N: <сессия> (<узел>)» /
+// «слот N: свободен» / «слот N: внешняя нагрузка» / «слот N: охлаждение».
+function slotRowLabel(sl) {
+  const prefix = T.servers.slotLine.replace('{n}', String(sl.slot));
   switch (sl.state) {
     case 'external':
-      return T.servers.slotExternal;
+      return prefix + ': ' + T.servers.slotExternal;
     case 'cooldown':
-      return T.servers.slotCooldown;
+      return prefix + ': ' + T.servers.slotCooldown;
     case 'PENDING':
-    case 'ACTIVE':
-      return T.servers.slotBusy(sl.session || sl.slot);
+    case 'ACTIVE': {
+      let label = prefix + ': ' + (sl.session || '—');
+      if (sl.node) label += ' (' + sl.node + ')';
+      return label;
+    }
     default:
-      return T.servers.slotFree;
+      return prefix + ': ' + T.servers.slotFree;
   }
 }
 
@@ -51,7 +55,7 @@ export function ServerCard(props) {
     </div>
     ${s.slots_info && s.slots_info.length
       ? html`<div class="server-card-slots">
-          ${s.slots_info.map((sl) => html`<span class="slot-chip" data-state=${sl.state}>${slotStateLabel(meta, sl)}</span>`)}
+          ${s.slots_info.map((sl) => html`<div class="slot-row" data-state=${sl.state}>${slotRowLabel(sl)}</div>`)}
         </div>`
       : null}
   </div>`;

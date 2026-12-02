@@ -115,6 +115,9 @@ var sessionTransitions = []Transition{
 	{SessionDetached, EvLeaseGranted, SessionDispatching},  // ре-выдача после снятия в ходе
 	{SessionRunning, EvErrorRetryable, SessionQueued},      // ошибка, attempts ≤ max
 	{SessionRunning, EvErrorFatal, SessionHold},            // ошибка, attempts > max
+	// v0.3.12 (п.3): «Пауза» в работе — текущий запрос доделывается (closeTurn
+	// снимает аренду причиной PAUSED), затем сессия удерживается до «Продолжить».
+	{SessionRunning, EvHold, SessionHold},                  // пауза в работе
 	{SessionHold, EvRequeue, SessionQueued},                // requeue
 	{SessionHold, EvUnhold, SessionIdle},                   // unhold
 	{SessionQueued, EvPinUnavailable, SessionHold},         // PIN_UNAVAILABLE

@@ -20,11 +20,11 @@ func TestHoldRankResumeBeatsHeld(t *testing.T) {
 	t.Setenv("RK_KEY", "k")
 	st, gw, sch, clk, _ := vclockEnv(t, []config.Server{srvCfg("a", 10, 1, a.URL, "RK_KEY")})
 
-	// X: допустимая запись с рангом RESUME (выше HIGH) + снимок панели.
+	// X: допустимая запись с приоритетом 7 (выше дефолта 5) + снимок панели.
 	x := vcSession(t, st, model.SessionQueued)
 	now := clk.Now()
 	if err := st.QueueUpsert(model.QueueEntry{
-		SID: x, Class: model.ClassResume, EnqueuedAt: now, NotBefore: now,
+		SID: x, Class: model.ClassHigh, Priority: 7, EnqueuedAt: now, NotBefore: now,
 		Constraint: model.NoConstraint, Mode: model.QueueModeSubmit, HeldRequest: false,
 	}); err != nil {
 		t.Fatal(err)

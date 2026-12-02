@@ -17,18 +17,27 @@ func a(id string, enabled bool, reasonWhenDisabled string) Action {
 	return Action{ID: id, Enabled: false, Reason: reasonWhenDisabled}
 }
 
-// SessionActions — действия сессии по её состоянию (v2 15.2; W1 — базовый
-// набор, полный набор действий сессии — W5/W6).
+// SessionActions — ЕДИНСТВЕННЫЙ источник набора действий сессии по состоянию
+// (v0.3.12 п.3; v2 15.2). Веб и API строят кнопки только из этого поля.
+//
+// Таблица (подтверждена ТЗ v0.3.12 п.3):
+//   - IDLE     — Пауза, Перезапустить кодер, Подключиться снаружи, Закрыть
+//   - QUEUED   — Пауза (снимает из очереди), Прервать запрос (→ IDLE), Подключиться, Закрыть
+//   - RUNNING  — Пауза (запрос до конца → PAUSED → HOLD), Прервать запрос (Esc), Подключиться
+//   - HOLD     — Продолжить (→ очередь с текущим приоритетом), Перезапустить, Подключиться, Закрыть
 func SessionActions(st SessionState) []Action {
-	inProgress := st == SessionDispatching || st == SessionRunning || st == SessionDetached
-	queued := st == SessionQueued
+	inWork := st == SessionDispatching || st == SessionRunning || st == SessionDetached
 	return []Action{
-		a("enqueue", st == SessionIdle || st == SessionHold, "уже в очереди или идёт ход"),
-		a("dequeue", queued, "сессия не в очереди"),
-		a("cancel", inProgress, "нет идущего хода"),
-		a("hold", st == SessionIdle, "доступно только в ожидании"),
-		a("release", st == SessionHold, "сессия не удержана"),
-		a("close", st != SessionGone, "сессия уже закрыта"),
+		a("pause", st == SessionIdle || st == SessionQueued || inWork,
+			"доступно в ожидании, очереди или работе"),
+		a("continue", st == SessionHold, "доступно на паузе"),
+		a("cancel", st == SessionQueued || inWork,
+			"нет идущего запроса или записи в очереди"),
+		a("restart", st == SessionIdle || st == SessionHold,
+			"кодер в работе или запуске"),
+		a("connect", st != SessionGone, "сессия уже закрыта"),
+		a("close", st == SessionIdle || st == SessionQueued || st == SessionHold,
+			"закрытие доступно в ожидании, очереди или на паузе"),
 	}
 }
 

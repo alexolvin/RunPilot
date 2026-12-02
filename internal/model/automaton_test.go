@@ -40,11 +40,12 @@ func TestSessionTransitionsComplete(t *testing.T) {
 // 1 APPROVAL_TIMEOUT (RUNNING → HOLD) = 45 +
 // 2 v0.3.9 (инвариант аренды: DISPATCHING + EvLeaseRevoked → QUEUED —
 // снята PENDING-аренда до старта; DETACHED + EvLeaseGranted → DISPATCHING —
-// плановая ре-выдача снятой в ходе аренды) = 47,
-// плюс начальный ∅ → IDLE (runpilot run) = 48 переходов всего.
+// плановая ре-выдача снятой в ходе аренды) +
+// 1 v0.3.12 (п.3: RUNNING + EvHold → HOLD — «Пауза» в работе) = 48,
+// плюс начальный ∅ → IDLE (runpilot run) = 49 переходов всего.
 func TestTransitionCount(t *testing.T) {
-	const wantTable = 47
-	const wantTotal = 48 // таблица + начальный переход
+	const wantTable = 48
+	const wantTotal = 49 // таблица + начальный переход
 	if got := len(SessionTransitions()); got != wantTable {
 		t.Fatalf("строк в таблице автомата = %d, ждём %d (см. отчёт о маппинге)", got, wantTable)
 	}

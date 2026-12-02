@@ -32,6 +32,9 @@ type SessionRecord struct {
 	StateChangedAt   time.Time
 	HoldReason       model.HoldReason
 	Class            model.QueueClass
+	// Priority — пользовательский приоритет сессии 1–9 (v0.3.12, 9 =
+	// наивысший); первичный ранг выдачи. 0 = запись старше миграции 031.
+	Priority         int
 	ConstraintKind   model.ConstraintKind
 	ConstraintServer string
 	AutoEnqueue      bool
@@ -67,7 +70,7 @@ type SessionRecord struct {
 
 const sessionCols = `sid, name, host, os_user, host_ip, tmux_session, window, pane_id,
 profile, agent_version, kind, state, state_changed_at, hold_reason, class,
-constraint_kind, constraint_server, auto_enqueue, last_server,
+priority, constraint_kind, constraint_server, auto_enqueue, last_server,
 last_turn_end, last_migrated_from, attempts, created_at, launch_command,
 exec_pid, exec_starttime, exec_pgid, qwen_session_id, orch_url, relay_enabled`
 
@@ -87,10 +90,10 @@ func scanSession(row interface{ Scan(...any) error }) (SessionRecord, error) {
 	var class int
 	err := row.Scan(&r.SID, &r.Name, &r.Host, &r.OsUser, &r.HostIP, &r.TmuxSession,
 		&r.Window, &r.PaneID, &r.Profile, &r.AgentVersion, &kind, &state, &changed,
-		&hold, &class, &ckind, &r.ConstraintServer, &auto, &r.LastServer,
-		&turnEnd, &r.LastMigratedFrom, &r.Attempts, &created, &r.LaunchCommand,
-		&r.ExecPID, &r.ExecStarttime, &r.ExecPGID, &r.QwenSessionID,
-		&r.OrchURL, &relayEnabled)
+		&hold, &class, &r.Priority, &ckind, &r.ConstraintServer, &auto,
+		&r.LastServer, &turnEnd, &r.LastMigratedFrom, &r.Attempts, &created,
+		&r.LaunchCommand, &r.ExecPID, &r.ExecStarttime, &r.ExecPGID,
+		&r.QwenSessionID, &r.OrchURL, &relayEnabled)
 	if err == nil {
 		r.Class = model.QueueClass(class)
 	}
@@ -122,18 +125,18 @@ func (s *Store) CreateSession(r SessionRecord) error {
 		_, err := tx.Exec(`INSERT INTO session (
 			sid, name, host, os_user, host_ip, tmux_session, window, pane_id,
 			profile, agent_version, kind, state, state_changed_at, hold_reason,
-			class, constraint_kind, constraint_server, auto_enqueue, last_server,
+			class, priority, constraint_kind, constraint_server, auto_enqueue, last_server,
 			last_turn_end, last_migrated_from, attempts, created_at,
 			launch_command, exec_pid, exec_starttime, exec_pgid, qwen_session_id,
 			orch_url, relay_enabled
-		) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			r.SID, r.Name, r.Host, r.OsUser, r.HostIP, r.TmuxSession, r.Window,
 			r.PaneID, r.Profile, r.AgentVersion, r.Kind, r.State,
-			ts(r.StateChangedAt), r.HoldReason, int(r.Class), r.ConstraintKind,
-			r.ConstraintServer, boolInt(r.AutoEnqueue), r.LastServer,
-			ts(r.LastTurnEnd), r.LastMigratedFrom, r.Attempts, ts(r.CreatedAt),
-			r.LaunchCommand, r.ExecPID, r.ExecStarttime, r.ExecPGID,
-			r.QwenSessionID, r.OrchURL, boolInt(r.RelayEnabled))
+			ts(r.StateChangedAt), r.HoldReason, int(r.Class), r.Priority,
+			r.ConstraintKind, r.ConstraintServer, boolInt(r.AutoEnqueue),
+			r.LastServer, ts(r.LastTurnEnd), r.LastMigratedFrom, r.Attempts,
+			ts(r.CreatedAt), r.LaunchCommand, r.ExecPID, r.ExecStarttime,
+			r.ExecPGID, r.QwenSessionID, r.OrchURL, boolInt(r.RelayEnabled))
 		return err
 	})
 }
@@ -272,6 +275,19 @@ func (s *Store) SetSessionClass(sid string, c model.QueueClass) error {
 	return s.DoWrite(func(tx *sql.Tx) error {
 		res, err := tx.Exec(`UPDATE session SET class = ? WHERE sid = ?`,
 			int(c), sid)
+		if err != nil {
+			return err
+		}
+		return requireRows(res)
+	})
+}
+
+// SetSessionPriority — пользовательский приоритет 1–9 (v0.3.12, п.2).
+// Класс обновляется из того же приоритета (PriorityToClass).
+func (s *Store) SetSessionPriority(sid string, p int) error {
+	return s.DoWrite(func(tx *sql.Tx) error {
+		res, err := tx.Exec(`UPDATE session SET priority = ?, class = ? WHERE sid = ?`,
+			p, int(model.PriorityToClass(p)), sid)
 		if err != nil {
 			return err
 		}

@@ -59,12 +59,20 @@ func (s *Scheduler) apiAgingSec(sid string) int {
 	return c.AgingSec
 }
 
-// rankLess — ранг = (eff, enqueued_at); SID — детерминированный
-// тай-брейк (однородная очередь).
+// rankLess — ранг = (priority DESC, enqueued_at ASC, SID ASC).
+// v0.3.12: приоритет 1–9 — первичный ключ (9 = наивысший); eff-класс
+// используется только для accept/eligibility/aging, а не для порядка.
+// Priority=0 (до миграции 031) трактуется как DefaultPriority.
 func (s *Scheduler) rankLess(a, b model.QueueEntry, now time.Time) bool {
-	ea, eb := s.eff(a, now), s.eff(b, now)
-	if ea != eb {
-		return ea < eb
+	pa, pb := a.Priority, b.Priority
+	if pa == 0 {
+		pa = model.DefaultPriority
+	}
+	if pb == 0 {
+		pb = model.DefaultPriority
+	}
+	if pa != pb {
+		return pa > pb
 	}
 	if !a.EnqueuedAt.Equal(b.EnqueuedAt) {
 		return a.EnqueuedAt.Before(b.EnqueuedAt)

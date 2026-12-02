@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"runpilot/internal/config"
+	"runpilot/internal/model"
 )
 
 // ListServers — все серверы по имени.
@@ -52,19 +53,44 @@ func (s *Store) GetServer(name string) (config.Server, error) {
 }
 
 // UpsertServer — создать или обновить сервер (целиком, по JSON).
+// v0.3.12 (7.1): при сокращении числа слотов ACTIVE/PENDING-аренды на
+// слотах выше нового лимита снимаются (reason SLOT_REMOVED).
 func (s *Store) UpsertServer(srv config.Server, now time.Time) error {
 	data, err := json.Marshal(srv)
 	if err != nil {
 		return fmt.Errorf("store: server %s: сериализация: %w", srv.Name, err)
 	}
 	return s.DoWrite(func(tx *sql.Tx) error {
+		// Старое число слотов (0 = сервер новый или ключ отсутствует).
+		var oldSlots int
+		err = tx.QueryRow(`
+SELECT COALESCE(json_extract(data, '$.slots'), 0) FROM server WHERE name = ?`, srv.Name).
+			Scan(&oldSlots)
+		if err != nil && err != sql.ErrNoRows {
+			return err
+		}
+
 		_, err := tx.Exec(
 			`INSERT INTO server (name, data, version, created_at, updated_at)
 			 VALUES (?, ?, 1, ?, ?)
 			 ON CONFLICT(name) DO UPDATE SET data=excluded.data,
 			    version=server.version+1, updated_at=excluded.updated_at`,
 			srv.Name, string(data), ts(now), ts(now))
-		return err
+		if err != nil {
+			return err
+		}
+
+		// 7.1: снять аренды на слотах, которых больше нет.
+		if oldSlots > srv.Slots {
+			_, err = tx.Exec(`
+UPDATE lease SET state = 'RELEASED', released_at = ?, release_reason = ?
+WHERE server = ? AND slot > ? AND state IN ('ACTIVE', 'PENDING')`,
+				ts(now), model.ReleaseSlotRemoved, srv.Name, srv.Slots)
+			if err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }
 

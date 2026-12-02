@@ -52,10 +52,17 @@ func (s *Scheduler) enqueueLocked(target string, e model.QueueEntry, front bool)
 	if e.SID == "" {
 		e.SID = sess.SID
 	}
+	// v0.3.12: приоритет из сессии (0 → default 5).
+	if e.Priority == 0 {
+		e.Priority = sess.Priority
+		if e.Priority == 0 {
+			e.Priority = model.DefaultPriority
+		}
+	}
 	// Пустая запись (не RESUME: у resume всегда Mode=resume) — класс
-	// сессии по умолчанию.
+	// выводится из приоритета.
 	if e.Class == 0 && e.Mode == "" {
-		e.Class = sess.Class
+		e.Class = model.PriorityToClass(e.Priority)
 	}
 	if e.Constraint.Kind == "" {
 		e.Constraint = model.Constraint{Kind: sess.ConstraintKind, Server: sess.ConstraintServer}
@@ -222,6 +229,28 @@ func (s *Scheduler) Prio(target string, c model.QueueClass) error {
 	return nil
 }
 
+// SetPriority — сменить приоритет 1–9 (v0.3.12 п.2). Класс выводится
+// PriorityToClass; изменение во время ожидания сразу меняет порядок выдачи.
+func (s *Scheduler) SetPriority(target string, p int) error {
+	if p < model.MinPriority || p > model.MaxPriority {
+		return fmt.Errorf("priority: %d вне диапазона %d–%d", p, model.MinPriority, model.MaxPriority)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess, err := s.resolveSession(target)
+	if err != nil {
+		return err
+	}
+	_ = s.st.SetSessionPriority(sess.SID, p)
+	if e, err := s.st.QueueGet(sess.SID); err == nil {
+		e.Priority = p
+		e.Class = model.PriorityToClass(p)
+		_ = s.st.QueueUpsert(*e)
+	}
+	s.event(model.KindQueueEnqueue, sess.SID, "", map[string]any{"priority": p})
+	return nil
+}
+
 // Pin / Prefer / Unpin — ограничения (runpilot pin/prefer/unpin).
 func (s *Scheduler) Pin(target, server string) error    { return s.constraint(target, model.ConstraintPin, server) }
 func (s *Scheduler) Prefer(target, server string) error { return s.constraint(target, model.ConstraintPrefer, server) }
@@ -242,7 +271,9 @@ func (s *Scheduler) constraint(target string, kind model.ConstraintKind, server 
 	return nil
 }
 
-// Hold — ручной hold (runpilot hold).
+// Hold — ручной hold (runpilot hold, v0.3.12 «Пауза»).
+// Допустимо из IDLE, QUEUED и RUNNING (пауза в работе: аренда снимается
+// после завершения текущего хода, причина PAUSED).
 func (s *Scheduler) Hold(target string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -250,14 +281,16 @@ func (s *Scheduler) Hold(target string) error {
 	if err != nil {
 		return err
 	}
-	if sess.State != model.SessionIdle && sess.State != model.SessionQueued {
+	if sess.State != model.SessionIdle && sess.State != model.SessionQueued &&
+		sess.State != model.SessionRunning {
 		return fmt.Errorf("hold: %s в состоянии %s", target, sess.State)
 	}
 	s.sessionEvent(sess, model.EvHold, model.HoldOperator)
 	return nil
 }
 
-// Unhold — снять ручной hold (runpilot unhold).
+// Unhold — снять hold (runpilot unhold, v0.3.12 «Продолжить»).
+// Сессия возвращается в очередь с текущим приоритетом.
 func (s *Scheduler) Unhold(target string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -268,7 +301,24 @@ func (s *Scheduler) Unhold(target string) error {
 	if sess.State != model.SessionHold {
 		return fmt.Errorf("unhold: %s не в HOLD", target)
 	}
+	// v0.3.12: «Продолжить» — запросы снова в очереди с текущим приоритетом.
+	now := s.clk.Now()
+	p := sess.Priority
+	if p == 0 {
+		p = model.DefaultPriority
+	}
+	e := model.QueueEntry{
+		SID:        sess.SID,
+		Class:      model.PriorityToClass(p),
+		Priority:   p,
+		EnqueuedAt: now,
+		NotBefore:  now,
+		Constraint: model.Constraint{Kind: sess.ConstraintKind, Server: sess.ConstraintServer},
+		Mode:       model.QueueModeSubmit,
+	}
+	_ = s.st.QueueUpsert(e)
 	s.sessionEvent(sess, model.EvUnhold, "")
+	s.event(model.KindQueueEnqueue, sess.SID, "", map[string]any{"continue": true})
 	return nil
 }
 

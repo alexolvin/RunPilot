@@ -1,0 +1,48 @@
+=== 7.1 raw capture (read-only) ===
+captured_at_utc: 2026-12-02T05:56:46Z
+
+### [1] ACTIVE leases (DB: SELECT ... WHERE state IN ACTIVE,PENDING,RECOVERING)
+id    sid         server  slot  state   origin    rule      granted_at                      released_at  release_reason
+----  ----------  ------  ----  ------  --------  --------  ------------------------------  -----------  --------------
+1071  KBJQEEPXJX  3p14    2     ACTIVE  IMPLICIT  priority  2026-12-02T04:39:15.467439114Z                             
+1082  KRTTWE7BDE  vzu5    1     ACTIVE  IMPLICIT  priority  2026-12-02T05:30:05.967510949Z                             
+
+### [2] sessions NextLife/PhoneBroker (DB)
+sid         name         state    last_server  hold_reason  class  constraint_kind  constraint_server
+----------  -----------  -------  -----------  -----------  -----  ---------------  -----------------
+KBJQEEPXJX  NextLife     RUNNING  3p14                      2      none                              
+KRTTWE7BDE  PhoneBroker  RUNNING  vzu5                      2      none                              
+
+### [3] server registry (DB: server table -> data JSON Slots/updated_at)
+3p14|1|2026-12-02T05:21:28.373335703Z
+vzu5|1|2026-12-01T21:54:33.164150789Z
+
+### [4] 3p14 lease history (last 12 by granted_at)
+id    sid         slot  state     granted_at                      released_at                     release_reason
+----  ----------  ----  --------  ------------------------------  ------------------------------  --------------
+1080  K5FATAYCYB  2     RELEASED  2026-12-02T05:19:31.351473015Z  2026-12-02T05:29:41.967056732Z  TURN_DONE     
+1078  VDFHQ5CCX4  2     RELEASED  2026-12-02T05:07:40.183437786Z  2026-12-02T05:19:28.466990786Z  TURN_DONE     
+1071  KBJQEEPXJX  2     ACTIVE    2026-12-02T04:39:15.467439114Z                                                
+1069  KRTTWE7BDE  1     RELEASED  2026-12-02T04:09:28.18363474Z   2026-12-02T05:07:24.966862392Z  TURN_DONE     
+1068  KBJQEEPXJX  1     RELEASED  2026-12-02T00:19:35.106824336Z  2026-12-02T02:59:03.876977049Z  TURN_DONE     
+1067  KBJQEEPXJX  1     RELEASED  2026-12-02T00:03:00.591059753Z  2026-12-02T00:12:39.877568756Z  TURN_DONE     
+1063  KRTTWE7BDE  1     RELEASED  2026-12-01T19:35:07.876376393Z  2026-12-01T23:54:55.876306263Z  TURN_DONE     
+1062  M1YBBGCS1B  1     RELEASED  2026-12-01T16:58:18.380253877Z  2026-12-01T19:30:02.376165391Z  TURN_DONE     
+1061  FFNPASYGYP  1     RELEASED  2026-12-01T16:46:52.880284848Z  2026-12-01T16:58:16.37707791Z   TURN_DONE     
+1059  VDFHQ5CCX4  2     RELEASED  2026-12-01T15:52:15.379245082Z  2026-12-01T23:36:12.37645867Z   TURN_DONE     
+1057  K5FATAYCYB  1     RELEASED  2026-12-01T14:33:01.376378454Z  2026-12-01T16:46:50.877052209Z  TURN_DONE     
+1056  KRTTWE7BDE  2     RELEASED  2026-12-01T14:09:32.876812645Z  2026-12-01T15:52:13.376279549Z  TURN_DONE     
+
+### [5] /api/v1/state (sessions + servers + active_leases, raw)
+active_leases = 2  mode = NORMAL
+  session PhoneBroker  state=RUNNING  server=vzu5 rule=priority last_server=vzu5 sid=KRTTWE7BDE
+  session NextLife     state=RUNNING  server=3p14 rule=priority last_server=3p14 sid=KBJQEEPXJX
+  server 3p14   state=UP slots(cfg)=1 used=0 slot_info=[{"slot": 1, "state": "external"}]
+  server vzu5   state=UP slots(cfg)=1 used=1 slot_info=[{"slot": 1, "state": "ACTIVE", "session": "PhoneBroker", "turn_since": "2026-12-02T05:30:05Z"}]
+
+### [6] queue_entry held (BotBoss prompts)
+sid         mode    class  constraint_kind  constraint_server  held_request  enqueued_at                   
+----------  ------  -----  ---------------  -----------------  ------------  ------------------------------
+K5FATAYCYB  submit  1      none                                1             2026-12-02T05:30:45.871422767Z
+VDFHQ5CCX4  submit  1      none                                1             2026-12-02T05:33:07.776721843Z
+M1YBBGCS1B  submit  1      none                                1             2026-12-02T05:35:02.804512321Z

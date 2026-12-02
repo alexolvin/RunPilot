@@ -77,6 +77,13 @@ export const W6 = {
 // Число серверных цветов (tokens.css: --server-1..--server-5).
 export const SERVER_COLORS = 5;
 
+// v0.3.12: приоритет сессии 1–9 (9 = наивысший).
+export const PRIORITY = {
+  min: 1,
+  max: 9,
+  def: 5,
+};
+
 // Факторы форматирования (R2: числа только здесь).
 export const FMT = {
   secPerMin: 60,

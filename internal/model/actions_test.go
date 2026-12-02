@@ -33,25 +33,39 @@ func enabledSet(acts []Action) map[string]bool {
 	return m
 }
 
-func TestSessionActionsEnabledByState(t *testing.T) {
-	idle := enabledSet(SessionActions(SessionIdle))
-	if !idle["enqueue"] || !idle["hold"] || !idle["close"] {
-		t.Errorf("IDLE: ожидался enqueue/hold/close enabled: %v", idle)
+// TestSessionActionsTable — таблица действий по состоянию (v0.3.12 п.3):
+// единственный источник model.SessionActions; web/API строят кнопки отсюда.
+func TestSessionActionsTable(t *testing.T) {
+	// state → {action: enabled}. Только включённые действия; остальное off.
+	want := map[SessionState]map[string]bool{
+		SessionIdle:     {"pause": true, "restart": true, "connect": true, "close": true},
+		SessionQueued:   {"pause": true, "cancel": true, "connect": true, "close": true},
+		SessionRunning:  {"pause": true, "cancel": true, "connect": true},
+		SessionHold:     {"continue": true, "restart": true, "connect": true, "close": true},
+		SessionDispatching: {"pause": true, "cancel": true, "connect": true},
+		SessionDetached: {"pause": true, "cancel": true, "connect": true},
 	}
-	if idle["dequeue"] || idle["cancel"] || idle["release"] {
-		t.Errorf("IDLE: не ожидался dequeue/cancel/release: %v", idle)
+	for st, on := range want {
+		got := enabledSet(SessionActions(st))
+		for a, en := range on {
+			if !en {
+				continue
+			}
+			if !got[a] {
+				t.Errorf("%s: %s должен быть enabled: %v", st, a, got)
+			}
+		}
+		// Действия, не отмеченные в want, должны быть off.
+		for _, a := range []string{"pause", "continue", "cancel", "restart", "connect", "close"} {
+			if _, wantOn := on[a]; !wantOn && got[a] {
+				t.Errorf("%s: %s не должен быть enabled: %v", st, a, got)
+			}
+		}
 	}
-	queued := enabledSet(SessionActions(SessionQueued))
-	if !queued["dequeue"] || queued["enqueue"] {
-		t.Errorf("QUEUED: ожидался dequeue enabled, enqueue disabled: %v", queued)
-	}
-	running := enabledSet(SessionActions(SessionRunning))
-	if !running["cancel"] {
-		t.Errorf("RUNNING: ожидался cancel enabled: %v", running)
-	}
-	hold := enabledSet(SessionActions(SessionHold))
-	if !hold["release"] || !hold["enqueue"] {
-		t.Errorf("HOLD: ожидался release/enqueue enabled: %v", hold)
+	// GONE — только закрытие недоступно; connect off.
+	gone := enabledSet(SessionActions(SessionGone))
+	if gone["pause"] || gone["continue"] || gone["cancel"] || gone["restart"] || gone["connect"] || gone["close"] {
+		t.Errorf("GONE: действий не ожидается: %v", gone)
 	}
 }
 

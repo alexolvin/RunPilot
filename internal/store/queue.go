@@ -21,11 +21,12 @@ func (s *Store) QueueUpsert(e model.QueueEntry) error {
 		}
 		_, err := tx.Exec(`
 INSERT INTO queue_entry
-	(sid, class, enqueued_at, not_before, constraint_kind, constraint_server,
+	(sid, class, priority, enqueued_at, not_before, constraint_kind, constraint_server,
 	 after_sid, mode, held_request, ineligible_reason, ineligible_since, attempts, held_since)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(sid) DO UPDATE SET
 	class = excluded.class,
+	priority = excluded.priority,
 	enqueued_at = excluded.enqueued_at,
 	not_before = excluded.not_before,
 	constraint_kind = excluded.constraint_kind,
@@ -37,7 +38,7 @@ ON CONFLICT(sid) DO UPDATE SET
 	ineligible_since = excluded.ineligible_since,
 	attempts = excluded.attempts,
 	held_since = excluded.held_since`,
-			e.SID, int(e.Class), e.EnqueuedAt.Format(time.RFC3339Nano),
+			e.SID, int(e.Class), e.Priority, e.EnqueuedAt.Format(time.RFC3339Nano),
 			e.NotBefore.Format(time.RFC3339Nano), kind, server, e.AfterSID,
 			string(e.Mode), boolInt(e.HeldRequest), e.IneligibleReason,
 			e.IneligibleSince.Format(time.RFC3339Nano), e.Attempts,
@@ -58,11 +59,12 @@ func (s *Store) QueueUpsertHeld(e model.QueueEntry) error {
 		}
 		_, err := tx.Exec(`
 INSERT INTO queue_entry
-	(sid, class, enqueued_at, not_before, constraint_kind, constraint_server,
+	(sid, class, priority, enqueued_at, not_before, constraint_kind, constraint_server,
 	 after_sid, mode, held_request, ineligible_reason, ineligible_since, attempts, held_since)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(sid) DO UPDATE SET
 	class = MIN(queue_entry.class, excluded.class),
+	priority = MAX(queue_entry.priority, excluded.priority),
 	enqueued_at = MIN(queue_entry.enqueued_at, excluded.enqueued_at),
 	not_before = excluded.not_before,
 	constraint_kind = excluded.constraint_kind,
@@ -74,7 +76,7 @@ ON CONFLICT(sid) DO UPDATE SET
 	ineligible_since = excluded.ineligible_since,
 	attempts = MAX(queue_entry.attempts, excluded.attempts),
 	held_since = CASE WHEN queue_entry.held_since = '0001-01-01T00:00:00Z' THEN excluded.held_since ELSE MIN(queue_entry.held_since, excluded.held_since) END`,
-			e.SID, int(e.Class), e.EnqueuedAt.Format(time.RFC3339Nano),
+			e.SID, int(e.Class), e.Priority, e.EnqueuedAt.Format(time.RFC3339Nano),
 			e.NotBefore.Format(time.RFC3339Nano), kind, server, e.AfterSID,
 			string(e.Mode), boolInt(e.HeldRequest), e.IneligibleReason,
 			e.IneligibleSince.Format(time.RFC3339Nano), e.Attempts,
@@ -86,7 +88,7 @@ ON CONFLICT(sid) DO UPDATE SET
 // QueueGet — запись по sid (ErrNotFound если её нет).
 func (s *Store) QueueGet(sid string) (*model.QueueEntry, error) {
 	row := s.db.QueryRow(`
-SELECT sid, class, enqueued_at, not_before, constraint_kind, constraint_server,
+SELECT sid, class, priority, enqueued_at, not_before, constraint_kind, constraint_server,
 	after_sid, mode, held_request, ineligible_reason, ineligible_since, attempts, held_since
 FROM queue_entry WHERE sid = ?`, sid)
 	var e model.QueueEntry
@@ -94,7 +96,7 @@ FROM queue_entry WHERE sid = ?`, sid)
 	var enq, notBefore, inelig, heldSince string
 	var held int
 	var kind, server, mode string
-	if err := row.Scan(&e.SID, &class, &enq, &notBefore, &kind, &server,
+	if err := row.Scan(&e.SID, &class, &e.Priority, &enq, &notBefore, &kind, &server,
 		&e.AfterSID, &mode, &held, &e.IneligibleReason, &inelig, &e.Attempts, &heldSince); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
@@ -167,17 +169,17 @@ func (s *Store) QueueSetHeldRequest(sid string, held bool, mode model.QueueMode)
 }
 
 // QueuePosition — позиция записи в очереди (1 = первая): число записей с
-// более высоким классом либо тем же классом и не более поздним
-// enqueued_at (однородная очередь раздела 5, Э3: без aging).
+// более высоким приоритетом либо тем же приоритетом и не более поздним
+// enqueued_at (v0.3.12: приоритет 1–9 — первичный ранг, 9 = наивысший).
 func (s *Store) QueuePosition(sid string) (int, error) {
 	var pos int
 	err := s.db.QueryRow(`
 SELECT 1 + (
 	SELECT COUNT(*) FROM queue_entry q
 	WHERE q.sid <> ?
-	  AND (q.class < m.class
-	       OR (q.class = m.class AND q.enqueued_at < m.enqueued_at)
-	       OR (q.class = m.class AND q.enqueued_at = m.enqueued_at AND q.sid < m.sid)))
+	  AND (q.priority > m.priority
+	       OR (q.priority = m.priority AND q.enqueued_at < m.enqueued_at)
+	       OR (q.priority = m.priority AND q.enqueued_at = m.enqueued_at AND q.sid < m.sid)))
 FROM queue_entry m WHERE m.sid = ?`, sid, sid).Scan(&pos)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, ErrNotFound
@@ -189,12 +191,13 @@ FROM queue_entry m WHERE m.sid = ?`, sid, sid).Scan(&pos)
 }
 
 // QueueList — все записи по порядку очереди (для /state и TUI, Э5).
+// v0.3.12: первичный ключ сортировки — priority DESC (9 = первая).
 func (s *Store) QueueList() ([]model.QueueEntry, error) {
 	rows, err := s.db.Query(`
-SELECT sid, class, enqueued_at, not_before, constraint_kind, constraint_server,
+SELECT sid, class, priority, enqueued_at, not_before, constraint_kind, constraint_server,
 	after_sid, mode, held_request, ineligible_reason, ineligible_since, attempts, held_since
 FROM queue_entry
-ORDER BY class, enqueued_at, sid`)
+ORDER BY priority DESC, enqueued_at ASC, sid ASC`)
 	if err != nil {
 		return nil, fmt.Errorf("queue_list: %w", err)
 	}
@@ -206,7 +209,7 @@ ORDER BY class, enqueued_at, sid`)
 		var enq, notBefore, inelig, heldSince string
 		var held int
 		var kind, server, mode string
-		if err := rows.Scan(&e.SID, &class, &enq, &notBefore, &kind, &server,
+		if err := rows.Scan(&e.SID, &class, &e.Priority, &enq, &notBefore, &kind, &server,
 			&e.AfterSID, &mode, &held, &e.IneligibleReason, &inelig, &e.Attempts, &heldSince); err != nil {
 			return nil, err
 		}

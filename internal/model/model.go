@@ -188,6 +188,19 @@ func QueueClassParse(s string) (QueueClass, bool) {
 	return 0, false
 }
 
+// PriorityToClass — ЕДИНСТВЕННОЕ отображение приоритета 1–9 на внутренний
+// класс очереди (раздел 5): 7–9 → high, 4–6 → normal, 1–3 → low.
+func PriorityToClass(p int) QueueClass {
+	switch {
+	case p >= PriorityHighThreshold:
+		return ClassHigh
+	case p >= PriorityNormThreshold:
+		return ClassNormal
+	default:
+		return ClassLow
+	}
+}
+
 // HoldReason — коды причин удержания (раздел 4).
 type HoldReason string
 
@@ -316,6 +329,9 @@ type Session struct {
 type QueueEntry struct {
 	SID              string
 	Class            QueueClass
+	// Priority — пользовательский приоритет сессии 1–9 (v0.3.12, 9 =
+	// наивысший). ПЕРВИЧНЫЙ ранг выдачи; Class — от PriorityToClass.
+	Priority         int
 	EnqueuedAt       time.Time
 	NotBefore        time.Time
 	Constraint       Constraint
@@ -465,6 +481,12 @@ const (
 	ReleaseOperator = "OPERATOR"
 	// Самовосстановление: сессия GONE, аренда снята как неконсистентная.
 	ReleaseInconsistent = "INCONSISTENT"
+	// v0.3.12: «Пауза» в работе — текущий запрос доделывается, аренда снимается
+	// этой причиной, сессия → HOLD (Продолжить возвращает в очередь).
+	ReleasePaused = "PAUSED"
+	// v0.3.12 (7.1): число слотов сервера уменьшено — аренда на вышедшем из
+	// диапазона слоте снимается (орфаны не остаются в ACTIVE/PENDING).
+	ReleaseSlotRemoved = "SLOT_REMOVED"
 )
 
 // Коды ineligible_reason (приложение А ТЗ).

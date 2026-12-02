@@ -35,6 +35,7 @@ type ServerSlotRow struct {
 	Slot      int    `json:"slot"`
 	State     string `json:"state"`
 	Session   string `json:"session,omitempty"`
+	Node      string `json:"node,omitempty"`
 	TurnSince string `json:"turn_since,omitempty"`
 }
 
@@ -209,6 +210,10 @@ func (s *Scheduler) ServersView() []ServerRow {
 				sr.State = string(l.State)
 				if sess, err := s.st.GetSession(l.SID); err == nil {
 					sr.Session = sess.Name
+					sr.Node = sess.Host
+					if sess.OsUser != "" {
+						sr.Node = sess.Host + ":" + sess.OsUser
+					}
 				}
 				if !l.GrantedAt.IsZero() {
 					sr.TurnSince = l.GrantedAt.UTC().Format(time.RFC3339)

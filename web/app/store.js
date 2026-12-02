@@ -100,6 +100,10 @@ function normSession(s) {
     untested: !!s.untested,
     // W13 этап 2: сервер текущего слота + правило выбора («В работе»).
     server: s.server || '', rule: s.rule || '',
+    // v0.3.12: приоритет 1–9, позиция в очереди, действия из API.
+    priority: s.Priority || 0,
+    queue_position: s.queue_position || 0,
+    actions: s.actions || [],
   };
 }
 function normServer(s) {

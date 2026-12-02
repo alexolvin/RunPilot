@@ -50,11 +50,11 @@ func Meta(version, mode string) *Data {
 
 func sessionLabels() []Enum {
 	return []Enum{
-		{Code: string(model.SessionRunning), Label: "Выполняется"},
+		{Code: string(model.SessionRunning), Label: "Работает"},
 		{Code: string(model.SessionDispatching), Label: "Запуск"},
-		{Code: string(model.SessionQueued), Label: "В очереди"},
+		{Code: string(model.SessionQueued), Label: "Ждёт сервер"},
 		{Code: string(model.SessionDetached), Label: "Выполняется без слота"},
-		{Code: string(model.SessionHold), Label: "Требует внимания"},
+		{Code: string(model.SessionHold), Label: "Пауза"},
 		{Code: string(model.SessionIdle), Label: "Свободна"},
 		{Code: string(model.SessionGone), Label: "Закрыта"},
 	}

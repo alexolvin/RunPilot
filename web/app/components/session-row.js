@@ -38,11 +38,12 @@ export function SessionRow(props) {
       <span class="srow-name" title=${s.sid}>${s.name || s.sid}</span>
       ${s.state === 'HOLD' ? html`<${Badge} tone=${stateColorVar('HOLD')} label=${T.session.pauseMark} />` : null}
       ${s.node_id ? html`<span class="srow-sub">${s.node_id}</span>` : null}
-      ${s.server ? html`<span class="srow-sub srow-slot" title=${T.queue.ruleTitle + ': ' + (s.rule || '—')}>${s.server}${s.rule && T.queue.rules[s.rule] ? ' · ' + T.queue.rules[s.rule] : ''}</span>` : null}
+      ${s.server ? html`<span class="srow-sub srow-slot">${s.server}</span>` : null}
       ${hasConstraint ? html`<span class="srow-sub srow-constraint">${s.constraint_kind === 'pin' ? T.a.pin : T.a.prefer}:${s.constraint_server}</span>` : null}
       ${why ? html`<span class="srow-why">${why}</span>` : null}
     </div>
     <div class="srow-side">
+      ${s.priority > 0 ? html`<span class="srow-priority">${T.session.priorityN.replace('{n}', String(s.priority))}</span>` : null}
       <${StateIcon} state=${s.state} title=${sessionStateLabel(meta, s.state)} />
       ${listActions.map((a) => html`<${IconButton} variant=${a.variant || 'secondary'}
         icon=${a.icon} title=${a.title || ''} loading=${a.loading || false}

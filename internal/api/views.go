@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
 	"time"
@@ -37,6 +38,8 @@ type SessionView struct {
 	// (pin|prefer|warm_cache|priority|lru), пусто = аренда до правила.
 	Server string `json:"server,omitempty"`
 	Rule   string `json:"rule,omitempty"`
+	// v0.3.12: позиция в очереди (1 = первая); 0 = не в очереди.
+	QueuePosition int `json:"queue_position,omitempty"`
 }
 
 // NodeView — узел + действия (плоско, как api.NodeInfo без Conn).
@@ -298,6 +301,28 @@ func (s *Server) handlePrio(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.sched.Prio(r.PathValue("t"), c); err != nil {
 		httpError(w, http.StatusBadRequest, "PRIO", err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleSetPriority — POST /api/v1/sessions/{t}/priority {priority: 1–9}.
+// v0.3.12 п.2: пользовательский приоритет, первичный ранг выдачи.
+func (s *Server) handleSetPriority(w http.ResponseWriter, r *http.Request) {
+	if !s.schedOr503(w) {
+		return
+	}
+	var body struct {
+		Priority int `json:"priority"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	if body.Priority < model.MinPriority || body.Priority > model.MaxPriority {
+		httpError(w, http.StatusBadRequest, "BAD_PRIORITY",
+			fmt.Sprintf("приоритет %d вне диапазона %d–%d", body.Priority, model.MinPriority, model.MaxPriority))
+		return
+	}
+	if err := s.sched.SetPriority(r.PathValue("t"), body.Priority); err != nil {
+		httpError(w, http.StatusBadRequest, "PRIORITY", err.Error())
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

@@ -7,9 +7,9 @@ import { html } from '../html.js';
 import { useState, useEffect } from 'preact/hooks';
 import { useStore, actions } from '../store.js';
 import { navigate } from '../router.js';
-import { W6 } from '../constants.js';
+import { W6, PRIORITY } from '../constants.js';
 import { T } from '../i18n/ru.js';
-import { sessionStateLabel, classLabel, whyText, fmtTime } from '../labels.js';
+import { sessionStateLabel, whyText, fmtTime } from '../labels.js';
 import { stateColorVar } from '../state-style.js';
 import { del, get, post, patch } from '../api.js';
 import { Badge } from '../components/badge.js';
@@ -49,31 +49,90 @@ function connectCmd(sess, pane, nodes) {
   });
 }
 
-// v0.3.8 задача 4: группировка кнопок по разделам.
-function actionGroups(sess, onRestart, onConnect) {
-  const st = sess.state;
-  if (st === 'GONE') return [];
-  const groups = [];
-  // Очередь.
-  const queue = [];
-  if (st === 'IDLE' || st === 'HOLD') queue.push({ label: T.session.a.enqueue, fn: () => runCommand(sess.sid, '/enqueue') });
-  if (st === 'QUEUED') {
-    queue.push({ label: T.session.a.dequeue, fn: () => runCommand(sess.sid, '/dequeue') });
-    queue.push({ label: T.session.a.requeue, fn: () => runCommand(sess.sid, '/requeue') });
+// v0.3.12: действия из API (sess.actions) — единственный источник.
+// id → {label, fn, confirm?}
+const ACTION_LABELS = {
+  pause: () => T.session.a.pause,
+  continue: () => T.session.a.continue,
+  cancel: () => T.session.a.cancel,
+  restart: () => T.session.a.restart,
+  connect: () => T.session.a.connect,
+  close: () => T.session.a.close,
+};
+
+function actionList(sess, onRestart, onConnect) {
+  if (sess.state === 'GONE') return [];
+  const out = [];
+  for (const a of (sess.actions || [])) {
+    if (!a.enabled) continue;
+    const label = ACTION_LABELS[a.id] ? ACTION_LABELS[a.id]() : a.id;
+    let fn;
+    switch (a.id) {
+      case 'pause': fn = () => runCommand(sess.sid, '/hold'); break;
+      case 'continue': fn = () => runCommand(sess.sid, '/unhold'); break;
+      case 'cancel': fn = () => runCommand(sess.sid, '/cancel'); break;
+      case 'restart': fn = onRestart; break;
+      case 'connect': fn = onConnect; break;
+      case 'close': fn = null; break; // handled separately
+      default: fn = null;
+    }
+    if (fn) out.push({ id: a.id, label, fn, reason: a.reason });
   }
-  if (st !== 'HOLD' && st !== 'GONE') queue.push({ label: T.session.a.hold, title: T.session.pauseHint, fn: () => runCommand(sess.sid, '/hold') });
-  if (st === 'HOLD') queue.push({ label: T.session.a.unhold, fn: () => runCommand(sess.sid, '/unhold') });
-  if (queue.length) groups.push({ title: T.session.grpQueue, actions: queue });
-  // Кодер.
-  const coder = [];
-  if (st === 'IDLE' || st === 'HOLD' || st === 'RUNNING') coder.push({ label: T.session.a.restart, fn: onRestart });
-  if (st !== 'GONE' && onConnect) coder.push({ label: T.session.connectOutside, fn: onConnect });
-  if (coder.length) groups.push({ title: T.session.grpCoder, actions: coder });
-  // Отмена хода.
-  const cancel = [];
-  if (['RUNNING', 'DISPATCHING', 'DETACHED', 'QUEUED'].includes(st)) cancel.push({ label: T.session.a.cancel, fn: () => runCommand(sess.sid, '/cancel') });
-  if (cancel.length) groups.push({ title: T.session.grpCancel, actions: cancel });
-  return groups;
+  return out;
+}
+
+// v0.3.12 п.4: динамическая подпись состояния в шапке.
+function dynamicStateLabel(sess, meta) {
+  const base = sessionStateLabel(meta, sess.state);
+  if (sess.state === 'RUNNING' && sess.server) return base + ' ' + T.session.worksOn + ' ' + sess.server;
+  if (sess.state === 'QUEUED' && sess.queue_position) {
+    return base + ' (' + T.session.position.replace('{n}', String(sess.queue_position)) + ')';
+  }
+  return base;
+}
+
+// п.1: предупреждение «узел не распознаёт состояние панели» — только если
+// за последний час CAPTURE_FAILED или устойчивое UNKNOWN.
+function paneCaptureWarn(pane) {
+  if (!pane) return false;
+  return pane.state === 'UNKNOWN';
+}
+
+// п.2: смена приоритета через API.
+function setPriority(sid, p) {
+  post(`/api/v1/sessions/${encodeURIComponent(sid)}/priority`, { priority: p })
+    .then((r) => {
+      if (!r.ok) {
+        const d = r.data || {};
+        actions.addToast({ kind: 'error', text: d.detail || d.code || ('HTTP ' + r.status) });
+      } else {
+        window.__runpilotResync();
+      }
+    })
+    .catch(() => actions.addToast({ kind: 'error', text: 'network' }));
+}
+
+// п.2: выбор сервера (пусто = Авто).
+function setServerPick(sid, server) {
+  if (server) {
+    post(`/api/v1/sessions/${encodeURIComponent(sid)}/pin`, { server })
+      .then((r) => {
+        if (!r.ok) {
+          const d = r.data || {};
+          actions.addToast({ kind: 'error', text: d.detail || d.code || ('HTTP ' + r.status) });
+        } else { window.__runpilotResync(); }
+      })
+      .catch(() => actions.addToast({ kind: 'error', text: 'network' }));
+  } else {
+    post(`/api/v1/sessions/${encodeURIComponent(sid)}/unpin`, {})
+      .then((r) => {
+        if (!r.ok) {
+          const d = r.data || {};
+          actions.addToast({ kind: 'error', text: d.detail || d.code || ('HTTP ' + r.status) });
+        } else { window.__runpilotResync(); }
+      })
+      .catch(() => actions.addToast({ kind: 'error', text: 'network' }));
+  }
 }
 
 // relayTone — тон чипа состояния связи (ТЗ Relay §15.1).
@@ -90,6 +149,8 @@ export function SessionPage() {
   const sid = s.pageParam;
   const [confirmClose, setConfirmClose] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmPause, setConfirmPause] = useState(false);
+  const [confirmCancel, setConfirmCancel] = useState(false);
   const [busy, setBusy] = useState(false);
   const [connectOpen, setConnectOpen] = useState(false);
   const [connectCopied, setConnectCopied] = useState(false);
@@ -221,14 +282,20 @@ export function SessionPage() {
       .finally(() => { setRestartBusy(false); setRestartOpen(false); });
   };
 
-  const groups = actionGroups(sess, () => setRestartOpen(true), cmd ? () => setConnectOpen(true) : null);
+  const acts = actionList(sess, () => setRestartOpen(true), cmd ? () => setConnectOpen(true) : null);
+
+  const doAction = (a) => {
+    if (a.id === 'pause') { setConfirmPause(true); return; }
+    if (a.id === 'cancel') { setConfirmCancel(true); return; }
+    a.fn();
+  };
 
   return html`<div class="page session-card">
     <div class="sc-head">
       <${Button} variant="text" label=${T.session.back} onClick=${() => navigate('sessions')} />
       <div class="sc-title">
         <span class="sc-name">${sess.name}</span>
-        <${Badge} tone=${tone} label=${sessionStateLabel(s.meta, sess.state)} dot=${true} />
+        <${Badge} tone=${tone} label=${dynamicStateLabel(sess, s.meta)} dot=${true} />
       </div>
     </div>
 
@@ -237,19 +304,41 @@ export function SessionPage() {
         <${Section} title=${T.session.details}>
           <dl class="sc-dl">
             <div><dt>${T.session.node}</dt><dd class="mono">${sess.node_id || T.units.none}</dd></div>
+            ${sess.agent_version ? html`<div><dt>${T.session.version}</dt><dd>${sess.agent_version}</dd></div>` : null}
+            ${paneCaptureWarn(pane) ? html`<div><dt>${T.session.version}</dt><dd class="sc-warn">${T.session.cantRecognize}</dd></div>` : null}
+          </dl>
+        </${Section}>
+
+        <${Section} title=${T.session.technical}>
+          <dl class="sc-dl sc-dl-small">
             <div><dt>${T.session.sid}</dt><dd class="mono">${sess.sid}</dd></div>
-            ${sess.agent_version ? html`<div><dt>${T.session.version}</dt><dd>
-              ${sess.agent_version}
-              ${sess.untested ? html`<${Badge} tone="var(--color-warning)" label=${T.session.untested} />` : null}
-            </dd></div>` : null}
             <div><dt>${T.session.created}</dt><dd class="mono">${fmtTime(sess.created_at)}</dd></div>
             <div><dt>${T.session.attempts}</dt><dd>${sess.attempts}</dd></div>
-            ${sess.class ? html`<div><dt>${T.session.class}</dt><dd>${classLabel(s.meta, sess.class)}</dd></div>` : null}
-            <div><dt>${T.session.constraint}</dt><dd>${constraintLabel(sess)}</dd></div>
-            <div><dt>${T.session.auto}</dt><dd>
+          </dl>
+        </${Section}>
+
+        <${Section} title=${T.session.settings}>
+          <dl class="sc-dl">
+            <div><dt>${T.session.priority}</dt><dd>
+              <select class="input input-sm"
+                value=${String(sess.priority || PRIORITY.def)}
+                onChange=${(e) => setPriority(sid, Number(e.target.value))}>
+                ${Array.from({length: PRIORITY.max - PRIORITY.min + 1}, (_, i) => PRIORITY.max - i).map((n) => html`<option value=${String(n)}>${n}${n === PRIORITY.def ? ' (default)' : ''}</option>`)}
+              </select>
+            </dd></div>
+            <div><dt>${T.session.serverPick}</dt><dd>
+              <select class="input input-sm"
+                value=${sess.constraint_kind === 'pin' ? (sess.constraint_server || '') : ''}
+                onChange=${(e) => setServerPick(sid, e.target.value)}>
+                <option value="">${T.session.serverAuto}</option>
+                ${(s.servers || []).map((sv) => html`<option value=${sv.name}>${sv.name}</option>`)}
+              </select>
+            </dd></div>
+            <div><dt>${T.session.autoSend}</dt><dd>
               <${Button} variant="text"
                 label=${sess.auto ? T.mode.NORMAL : T.mode.PAUSED}
                 onClick=${() => runCommand(sid, `/auto ${sess.auto ? 'off' : 'on'}`)} />
+              <span class="sc-hint">${T.session.autoSendHint}</span>
             </dd></div>
           </dl>
         </${Section}>
@@ -294,18 +383,11 @@ export function SessionPage() {
 
         ${sess.state === 'HOLD' ? html`<p class="srow-hint">${T.session.pauseHint}</p>` : null}
 
-        ${groups.length ? html`<${Section} title=${T.session.actions}>
-          ${groups.map((g) => html`<div class="sc-action-group">
-            <span class="sc-action-group-label">${g.title}</span>
-            <div class="sc-action-grid">
-              ${g.actions.map((a) => html`<${Button} variant="secondary" label=${a.label}
-                title=${a.title || ''} onClick=${a.fn} />`)}
-            </div>
-          </div>`)}
-          ${sess.state === 'QUEUED' ? html`<div class="sc-action-grid">
-            <${Button} variant="secondary"
-              label=${T.session.withdraw} onClick=${withdrawQueue} />
-          </div>` : null}
+        ${acts.length ? html`<${Section} title=${T.session.actions}>
+          <div class="sc-action-grid">
+            ${acts.map((a) => html`<${Button} variant="secondary" label=${a.label}
+              title=${a.reason || ''} onClick=${() => doAction(a)} />`)}
+          </div>
         </${Section}>` : null}
 
         ${sess.state !== 'GONE' ? html`<${Section} title="">
@@ -348,6 +430,26 @@ export function SessionPage() {
         <${Button} variant="danger" label=${T.session.closeOk} loading=${busy}
           onClick=${doClose} />`}>
       <p class="dialog-note">${T.session.closeNote.replace('{name}', sess.name)}</p>
+    </${Dialog}>` : null}
+
+    ${confirmPause ? html`<${Dialog} title=${T.session.a.pause}
+      onClose=${() => setConfirmPause(false)}
+      footer=${html`
+        <${Button} variant="secondary" label=${T.dialog.close}
+          onClick=${() => setConfirmPause(false)} />
+        <${Button} variant="primary" label=${T.session.a.pause}
+          onClick=${() => { runCommand(sid, '/hold'); setConfirmPause(false); }} />`}>
+      <p class="dialog-note">${T.session.pauseConfirm}</p>
+    </${Dialog}>` : null}
+
+    ${confirmCancel ? html`<${Dialog} title=${T.session.a.cancel}
+      onClose=${() => setConfirmCancel(false)}
+      footer=${html`
+        <${Button} variant="secondary" label=${T.dialog.close}
+          onClick=${() => setConfirmCancel(false)} />
+        <${Button} variant="primary" label=${T.session.a.cancel}
+          onClick=${() => { runCommand(sid, '/cancel'); setConfirmCancel(false); }} />`}>
+      <p class="dialog-note">${T.session.cancelConfirm}</p>
     </${Dialog}>` : null}
 
     ${confirmDelete ? html`<${Dialog} title=${T.session.deleteTitle}

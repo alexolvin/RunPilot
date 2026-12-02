@@ -88,12 +88,11 @@ export function QueuePage() {
   // View-level: session state при PROMPT остаётся RUNNING (автомата не
   // трогаем), поэтому выносим такие сессии из «В работе» в «Требуют внимания».
   const isPrompt = (x) => { const p = s.panes[x.sid]; return !!p && p.state === 'PROMPT'; };
-  // «В работе» — RUNNING/DISPATCHING. Согласованность с карточками серверов
-  // держит store: SESSION_STATE триггерит полный срез /state (сессии и
-  // карточки из одного снимка), и событие не теряется, если ресинк в полёте
-  // (resyncPending) — иначе сессия устаревала, пока SERVER_METRICS держал
-  // карточки свежими.
-  const running = s.sessions.filter((x) => (x.state === 'RUNNING' || x.state === 'DISPATCHING') && !isPrompt(x));
+  // v0.3.12 7.2/7.3: «В работе» — только сессии с ACTIVE арендой (x.server
+  // заполнен из lease). Сессия в RUNNING без аренды — красная строка
+  // «нет слота — сторож проверяет» (7.3).
+  const running = s.sessions.filter((x) => (x.state === 'RUNNING' || x.state === 'DISPATCHING') && !isPrompt(x) && x.server);
+  const noSlot = s.sessions.filter((x) => (x.state === 'RUNNING' || x.state === 'DISPATCHING') && !isPrompt(x) && !x.server);
   const hold = s.sessions.filter((x) => x.state === 'HOLD' || isPrompt(x));
   // Свободные — IDLE без удержания: удерживающая (held) сессия уже в
   // «Очередь», дублировать её в «Свободных» нельзя (сессия в двух статусах).
@@ -131,10 +130,16 @@ export function QueuePage() {
         : html`<${SectionEmpty} text=${T.empty.servers.text} />`}
     </${Section}>
 
-    <${Section} title=${T.queue.work} count=${running.length}>
-      ${shownRunning.length
+    <${Section} title=${T.queue.work} count=${running.length + noSlot.length}>
+      ${shownRunning.length || noSlot.length
         ? html`<div class="srow-list">
             ${shownRunning.map((x) => SessionRow({ s: x, meta: s.meta }))}
+            ${noSlot.map((x) => html`<div class="srow srow-noslot">
+              <div class="srow-main">
+                <span class="srow-name">${x.name}</span>
+                <span class="srow-why">${T.session.noSlot}</span>
+              </div>
+            </div>`)}
           </div>`
         : html`<${SectionEmpty} text=${T.queue.emptyWork} />`}
     </${Section}>

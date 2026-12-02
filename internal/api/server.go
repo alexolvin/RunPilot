@@ -484,6 +484,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/v1/sessions/{t}/requeue", s.handleRequeue)
 	mux.HandleFunc("POST /api/v1/queue/undo", s.handleQueueUndo)
 	mux.HandleFunc("POST /api/v1/sessions/{t}/prio", s.handlePrio)
+	mux.HandleFunc("POST /api/v1/sessions/{t}/priority", s.handleSetPriority)
 	mux.HandleFunc("POST /api/v1/sessions/{t}/pin", func(w http.ResponseWriter, r *http.Request) {
 		s.handleConstraint(w, r, model.ConstraintPin)
 	})
@@ -888,6 +889,13 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 			leaseBySID[l.SID] = l
 		}
 	}
+	// v0.3.12: позиция в очереди (для «N-я в очереди» в шапке).
+	queuePos := map[string]int{}
+	if qs, err := s.store.QueueList(); err == nil {
+		for i := range qs {
+			queuePos[qs[i].SID] = i + 1
+		}
+	}
 	for _, rec := range st.Sessions {
 		sv := sessionView(rec)
 		if hs, ok := heldSince[rec.SID]; ok {
@@ -896,6 +904,9 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		if l, ok := leaseBySID[rec.SID]; ok {
 			sv.Server = l.Server
 			sv.Rule = l.Rule
+		}
+		if p, ok := queuePos[rec.SID]; ok {
+			sv.QueuePosition = p
 		}
 		view.Sessions = append(view.Sessions, sv)
 	}

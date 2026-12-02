@@ -181,8 +181,19 @@ func (s *Scheduler) closeTurn(sess store.SessionRecord, turn *model.Turn, now ti
 	}
 	_ = s.st.TurnClose(turn.ID, now, outcome, reqCount, serversCSV)
 
-	s.releaseLeaseLocked(sess.SID, model.ReleaseTurnDone, now)
-	if lease != nil {
+	// v0.3.12: пауза в работе — сессия уже HOLD (EvHold во время хода);
+	// аренда снимается PAUSED, слот сразу к следующей сессии (без cooldown).
+	pausing := false
+	if cur, err := s.st.GetSession(sess.SID); err == nil && cur.State == model.SessionHold {
+		pausing = true
+	}
+
+	releaseReason := model.ReleaseTurnDone
+	if pausing {
+		releaseReason = model.ReleasePaused
+	}
+	s.releaseLeaseLocked(sess.SID, releaseReason, now)
+	if lease != nil && !pausing {
 		s.setCooldown(lease.Server, lease.Slot, now)
 	}
 	_ = s.st.SetSessionLastTurnEnd(sess.SID, now)
@@ -202,6 +213,11 @@ func (s *Scheduler) closeTurn(sess store.SessionRecord, turn *model.Turn, now ti
 		"requests": reqCount, "servers": serversCSV,
 	})
 	s.wake()
+
+	// v0.3.12: пауза в работе — сессия уже HOLD, переход не нужен.
+	if pausing {
+		return
+	}
 
 	switch result {
 	case model.ResultOK:
