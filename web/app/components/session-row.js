@@ -8,6 +8,8 @@ import { sessionStateLabel } from '../labels.js';
 import { T } from '../i18n/ru.js';
 import { post } from '../api.js';
 import { actions } from '../store.js';
+import { stateColorVar } from '../state-style.js';
+import { Badge } from './badge.js';
 import { StateIcon } from './state-icon.js';
 import { IconButton } from './icon-button.js';
 import { navigate } from '../router.js';
@@ -34,6 +36,7 @@ export function SessionRow(props) {
   return html`<div class="srow srow--link" onClick=${() => navigate(page, s.sid)}>
     <div class="srow-main">
       <span class="srow-name" title=${s.sid}>${s.name || s.sid}</span>
+      ${s.state === 'HOLD' ? html`<${Badge} tone=${stateColorVar('HOLD')} label=${T.session.pauseMark} />` : null}
       ${s.node_id ? html`<span class="srow-sub">${s.node_id}</span>` : null}
       ${s.server ? html`<span class="srow-sub srow-slot" title=${T.queue.ruleTitle + ': ' + (s.rule || '—')}>${s.server}${s.rule && T.queue.rules[s.rule] ? ' · ' + T.queue.rules[s.rule] : ''}</span>` : null}
       ${hasConstraint ? html`<span class="srow-sub srow-constraint">${s.constraint_kind === 'pin' ? T.a.pin : T.a.prefer}:${s.constraint_server}</span>` : null}

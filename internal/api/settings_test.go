@@ -409,6 +409,67 @@ func TestSettingsTokenSecret(t *testing.T) {
 	}
 }
 
+// v0.3.11 (п.0): сырой токен не попадает ни в GET настроек, ни в ревизии
+// (diff), ни в экспорт — только маски.
+func TestSettingsTokenNotInGetRevisionsExport(t *testing.T) {
+	ts, st, _ := testServer(t)
+	const tok = "9278661728:AASecretRootSecretZ68c"
+
+	// Задаём и меняем токен (есть и old, и new в diff).
+	if status, raw := patchSettings(t, ts, map[string]any{"notify.telegram.token": tok}); status != http.StatusOK {
+		t.Fatalf("PATCH token: %d %s", status, raw)
+	}
+	if status, raw := patchSettings(t, ts, map[string]any{"notify.telegram.token": "0000000000:AANewerSecretK9m1"}); status != http.StatusOK {
+		t.Fatalf("PATCH token 2: %d %s", status, raw)
+	}
+
+	// GET /settings.
+	status, raw := doRaw(t, "GET", ts.URL+"/api/v1/settings", nil)
+	if status != http.StatusOK {
+		t.Fatalf("GET settings: %d", status)
+	}
+	if strings.Contains(string(raw), tok) {
+		t.Error("сырой токен в GET /settings")
+	}
+
+	// GET /settings/revisions (diff).
+	status, raw = doRaw(t, "GET", ts.URL+"/api/v1/settings/revisions", nil)
+	if status != http.StatusOK {
+		t.Fatalf("GET revisions: %d", status)
+	}
+	if strings.Contains(string(raw), tok) {
+		t.Error("сырой токен в GET /settings/revisions (diff)")
+	}
+
+	// Полный снимок ревизии (GetRevision).
+	revs, err := st.ListRevisions(100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(revs) == 0 {
+		t.Fatal("нет ревизий")
+	}
+	for _, r := range revs {
+		full, err := st.GetRevision(r.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		snapJSON, _ := json.Marshal(full.Snapshot)
+		if strings.Contains(full.Diff, tok) || strings.Contains(string(snapJSON), tok) {
+			t.Errorf("ревизия %d: сырой токен в diff/snapshot", r.ID)
+		}
+	}
+
+	// GET /settings/export.
+	status, raw = doRaw(t, "GET", ts.URL+"/api/v1/settings/export", nil)
+	if status != http.StatusOK {
+		t.Fatalf("export: %d", status)
+	}
+	if strings.Contains(string(raw), tok) {
+		t.Error("сырой токен в экспорте")
+	}
+}
+
 // v0.3.10 (п.3): токен из env — source=env, если в БД пусто.
 func TestTgStatusEnvSource(t *testing.T) {
 	t.Setenv("RUNPILOT_TG_TOKEN", "envtok12345")

@@ -8,7 +8,6 @@ import { T } from './i18n/ru.js';
 import { Sidebar } from './components/sidebar.js';
 import { Topbar } from './components/topbar.js';
 import { BottomTabs } from './components/bottom-tabs.js';
-import { CommandBar } from './components/command-bar.js';
 import { Banner } from './components/banner.js';
 import { PageView } from './views/pages.js';
 import { NewSessionDialog } from './components/new-session-dialog.js';
@@ -48,7 +47,6 @@ export function App() {
       ${Topbar()}
       ${Banner()}
       <main class="content" tabindex="0" data-sse-id=${s.sseId}>${PageView()}</main>
-      ${CommandBar()}
     </div>
     ${BottomTabs()}
     ${DialogHost()}

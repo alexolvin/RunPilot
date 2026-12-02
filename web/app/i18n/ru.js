@@ -11,6 +11,7 @@ export const T = {
 
   dialog: {
     close: 'Закрыть',
+    cancel: 'Отмена',
   },
 
   terminal: {
@@ -334,6 +335,15 @@ export const T = {
     forbidden: 'Каталог вне project_roots узла',
     notFound: 'Каталог не найден на узле',
     nodeOnline: 'Узел подключается…',
+    // v0.3.11 пункт 1: tmux-сессия с таким именем уже существует на узле.
+    existsTitle: (name, node) => 'Сессия ' + name + ' на узле ' + node + ' уже существует',
+    existsConnect: 'Подключить к RunPilot',
+    existsConnecting: 'Подключаем…',
+    existsWarn: 'Кодек будет остановлен и перезапущен с окружением runpilot. Текущий контекст разговора будет потерян.',
+    existsContext: 'Контекст (панель)',
+    existsContextLabel: (win, proj) => 'Окно ' + win + ' · ' + proj,
+    existsNoContext: 'Сессия найдена на узле, но кодер не обнаружен в списке «Вне runpilot». Обновите список или завершите сессию на узле.',
+    existsDone: 'Сессия подключена',
   },
 
   // Карточка сессии (11.3, 13.1, 13.3).
@@ -375,6 +385,9 @@ export const T = {
     relayErrInUse: 'Чат уже связан с другой сессией',
     whyTitle: 'Почему ждёт',
     whyNone: 'Причины нет',
+    // v0.3.11 пункт 3: пауза (hold) — подсказка и маркер в списке.
+    pauseMark: 'пауза',
+    pauseHint: 'Сессия не получит сервер, пока пауза включена',
     approvalTitle: 'Запрос разрешения',
     approve: 'Разрешить',
     actions: 'Действия',
@@ -433,8 +446,8 @@ export const T = {
       enqueue: 'Поставить в очередь',
       dequeue: 'Снять с очереди',
       requeue: 'Вернуть в очередь',
-      hold: 'Удержать',
-      unhold: 'Отпустить',
+      hold: 'Пауза',
+      unhold: 'Продолжить',
       cancel: 'Отменить ход',
       restart: 'Перезапустить кодер',
       compress: 'Сжать контекст',
@@ -587,6 +600,15 @@ export const T = {
     hQwenVer: 'qwen',
     hNoNew: 'Новая сессия и перезапуск недоступны: ',
     versionMismatch: 'версия ≠ координатора',
+    // «Подключиться снаружи» (v0.3.11): настройки узла (connect_user, tmux_bin).
+    connectOutside: 'Подключение снаружи',
+    connectOutsideNote: 'Параметры команды «Подключиться снаружи»: под каким пользователем делать ssh на узел и путь к tmux. Пустое connect_user = пользователь узла (без sudo).',
+    connectOutsideUser: 'Пользователь для ssh (connect_user)',
+    connectOutsideUserPlaceholder: 'пусто = пользователь узла (без sudo)',
+    connectOutsideTmux: 'Путь к tmux (tmux_bin)',
+    connectOutsideTmuxPlaceholder: 'пусто = значение узла',
+    connectOutsideSave: 'Сохранить',
+    connectOutsideSaved: 'Настройки подключения сохранены',
   },
 
   // Журнал (11.8).

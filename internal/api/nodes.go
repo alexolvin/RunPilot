@@ -894,6 +894,39 @@ func (s *Server) handleNodeDirs(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// handleNodeConnect — PATCH /api/v1/nodes/<host>/connect: настройки
+// «Подключиться снаружи» узла (v0.3.11). Тело: {connect_user, tmux_bin}.
+// connect_user — под каким пользователем владелец делает ssh на host
+// (пусто = os_user узла, без sudo); tmux_bin — путь к tmux (пусто = значение
+// узла). Хранится в координаторе per-(host, os_user); командой подключения
+// управляет веб (client-side), узел настройки не видит.
+func (s *Server) handleNodeConnect(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		ConnectUser string `json:"connect_user"`
+		TmuxBin     string `json:"tmux_bin"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil && err != io.EOF {
+		httpError(w, http.StatusBadRequest, "BAD_BODY", "JSON: "+err.Error())
+		return
+	}
+	nodeID := r.PathValue("host")
+	host, osUser := hostOf(nodeID), osUserOf(nodeID)
+	ns := store.NodeSettings{
+		Host:        host,
+		OsUser:      osUser,
+		ConnectUser: strings.TrimSpace(in.ConnectUser),
+		TmuxBin:     strings.TrimSpace(in.TmuxBin),
+	}
+	if err := s.store.SetNodeSettings(ns, s.clk.Now()); err != nil {
+		httpError(w, http.StatusInternalServerError, "STORE", err.Error())
+		return
+	}
+	writeJSON(w, map[string]any{
+		"host": host, "os_user": osUser,
+		"connect_user": ns.ConnectUser, "tmux_bin": ns.TmuxBin,
+	})
+}
+
 // hostOf — имя хоста из идентичности узла (host:os_user): часть до ':'.
 // Токены узла per-node (host:os_user), а hub/планировщик/dispatch — per-nodeID.
 // Пустой os_user (старые узлы) → nodeID == host.

@@ -532,6 +532,8 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/v1/nodes/{host}/update", s.handleNodeUpdate)
 	mux.HandleFunc("GET /api/v1/nodes/{host}/update/{id}", s.handleNodeUpdateStatus)
 	mux.HandleFunc("GET /api/v1/nodes/{host}/dirs", s.handleNodeDirs)
+	// v0.3.11: настройки «Подключиться снаружи» узла (connect_user, tmux_bin).
+	mux.HandleFunc("PATCH /api/v1/nodes/{host}/connect", s.handleNodeConnect)
 	mux.HandleFunc("GET /api/v1/queue", s.handleQueue)
 	mux.HandleFunc("GET /api/v1/api-clients", s.handleApiClients)
 	mux.HandleFunc("POST /api/v1/api-clients", s.handleApiClientCreate)
@@ -902,6 +904,14 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		nv.Unmanaged = s.hub.UnmanagedCount(n.Host)
 		if hv, ok := s.hub.NodeHealth(n.Host); ok {
 			nv.Health = &hv
+		}
+		// v0.3.11: «Подключиться снаружи» — настройки узла (connect_user;
+		// tmux_bin — override над значением, которое сообщает узел).
+		if cu, tb, err := s.store.NodeSetting(n.Host, n.OsUser); err == nil {
+			nv.ConnectUser = cu
+			if tb != "" {
+				nv.TmuxBin = tb
+			}
 		}
 		view.Nodes = append(view.Nodes, nv)
 	}

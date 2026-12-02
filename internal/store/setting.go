@@ -76,6 +76,9 @@ func (s *Store) LoadWorkingInto(cfg *config.Config) error {
 
 // SaveWorkingSettings сохраняет полный рабочий снимок snap и создаёт
 // ревизию (автор, источник, diff «было → стало»). Возвращает id ревизии.
+// Таблица setting получает СЫРОЕ значение (рабочее), в ревизию (diff и
+// snapshot) — замаскированное: секретные значения в историю не попадают
+// (v0.3.11, п.0).
 func (s *Store) SaveWorkingSettings(snap map[string]json.RawMessage, author, source string, now time.Time) (int64, error) {
 	var id int64
 	err := s.DoWrite(func(tx *sql.Tx) error {
@@ -84,16 +87,8 @@ func (s *Store) SaveWorkingSettings(snap map[string]json.RawMessage, author, sou
 			return err
 		}
 		diff := computeSettingDiff(cur, snap)
-		diffJSON, err := json.Marshal(diff)
-		if err != nil {
-			return fmt.Errorf("store: settings: diff: %w", err)
-		}
-		snapJSON, err := json.Marshal(snap)
-		if err != nil {
-			return fmt.Errorf("store: settings: snapshot: %w", err)
-		}
-		// Upsert только изменённых ключей (таблица после первого сохранения
-		// полна, неизменённые строки уже на месте).
+		// Таблица setting получает СЫРОЕ значение (рабочее); неизменённые
+		// ключи уже на месте, обновляем только изменённые.
 		for _, ch := range diff {
 			if _, err := tx.Exec(
 				`INSERT INTO setting (path, value, version, updated_at, updated_by)
@@ -101,9 +96,22 @@ func (s *Store) SaveWorkingSettings(snap map[string]json.RawMessage, author, sou
 				 ON CONFLICT(path) DO UPDATE SET value=excluded.value,
 				    version=setting.version+1, updated_at=excluded.updated_at,
 				    updated_by=excluded.updated_by`,
-				ch.Path, string(ch.New), ts(now), author); err != nil {
+				ch.Path, string(snap[ch.Path]), ts(now), author); err != nil {
 				return err
 			}
+		}
+		// Ревизия (diff и snapshot) — замаскированная: копия diff маскируется
+		// отдельно, snap остаётся сырым (таблица setting уже записана).
+		masked := make([]SettingChange, len(diff))
+		copy(masked, diff)
+		maskSettingDiff(masked)
+		diffJSON, err := json.Marshal(masked)
+		if err != nil {
+			return fmt.Errorf("store: settings: diff: %w", err)
+		}
+		snapJSON, err := json.Marshal(config.MaskSecretSnapshot(snap))
+		if err != nil {
+			return fmt.Errorf("store: settings: snapshot: %w", err)
 		}
 		res, err := tx.Exec(
 			`INSERT INTO setting_revision (ts, author, source, diff, snapshot)
@@ -135,11 +143,14 @@ func (s *Store) InsertWorkingFull(snap map[string]json.RawMessage, diff []Settin
 				return err
 			}
 		}
+		maskSettingDiff(diff)
 		diffJSON, err := json.Marshal(diff)
 		if err != nil {
 			return fmt.Errorf("store: settings: diff: %w", err)
 		}
-		snapJSON, err := json.Marshal(snap)
+		// Снимок в ревизии — замаскированный (v0.3.11, п.0): v0.3.10 миграция
+		// утёкла именно здесь (source=migration, сырой токен в snapshot).
+		snapJSON, err := json.Marshal(config.MaskSecretSnapshot(snap))
 		if err != nil {
 			return fmt.Errorf("store: settings: snapshot: %w", err)
 		}
@@ -212,12 +223,55 @@ func (s *Store) GetRevision(id int64) (Revision, error) {
 
 // RevertToRevision откатывает к ревизии id: применяет её снимок как новую
 // ревизию с источником "revert" (раздел 4.6). Возвращает id новой ревизии.
+//
+// Секретные значения в снимке ревизии хранятся замаскированными (v0.3.11,
+// п.0) — маскированная строка НЕ токен, поэтому откат не ломает рабочее
+// значение: «не задан» → сброс; «задан, …» при заданном рабочем значении →
+// рабочее значение сохраняется (токен в ревизии не меняется); «задан, …»
+// при пустом рабочем значении → не восстанавливается (оператор задаст
+// токен заново). Снимки старше маскировки (сырое значение) применяются
+// как есть.
 func (s *Store) RevertToRevision(id int64, author string, now time.Time) (int64, error) {
 	target, err := s.GetRevision(id)
 	if err != nil {
 		return 0, err
 	}
-	return s.SaveWorkingSettings(target.Snapshot, author, "revert", now)
+	cur, err := s.LoadWorkingSettings()
+	if err != nil {
+		return 0, err
+	}
+	snap := make(map[string]json.RawMessage, len(target.Snapshot))
+	for p, v := range target.Snapshot {
+		snap[p] = v
+	}
+	for p, v := range snap {
+		if f, ok := config.ByPath(p); !ok || !f.Secret {
+			continue
+		}
+		var sv string
+		if json.Unmarshal(v, &sv) != nil {
+			continue
+		}
+		if !config.IsMaskedValue(sv) {
+			continue // ревизия старше маскировки — сырое значение
+		}
+		var cs string
+		if cv, ok := cur[p]; ok {
+			_ = json.Unmarshal(cv, &cs)
+		}
+		if cs != "" && !config.IsMaskedValue(cs) {
+			// Рабочий токен задан — маска ревизии его не определяет.
+			// Ставим текущее ЗНАЧЕНИЕ (не маску): diff old==new → ключ не
+			// попадает в diff, рабочее значение не меняется.
+			if b, err := json.Marshal(cs); err == nil {
+				snap[p] = b
+			}
+			continue
+		}
+		// «не задан» (или маска при пустом рабочем значении) → сброс на пустое.
+		snap[p] = json.RawMessage(`""`)
+	}
+	return s.SaveWorkingSettings(snap, author, "revert", now)
 }
 
 // SettingChange — одна запись diff «было → стало». Значения — сырой JSON:
@@ -243,6 +297,25 @@ func currentSettingsTx(tx *sql.Tx) (map[string]string, error) {
 		out[p] = v
 	}
 	return out, rows.Err()
+}
+
+// maskSettingDiff — секретные значения в diff «было → стало» (v0.3.11, п.0):
+// сырой токен не остаётся в setting_revision.diff. Old = null (ключа не было)
+// и не-строки не трогаются; маскирует на месте (вызывающий diff не использует
+// после записи ревизии).
+func maskSettingDiff(d []SettingChange) {
+	for i := range d {
+		f, ok := config.ByPath(d[i].Path)
+		if !ok || !f.Secret {
+			continue
+		}
+		if b := config.MaskSecretJSON(d[i].Old); b != nil {
+			d[i].Old = b
+		}
+		if b := config.MaskSecretJSON(d[i].New); b != nil {
+			d[i].New = b
+		}
+	}
 }
 
 // computeSettingDiff — изменённые ключи (старое ≠ новое). Для отсутствующих

@@ -455,6 +455,45 @@ func TestSpawnDirForbiddenControl6(t *testing.T) {
 	}
 }
 
+// v0.3.11 пункт 1: tmux-сессия с таким именем уже существует на узле →
+// 409 TMUX_SESSION_EXISTS с node и name (вебо: диалог «Подключить к
+// RunPilot» / «Отмена»).
+func TestSpawnTmuxSessionExists(t *testing.T) {
+	ts, st, hub := testServer(t)
+	addFakeNode(t, hub, "n1", proto.ResTmuxSessionExists, "existing")
+
+	resp, err := httpPostJSON(t, ts.URL+"/api/v1/sessions/spawn", map[string]any{
+		"name": "existing", "dir": "/tmp/proj"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body struct {
+		Code string `json:"code"`
+		Node string `json:"node"`
+		Name string `json:"name"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusConflict {
+		t.Fatalf("spawn TMUX_SESSION_EXISTS = %d, хочу 409 (тело %s)", resp.StatusCode, body)
+	}
+	if body.Code != proto.ResTmuxSessionExists {
+		t.Errorf("code = %q, хочу %q", body.Code, proto.ResTmuxSessionExists)
+	}
+	if body.Node != "n1" {
+		t.Errorf("node = %q, хочу n1", body.Node)
+	}
+	if body.Name != "existing" {
+		t.Errorf("name = %q, хочу existing", body.Name)
+	}
+	// Сессия не создана.
+	if live, err := st.FindLiveByName("existing"); err == nil && live.SID != "" {
+		t.Error("spawn TMUX_SESSION_EXISTS: сессия не должна быть создана")
+	}
+}
+
 // W9: spawn пишет событие создания (SSE-лента) — вебо узнаёт о сессии без
 // перезагрузки. До фикса список обновлялся только при RESYNC/релоаде.
 func TestSpawnEmitsCreatedEvent(t *testing.T) {

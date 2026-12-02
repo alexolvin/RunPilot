@@ -48,6 +48,9 @@ type NodeView struct {
 	RUNPILOTVersion  string   `json:"RUNPILOTVersion"`
 	TmuxVersion string   `json:"TmuxVersion"`
 	TmuxBin string   `json:"TmuxBin"`
+	// v0.3.11: «Подключиться снаружи» — под каким пользователем владелец
+	// делает ssh (пусто = OsUser, без sudo); TmuxBin — с учётом overrides.
+	ConnectUser string   `json:"ConnectUser,omitempty"`
 	OS          string   `json:"OS"`
 	Sockets     []string `json:"Sockets"`
 	// W6 (5.3, J7): число отцепленных (UNMANAGED) панелей узла.

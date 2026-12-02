@@ -3,6 +3,8 @@ package store
 import (
 	"database/sql"
 	"encoding/json"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -225,6 +227,121 @@ func TestImportInvalidRejected(t *testing.T) {
 	}
 	if _, err := s.ImportSettings(data, false, "op", now); err == nil {
 		t.Fatal("невалидный импорт (slots=0) должен быть отклонён")
+	}
+}
+
+// v0.3.11 (п.0): секретные значения в ревизиях (diff и snapshot) хранятся
+// замаскированными — сырой токен не остаётся в истории.
+func TestSecretMaskedInRevisions(t *testing.T) {
+	s, _ := openTest(t)
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	tokA := "9278661728:AARootSecretAAAAAAZ68c"
+	tokB := "0000000000:AAOtherSecretBBBBBBK9m1"
+
+	a := config.Defaults()
+	a.Notify.Telegram.Token = tokA
+	sa, _ := a.WorkingSnapshot()
+	if _, err := s.SaveWorkingSettings(sa, "op", "web", now); err != nil {
+		t.Fatal(err)
+	}
+	b := config.Defaults()
+	b.Notify.Telegram.Token = tokB
+	sb, _ := b.WorkingSnapshot()
+	if _, err := s.SaveWorkingSettings(sb, "op", "web", now); err != nil {
+		t.Fatal(err)
+	}
+
+	revs, err := s.ListRevisions(10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(revs) != 2 {
+		t.Fatalf("ревизий = %d, ждём 2", len(revs))
+	}
+	for _, r := range revs {
+		// Diff — без сырых токенов, с масками.
+		for _, tok := range []string{tokA, tokB} {
+			if strings.Contains(r.Diff, tok) {
+				t.Errorf("diff ревизии %d содержит сырой токен", r.ID)
+			}
+		}
+		if !strings.Contains(r.Diff, "задан, …") {
+			t.Errorf("diff ревизии %d без маски: %s", r.ID, r.Diff)
+		}
+		// Полный снимок — без сырых токенов.
+		snapJSON, _ := json.Marshal(r.Snapshot)
+		for _, tok := range []string{tokA, tokB} {
+			if strings.Contains(string(snapJSON), tok) {
+				t.Errorf("snapshot ревизии %d содержит сырой токен", r.ID)
+			}
+		}
+	}
+	// Рабочее значение в таблице setting — настоящее (боту нужен токен).
+	cur, _ := s.LoadWorkingSettings()
+	var curTok string
+	_ = json.Unmarshal(cur["notify.telegram.token"], &curTok)
+	if curTok != tokB {
+		t.Fatalf("рабочий токен = %q, ждём текущий %q", curTok, tokB)
+	}
+}
+
+// v0.3.11 (п.0): существующая ревизия v0.3.10 с СЫРЫМ токеном маскируется
+// миграцией 029 при первом старте новой версии (схема 28 → 29).
+func TestMigration029MasksLegacySecretRevision(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "runpilot.db")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const tok = "9278661728:AALegacySecretLegacyZ68c"
+	// Симулируем БД v0.3.10: схема 28 + сырой токен в ревизии. Runner смотрит
+	// MAX(version), поэтому удаляем и 029, и 030 (иначе max=30 и миграции
+	// не перезапустятся).
+	if _, err := s.db.Exec(`DELETE FROM schema_version WHERE version >= 29`); err != nil {
+		t.Fatal(err)
+	}
+	diff := `[{"path":"notify.telegram.token","old":null,"new":"` + tok + `"}]`
+	snap := `{"notify.telegram.token":"` + tok + `"}`
+	var rid int64
+	if err := s.db.QueryRow(
+		`INSERT INTO setting_revision (ts, author, source, diff, snapshot)
+		 VALUES ('2026-12-01T11:53:54Z','migration','migration',?,?)`, diff, snap,
+	).Scan(&rid); err != nil {
+		_, err = s.db.Exec(
+			`INSERT INTO setting_revision (ts, author, source, diff, snapshot)
+			 VALUES ('2026-12-01T11:53:54Z','migration','migration',?,?)`, diff, snap)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.db.QueryRow(`SELECT id FROM setting_revision ORDER BY id DESC LIMIT 1`).Scan(&rid); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// Перезапуск v0.3.11 → миграции 029+030 (схема 28 → 30).
+	s2, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s2.Close() })
+	if v, _ := s2.SchemaVersion(); v != 30 {
+		t.Fatalf("schema_version = %d, ждём 30", v)
+	}
+	r, err := s2.GetRevision(rid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(r.Diff, tok) {
+		t.Errorf("diff после миграции содержит сырой токен: %s", r.Diff)
+	}
+	snapJSON, _ := json.Marshal(r.Snapshot)
+	if strings.Contains(string(snapJSON), tok) {
+		t.Errorf("snapshot после миграции содержит сырой токен: %s", snapJSON)
+	}
+	if !strings.Contains(r.Diff, "задан, …Z68c") {
+		t.Errorf("diff без маски: %s", r.Diff)
 	}
 }
 

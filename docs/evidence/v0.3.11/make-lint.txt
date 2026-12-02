@@ -1,0 +1,6 @@
+go run ./tools/lintlits
+OK: R2 — запрещённых числовых/URL/IP/хост-литералов нет
+go run ./tools/lintweb
+OK: R2 — цвета/кириллица/числа в web/ на своих местах
+go run ./tools/linthosts
+OK: в коде нет имён реальных хостов и CGNAT-адресов машин

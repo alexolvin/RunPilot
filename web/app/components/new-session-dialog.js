@@ -36,6 +36,12 @@ export function NewSessionDialog() {
   const [err, setErr] = useState('');
   const [ok, setOk] = useState('');
   const dirRef = useRef(null);
+  // v0.3.11 пункт 1: TMUX_SESSION_EXISTS → диалог «Сессия уже существует».
+  // exists = {node, name} | null; ctxPane — выбранный контекст (pane_id).
+  const [exists, setExists] = useState(null);
+  const [ctxPane, setCtxPane] = useState('');
+  const [busyConn, setBusyConn] = useState(false);
+  const [connErr, setConnErr] = useState('');
 
   // Имя = последний компонент пути папки (пока оператор не правил).
   // Занято → -2, -3… (первое свободное).
@@ -111,11 +117,74 @@ export function NewSessionDialog() {
         else if (code === 'NAME_IN_USE') { setNameUsed(true); setErr(T.newSession.nameTaken); }
         else if (code === 'NO_NODE') setErr(T.newSession.noNodes);
         else if (code === 'PRECHECK_FAILED') setErr(T.newSession.precheckFailed + (r.data.detail ? ': ' + r.data.detail : ''));
+        else if (code === 'TMUX_SESSION_EXISTS' && r.data) {
+          // tmux-сессия с таким именем уже существует на узле → диалог
+          // «Подключить к RunPilot» / «Отмена» (adopt) с выбором контекста.
+          setCtxPane(''); setConnErr('');
+          setExists({ node: r.data.node, name: r.data.name });
+        }
         else setErr((r.data && r.data.detail) || code || ('HTTP ' + r.status));
       })
       .catch(() => setErr('network'))
       .finally(() => setBusy(false));
   };
+
+  // Контексты существующей сессии: UNMANAGED-панели узла с этим именем
+  // (кодер в каждой панели = отдельный контекст разговора).
+  const contexts = exists
+    ? (s.unmanaged || []).filter((u) => u.host === exists.node && u.session === exists.name)
+    : [];
+  // Автовыбор контекста: единственный → сразу; иначе пусто.
+  useEffect(() => {
+    if (exists && contexts.length === 1) setCtxPane(contexts[0].pane_id);
+  }, [exists, contexts.length]);
+
+  // «Подключить к RunPilot» — тот же путь, что «Перезапустить под runpilot»
+  // (adopt выбранной панели), затем полный срез /state.
+  const connectToRunpilot = () => {
+    const pane = contexts.find((u) => u.pane_id === ctxPane);
+    if (!pane || busyConn) return;
+    setBusyConn(true); setConnErr('');
+    post('/api/v1/unmanaged/' + encodeURIComponent(pane.host) + '/' +
+      encodeURIComponent(pane.pane_id) + '/adopt', {})
+      .then((r) => {
+        const d = r.data || {};
+        if (r.ok) {
+          actions.addToast({ kind: 'info', text: T.newSession.existsDone + ': ' + (d.name || pane.session) });
+          window.__runpilotResync();
+          setExists(null);
+          close();
+        } else {
+          setConnErr(d.detail || d.code || ('HTTP ' + r.status));
+        }
+      })
+      .catch(() => setConnErr('network'))
+      .finally(() => setBusyConn(false));
+  };
+
+  // Подпись контекста: окно + проект (baseName каталога кодера).
+  const ctxLabel = (u) =>
+    T.newSession.existsContextLabel(u.window || 0, baseName(u.dir) || u.cmd || u.pane_id);
+
+  // v0.3.11 пункт 1: tmux-сессия уже существует → выбор контекста +
+  // «Подключить к RunPilot» (adopt) / «Отмена».
+  if (exists) {
+    return html`<${Dialog} title=${T.newSession.existsTitle(exists.name, exists.node)} onClose=${close}
+      footer=${html`
+        <${Button} variant="secondary" label=${T.dialog.cancel} onClick=${close} />
+        <${Button} variant="primary" label=${busyConn ? T.newSession.existsConnecting : T.newSession.existsConnect}
+          loading=${busyConn} disabled=${!ctxPane} onClick=${connectToRunpilot} />`}>
+      <p class="dialog-note">${T.newSession.existsWarn}</p>
+      ${contexts.length ? html`
+        <div class="field">
+          <label>${T.newSession.existsContext}</label>
+          <select value=${ctxPane} onChange=${(e) => setCtxPane(e.target.value)}>
+            ${contexts.map((u) => html`<option value=${u.pane_id}>${ctxLabel(u)}</option>`)}
+          </select>
+        </div>` : html`<p class="dialog-note">${T.newSession.existsNoContext}</p>`}
+      ${connErr ? html`<p class="dialog-err">${connErr}</p>` : null}
+    </${Dialog}>`;
+  }
 
   if (!s.nodes.length) {
     return html`<${Dialog} title=${T.newSession.title} onClose=${close}

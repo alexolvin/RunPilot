@@ -125,7 +125,9 @@ function normNode(n) {
     // пользователя»); пустой os_user (старые узлы) → host.
     node_id: n.OsUser ? n.Host + ':' + n.OsUser : n.Host,
     host_ip: n.HostIP, runpilot_version: n.RUNPILOTVersion,
-    tmux_version: n.TmuxVersion, tmux_bin: n.TmuxBin || '', os: n.OS, sockets: n.Sockets || [],
+    tmux_version: n.TmuxVersion, tmux_bin: n.TmuxBin || '',
+    // v0.3.11: «Подключиться снаружи» — пользователь ssh (пусто = os_user).
+    connect_user: n.ConnectUser || '', os: n.OS, sockets: n.Sockets || [],
     // W12 (ТЗ 14): несовпадение версии узла и координатора — бейдж в вебе.
     version_mismatch: !!n.VersionMismatch,
     // W7 (14.4, N9/N10): здоровье узла — проблемы и расхождение часов.

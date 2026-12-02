@@ -1,0 +1,70 @@
+=== Аудит утечки токена Telegram-бота (v0.3.11, п.0) ===
+Дата: 2026-12-01T23:10:00Z
+Машина: vzu5-wall (tailscale 100.95.195.40) — координатор (production) + стенд (/tmp/tgstand)
+Токен (текущий): длина=46 prefix=9278661728 last4=Z68c (значение НЕ печатается)
+Путь настройки: notify.telegram.token
+Способ поиска: git grep по всем коммитам; grep -rl по docs/evidence и /tmp; journalctl;
+  выборка из SQLite (setting_revision.diff/.snapshot, setting.value) в read-only.
+
+## 1) git-история (git grep --all)
+Сырой токен в committed-файле docs/evidence/v0.3.10/4-migration-raw.txt:
+  найден в aab6aa3d1cfc8a6786b79d347f52ed1ceaa06f2f:docs/evidence/v0.3.10/4-migration-raw.txt   [тег v0.3.10, in-HEAD]
+  найден в 56ca970dfe5bc7bc100966e273ca12facf6e0fc1:docs/evidence/v0.3.10/4-migration-raw.txt   [HEAD, in-HEAD]
+Файл присутствует в рабочем дереве (HEAD = 56ca970). Источники: evidence v0.3.10
+(verbatim diff + migration-raw) — токен попал как «сырой снимок миграции».
+Закоммиченный бинарник на production: vcs.revision=adca33ce (v0.3.10).
+
+## 2) docs/evidence (рабочее дерево)
+  найден в docs/evidence/v0.3.10/4-migration-raw.txt
+
+## 3) /tmp (vzu5-wall)
+  найден в /tmp: /tmp/tgstand/runpilot.db           (БД стенда)
+  найден в /tmp: /tmp/tgstand/evidence4-final.txt   (артефакт стенда)
+
+## 4) systemd-журнал (journalctl)
+  совпадений: 0
+
+## 5) БД (SQLite)
+Production  ~/.local/share/runpilot/runpilot.db  (schema_version=28):
+  сырой токен в setting_revision: id=17 (source=migration), id=18 (source=migration),
+                                   id=19 (source=web), id=20 (source=web)
+  рабочее значение setting notify.telegram.token = сырой (ОЖИДАЕМО/OK — боту нужен токен)
+Stand       /tmp/tgstand/runpilot.db:
+  сырой токен в setting_revision: id=2, id=3, id=4 (source=web)
+  рабочее значение setting notify.telegram.token = сырой (ОЖИДАЕМО/OK)
+
+## 6) Устранение
+Код (Go):
+  - config/secret.go: MaskSecretSnapshot / MaskSecretJSON — маскировка снимка и значений diff.
+  - store/setting.go: SaveWorkingSettings / InsertWorkingFull — в РЕВИЗИЮ (diff+snapshot)
+    пишется ЗАМАСКИРОВАННОЕ, в таблицу setting — СЫРОЕ (рабочее значение).
+  - store/setting.go: RevertToRevision — понимает маскированные значения
+    («не задан» → сброс; «задан, …» при заданном токене → токен не меняется).
+Миграция 029_mask_secret_revisions.sql:
+  - маскирует СУЩЕСТВУЮЩИЕ ревизии (diff и snapshot) при старте v0.3.11 (схема 28 → 29).
+  - идемпотентна; проверена (Python SQLite 3.46.1 + Go-тесты ниже).
+  - при выкате маскирует production id=17-20 и stand id=2-4.
+История git НЕ переписана (по инструкции — только по команде владельца). Файл
+docs/evidence/v0.3.10/4-migration-raw.txt с сырым токеном остаётся в истории; токен в
+ротации. Решение о переписи истории (filter-repo) — за владельцем.
+
+## 7) Тест (требование: ни GET настроек, ни ревизии, ни diff ревизий, ни журналы не содержат токен)
+см. ниже verbatim-вывод go test.
+
+### store (masking + миграция 029):
+=== RUN   TestRevertYieldsOriginal
+--- PASS: TestRevertYieldsOriginal (0.29s)
+=== RUN   TestSecretMaskedInRevisions
+--- PASS: TestSecretMaskedInRevisions (0.19s)
+=== RUN   TestMigration029MasksLegacySecretRevision
+--- PASS: TestMigration029MasksLegacySecretRevision (0.04s)
+PASS
+ok  	runpilot/internal/store	0.527s
+
+### api (GET /settings, /settings/revisions, snapshot, export):
+=== RUN   TestSettingsTokenSecret
+--- PASS: TestSettingsTokenSecret (0.38s)
+=== RUN   TestSettingsTokenNotInGetRevisionsExport
+--- PASS: TestSettingsTokenNotInGetRevisionsExport (0.41s)
+PASS
+ok  	runpilot/internal/api	0.796s

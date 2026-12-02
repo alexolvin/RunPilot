@@ -179,6 +179,17 @@ func (s *Server) handleSpawn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if rep.Result != proto.ResSpawned {
+		if rep.Result == proto.ResTmuxSessionExists {
+			// tmux-сессия с таким именем уже существует на узле (внешняя):
+			// 409 с node и name — вебо показывает диалог «Сессия уже
+			// существует» с «Подключить к RunPilot» (adopt) и «Отмена».
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusConflict)
+			json.NewEncoder(w).Encode(map[string]string{
+				"code": proto.ResTmuxSessionExists, "node": nodeID, "name": tmuxName,
+			})
+			return
+		}
 		status := http.StatusBadRequest
 		if rep.Result == "NAME_IN_USE" || rep.Result == proto.ResPrecheckFailed {
 			status = http.StatusConflict

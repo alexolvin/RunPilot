@@ -1,0 +1,49 @@
+?   	runpilot	[no test files]
+ok  	runpilot/cmd/runpilot	4.938s
+?   	runpilot/cmd/runpilot-fakellm	[no test files]
+?   	runpilot/cmd/runpilot-fakeorch	[no test files]
+?   	runpilot/cmd/runpilot-mockcoder	[no test files]
+?   	runpilot/cmd/runpilot-stand	[no test files]
+ok  	runpilot/internal/agentlog	1.057s
+ok  	runpilot/internal/api	137.397s
+ok  	runpilot/internal/backup	1.405s
+ok  	runpilot/internal/browser	2.607s
+?   	runpilot/internal/client	[no test files]
+ok  	runpilot/internal/clock	1.023s
+ok  	runpilot/internal/command	1.066s
+ok  	runpilot/internal/config	1.061s
+ok  	runpilot/internal/detect	1.160s
+ok  	runpilot/internal/doctor	5.206s
+ok  	runpilot/internal/gateway	129.904s
+ok  	runpilot/internal/launchcmd	1.028s
+ok  	runpilot/internal/llmassist	1.045s
+ok  	runpilot/internal/logx	4.286s
+ok  	runpilot/internal/model	1.025s
+ok  	runpilot/internal/monitor	20.643s
+ok  	runpilot/internal/node	40.981s
+?   	runpilot/internal/node/pty	[no test files]
+ok  	runpilot/internal/notify	21.846s
+?   	runpilot/internal/orchsite	[no test files]
+ok  	runpilot/internal/proto	1.069s
+ok  	runpilot/internal/relay	1.034s
+ok  	runpilot/internal/scheduler	187.297s
+ok  	runpilot/internal/sid	1.079s
+ok  	runpilot/internal/store	55.522s
+ok  	runpilot/internal/testutil/fakellm	1.568s
+?   	runpilot/internal/testutil/fakeorch	[no test files]
+?   	runpilot/internal/textnorm	[no test files]
+ok  	runpilot/internal/texts	1.066s
+?   	runpilot/internal/tmux	[no test files]
+ok  	runpilot/internal/web	12.397s
+?   	runpilot/orchestrators	[no test files]
+?   	runpilot/profiles	[no test files]
+?   	runpilot/scripts/check-literals	[no test files]
+?   	runpilot/scripts/protocheck	[no test files]
+?   	runpilot/tools/genicons	[no test files]
+?   	runpilot/tools/linthosts	[no test files]
+?   	runpilot/tools/lintlits	[no test files]
+?   	runpilot/tools/lintweb	[no test files]
+?   	runpilot/tools/screenshots	[no test files]
+?   	runpilot/tools/v037_stand_test	[no test files]
+?   	runpilot/tools/vendorweb	[no test files]
+?   	runpilot/tools/visualcheck	[no test files]

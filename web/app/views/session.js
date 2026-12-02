@@ -42,6 +42,7 @@ function connectCmd(sess, pane, nodes) {
   return buildConnectCmd({
     host: sess.host,
     os_user: sess.os_user || '',
+    connect_user: node ? node.connect_user : '',
     tmux_bin: node ? node.tmux_bin : '',
     socket: pane.socket,
     session: pane.tmux_session,
@@ -60,7 +61,7 @@ function actionGroups(sess, onRestart, onConnect) {
     queue.push({ label: T.session.a.dequeue, fn: () => runCommand(sess.sid, '/dequeue') });
     queue.push({ label: T.session.a.requeue, fn: () => runCommand(sess.sid, '/requeue') });
   }
-  if (st !== 'HOLD' && st !== 'GONE') queue.push({ label: T.session.a.hold, fn: () => runCommand(sess.sid, '/hold') });
+  if (st !== 'HOLD' && st !== 'GONE') queue.push({ label: T.session.a.hold, title: T.session.pauseHint, fn: () => runCommand(sess.sid, '/hold') });
   if (st === 'HOLD') queue.push({ label: T.session.a.unhold, fn: () => runCommand(sess.sid, '/unhold') });
   if (queue.length) groups.push({ title: T.session.grpQueue, actions: queue });
   // Кодер.
@@ -291,12 +292,14 @@ export function SessionPage() {
           <div class="sc-why">${why}</div>
         </${Section}>` : null}
 
+        ${sess.state === 'HOLD' ? html`<p class="srow-hint">${T.session.pauseHint}</p>` : null}
+
         ${groups.length ? html`<${Section} title=${T.session.actions}>
           ${groups.map((g) => html`<div class="sc-action-group">
             <span class="sc-action-group-label">${g.title}</span>
             <div class="sc-action-grid">
               ${g.actions.map((a) => html`<${Button} variant="secondary" label=${a.label}
-                onClick=${a.fn} />`)}
+                title=${a.title || ''} onClick=${a.fn} />`)}
             </div>
           </div>`)}
           ${sess.state === 'QUEUED' ? html`<div class="sc-action-grid">

@@ -4,7 +4,7 @@
 import { html } from '../html.js';
 import { useState, useEffect } from 'preact/hooks';
 import { useStore, actions } from '../store.js';
-import { post, del } from '../api.js';
+import { post, patch, del } from '../api.js';
 import { T } from '../i18n/ru.js';
 import { HTTP, FMT } from '../constants.js';
 import { sessionStateLabel, whyText } from '../labels.js';
@@ -99,6 +99,7 @@ function NodeDetail({ host }) {
   return html`<div class="page">
     <${Button} variant="text" label=${T.nodes.host + ': ' + host} onClick=${() => navigate('nodes')} />
     ${node ? NodeHealth({ n: node }) : null}
+    ${node ? NodeConnectSettings({ node }) : null}
     ${node && node.unmanaged ? html`<${SectionEmpty} text=${node.unmanaged + ' ' + T.nodes.unmanaged} />` : null}
     ${groups.length
       ? groups.map((g) => html`<${Section} title=${sessionStateLabel(s.meta, g.st)}
@@ -114,6 +115,49 @@ function NodeDetail({ host }) {
     </div>
     ${del ? html`<${NodeDelete} host=${host} onClose=${() => setDel(false)} />` : null}
   </div>`;
+}
+
+// --- «Подключиться снаружи» (v0.3.11): настройки узла (connect_user, tmux_bin) ---
+// Хранятся в координаторе per-узел; командой подключения управляет веб.
+function NodeConnectSettings({ node }) {
+  const [cu, setCu] = useState('');
+  const [tb, setTb] = useState('');
+  const [busy, setBusy] = useState(false);
+  // Инициализация из текущих значений узла (/state) при открытии / смене узла.
+  useEffect(() => {
+    setCu(node.connect_user || '');
+    setTb(node.tmux_bin || '');
+  }, [node.node_id]);
+  const save = () => {
+    setBusy(true);
+    patch('/api/v1/nodes/' + encodeURIComponent(node.node_id) + '/connect',
+      { connect_user: cu, tmux_bin: tb })
+      .then((r) => {
+        if (r.ok) {
+          actions.addToast({ kind: 'info', text: T.nodes.connectOutsideSaved });
+          window.__runpilotResync();
+        } else {
+          const d = r.data || {};
+          actions.addToast({ kind: 'error', text: d.detail || d.code || ('HTTP' + r.status) });
+        }
+      })
+      .catch(() => actions.addToast({ kind: 'error', text: 'network' }))
+      .finally(() => setBusy(false));
+  };
+  return html`<${Section} title=${T.nodes.connectOutside}>
+    <p class="dialog-note">${T.nodes.connectOutsideNote}</p>
+    <div class="field" style=${{ marginBottom: 'var(--space-3)' }}>
+      <label>${T.nodes.connectOutsideUser}</label>
+      <input type="text" value=${cu} placeholder=${T.nodes.connectOutsideUserPlaceholder}
+        onInput=${(e) => setCu(e.target.value)} />
+    </div>
+    <div class="field" style=${{ marginBottom: 'var(--space-3)' }}>
+      <label>${T.nodes.connectOutsideTmux}</label>
+      <input type="text" value=${tb} placeholder=${T.nodes.connectOutsideTmuxPlaceholder}
+        onInput=${(e) => setTb(e.target.value)} />
+    </div>
+    <${Button} variant="secondary" label=${T.nodes.connectOutsideSave} loading=${busy} onClick=${save} />
+  </${Section}>`;
 }
 
 // --- Подключение узла (14, CONTROL 1, J7): одна команда ---

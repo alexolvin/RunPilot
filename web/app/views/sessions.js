@@ -137,7 +137,14 @@ export function SessionsPage() {
       host = u.host;
       user = '';
     }
-    return buildConnectCmd({ host, os_user: user, tmux_bin: u.tmux_bin, socket: u.socket, session: u.session, window: u.window, pane_index: u.pane_index });
+    // v0.3.11: connect_user + эффективный tmux_bin из настроек узла (/state).
+    const node = (s.nodes || []).find((n) => n.node_id === u.host);
+    return buildConnectCmd({
+      host, os_user: user,
+      connect_user: node ? node.connect_user : '',
+      tmux_bin: node ? node.tmux_bin : u.tmux_bin,
+      socket: u.socket, session: u.session, window: u.window, pane_index: u.pane_index,
+    });
   };
   const copyConnect = async (u) => {
     const cmd = connectCmdFor(u);
