@@ -1,0 +1,14 @@
+гейт: active_leases=0 (http://100.95.195.40:8788)
+vcs.revision: 0b0d09acc32429388791aaed2f0f43629007c997
+vcs.modified: false
+бэкап: /home/user/.local/bin/runpilot.bak-20261202T030012Z
+бинарник: fa47904c4a4b3b20cb16b18e283141acc07e13ce8cd27dbd1307baafb05bc5a4
+dist_dir : /home/user/.local/share/runpilot/dist/runpilot (sha256 fa47904c4a4b3b20cb16b18e283141acc07e13ce8cd27dbd1307baafb05bc5a4)
+
+==================================================
+ИТОГ: PASS
+  vcs.revision: 0b0d09acc32429388791aaed2f0f43629007c997
+  бинарник    : /home/user/.local/bin/runpilot
+  dist_dir    : /home/user/.local/share/runpilot/dist/runpilot
+  бэкап       : /home/user/.local/bin/runpilot.bak-20261202T030012Z
+==================================================

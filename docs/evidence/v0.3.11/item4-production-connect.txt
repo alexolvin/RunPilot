@@ -1,0 +1,28 @@
+=== live coordinator binary (post-deploy) ===
+	build	vcs.revision=0b0d09acc32429388791aaed2f0f43629007c997
+	build	vcs.modified=false
+service: active
+
+=== PATCH vzu5-big:botagent connect {connect_user=admin, tmux_bin=/usr/local/bin/tmux} ===
+{"connect_user":"admin","host":"vzu5-big","os_user":"botagent","tmux_bin":"/usr/local/bin/tmux"}
+
+
+=== verify via /state (connect_user per node) ===
+  node=vzu5-wall:user connect_user=None tmux_bin=''
+  node=vzu5-big:botagent connect_user='admin' tmux_bin='/usr/local/bin/tmux'
+  node=vzu5-big:admin connect_user=None tmux_bin=''
+  node=3p14-aaa:user connect_user=None tmux_bin=''
+
+=== BotBoss-B connect command — live production values через buildConnectCmd (node-repl) ===
+Значения из /state (узел vzu5-big:botagent + pane BotBoss-B, socket=default):
+  host=vzu5-big os_user=botagent connect_user=admin tmux_bin=/usr/local/bin/tmux
+  socket=default session=BotBoss-B
+buildConnectCmd →
+  ssh -t admin@vzu5-big "sudo -u botagent /usr/local/bin/tmux -L default attach -t 'BotBoss-B'"
+Ожидаемая (ТЗ п.4):
+  ssh -t admin@vzu5-big "sudo -u botagent /usr/local/bin/tmux -L default attach -t 'BotBoss-B'"
+EQUAL: true
+Контрольные случаи:
+  без connect_user:      ssh -t botagent@vzu5-big "/usr/local/bin/tmux -L default attach -t 'BotBoss-B'"
+  connect_user==os_user: ssh -t botagent@vzu5-big "/usr/local/bin/tmux -L default attach -t 'BotBoss-B'"
+(обе без sudo — верно: sudo только когда connect_user задан и != os_user)
