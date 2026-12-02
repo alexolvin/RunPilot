@@ -1,6 +1,6 @@
-# v0.3.11 — верbatim diff кода (56ca970..e341ba9), без docs/evidence
-# commit: e341ba9fde848059e5ffae8435f983aaa11eb459
-# date: 2026-12-02T01:10:12Z
+# v0.3.11 — верbatim diff кода (56ca970..0b0d09a), без docs/evidence
+# commit: 0b0d09acc32429388791aaed2f0f43629007c997 (tag v0.3.11)
+# date: 2026-12-02T01:10:42Z
 
 ## diffstat (код)
  CHANGELOG.md                                       |  22 ++++
