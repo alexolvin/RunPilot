@@ -1,0 +1,15 @@
+v0.3.11 — проверка ПРОД-эндпоинта web (127.0.0.1:8790, coordinator 2026.12.47/0b0d09a)
+UTC: 2026-12-02T03:14:53Z
+Метод: curl каждого изменённого web-файла с prod :8790 и сравнение SHA256 с репо (web/app/...).
+Web — единый //go:embed all:web в бинарии; идентичный SHA файла = прод сервит новый бандл.
+
+[LIVE=REPO ok] /app/i18n/ru.js sha=70b2dd484390dc11
+[LIVE=REPO ok] /app/connect-cmd.js sha=a2ac1f934a37a73d
+[LIVE=REPO ok] /app/views/sessions.js sha=be3dde26e7f82863
+[LIVE=REPO ok] /app/views/session.js sha=55b6be14c4e13385
+[LIVE=REPO ok] /app/views/settings.js sha=a5b61349e94460a0
+[LIVE=REPO ok] /app/components/session-row.js sha=1d8505995b20e0a8
+
+Целевые проверки:
+  connect-cmd.js: ветка sudo -u <os_user> присутствует
+  i18n/ru.js: текст-подсказка паузы присутствует
