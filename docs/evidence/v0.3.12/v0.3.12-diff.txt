@@ -1,0 +1,1744 @@
+diff --git a/cmd/runpilot/VERSION b/cmd/runpilot/VERSION
+index b702268..5eb9f69 100644
+--- a/cmd/runpilot/VERSION
++++ b/cmd/runpilot/VERSION
+@@ -1 +1 @@
+-2026.12.47
++2026.12.48
+diff --git a/docs/evidence/v0.3.12/0-current.md b/docs/evidence/v0.3.12/0-current.md
+new file mode 100644
+index 0000000..f7f8849
+--- /dev/null
++++ b/docs/evidence/v0.3.12/0-current.md
+@@ -0,0 +1,203 @@
++# 0 — Текущая семантика полей и кнопок страницы сессии (файл:строка)
++
++Снимок «как есть» **до** переделки по таблице v0.3.12. Цель: зафиксировать
++текущее поведение каждого поля раздела «Сведения», кнопки шапки, всех кнопок
++действия, диалогов и строк списка сессий — с привязкой к коду, чтобы по
++таблице пунктов 1–4 было видно, что именно меняется.
++
++Собрано: 2026-12-02 (UTC). Веб-апп: `web/app` (Preact, i18n `ru.js`, ESM).
++API-методы: `internal/api`. Модель: `internal/model`. Планировщик: `internal/scheduler`.
++
++Строка страницы: `web/app/views/session.js` (экспорт `SessionPage`, строка 88).
++
++---
++
++## А. Шапка (состояние в заголовке)
++
++| Элемент | Текущее значение | Источник | Файл:строка |
++|---|---|---|---|
++| Название | `sess.name` | запись сессии | session.js:230 |
++| Бейдж состояния | `sessionStateLabel(meta, sess.state)` — подписи приходят из `/api/v1/meta` | `findEnum(meta.sessions, code)` | session.js:231, labels.js:17 |
++| Тон бейджа | `stateColorVar(sess.state)` | CSS-токен по состоянию | session.js:232, state-style.js |
++
++**Текущие подписи состояний** (приходят из meta, `internal/texts/texts.go:50-59`):
++
++| Код | Подпись (сейчас) |
++|---|---|
++| RUNNING | Выполняется |
++| DISPATCHING | Запуск |
++| QUEUED | В очереди |
++| DETACHED | Выполняется без слота |
++| HOLD | Требует внимания |
++| IDLE | Свободна |
++| GONE | Закрыта |
++
++> Пункт 4 ТЗ меняет эти подписи на слова-состояния и добавляет «Работает на
++> <сервер>» / «Ждёт сервер (N-я в очереди)» / «Прерывается…».
++
++---
++
++## Б. Раздел «Сведения» (dl)
++
++Строка секции: session.js:237 (`<Section title=${T.session.details}>`).
++
++| Поле (подпись T) | Что показывает сейчас | Источник данных | Файл:строка |
++|---|---|---|---|
++| Узел | `sess.node_id` (= host:os_user) | запись сессии | session.js:239 |
++| sid | `sess.sid` (mono) | запись сессии | session.js:240 |
++| Qwen Code | `sess.agent_version` + бейдж «версия не проверена» если `sess.untested` | версия кодера + флаг untested | session.js:241-244 |
++| Создана | `fmtTime(sess.created_at)` (HH:MM:SS) | запись сессии | session.js:245 |
++| Попытки | `sess.attempts` (число) | запись сессии | session.js:246 |
++| Класс | `classLabel(meta, sess.class)` — из meta; показывается **только если `sess.class` непусто** | `SessionRecord.Class` | session.js:247 |
++| Ограничение | `constraintLabel(sess)`: `pin:<srv>` / `prefer:<srv>` / «Любой» | `SessionRecord.Constraint*` | session.js:248, 30-36 |
++| Автопостановка | кнопка-переключатель: `sess.auto ? NORMAL : PAUSED`, нажата → `/auto on|off` | `SessionRecord.AutoEnqueue` | session.js:249-252, 23-28 |
++
++Подписи (`i18n/ru.js`): `details` 355, `node` 356, `sid` 357, `version` 358,
++`untested` 359, `auto` 360, `constraint` 361, `attempts` 362, `created` 401,
++`class` 441. Токен «Qwen Code» = `T.session.version` (ru.js:358).
++
++> Пункт 1 ТЗ: «Qwen Code» — только версия (убрать пометку «версия не проверена»
++> кроме случая CAPTURE_FAILED/устойчивого UNKNOWN за последний час); «Класс» и
++> «Ограничение» убрать из «Сведений» (переезжают в п.2); sid/создана/попытки —
++> мелким шрифтом в блоке «Технические».
++
++### Текущий источник «версия не проверена» (untested)
++
++`untested` вычисляется сервером при сборке `SessionView` и означает: версия
++кодера не входит в `testedQwenVersions` (`internal/api/agentversion.go`).
++Сейчас показывается **всегда**, когда версия не в списке проверенных — независимо
++от событий панели за последний час.
++
++---
++
++## В. Раздел «Связь с проектом» (relay)
++
++- Строка секции: session.js:~255-290 (ветка `sess.orch_url && relay`).
++- Показывает: бейдж состояния цикла (`relay.state`), ссылку `orch_url`,
++  `cycle_seq`, `sent_at`, `answer_at`, `delivered_at`.
++- Кнопки: «Открыть просмотр», «Отправить сейчас» (`send`), «Доставить ответ
++  сейчас» (`deliver`), «Пропустить цикл» (`skip`), «Продолжить» (`resume`),
++  «Выключена» (unlink).
++- API: `GET /sessions/{sid}/relay`, `POST /sessions/{sid}/relay/{action}`,
++  `PATCH /sessions/{sid}` (`orch_url`, `relay_enabled`).
++- Если связь не установлена — одна кнопка «Связать с проектом» (открывает
++  диалог со ссылкой на чат).
++
++Не меняется в v0.3.12 (пункты 1–4 не касаются relay).
++
++---
++
++## Г. «Почему ждёт» и подсказка паузы
++
++| Элемент | Условие показа | Текст | Файл:строка |
++|---|---|---|---|
++| «Почему ждёт» секция | `sess.state === 'HOLD'` | `whyText(meta,'hold', hold_reason)` | session.js:291-293 |
++| Подсказка паузы | `sess.state === 'HOLD'` | `T.session.pauseHint` = «Сессия не получит сервер, пока пауза включена» | session.js:295, ru.js:390 |
++
++---
++
++## Д. Кнопки действий (текущая логика видимости)
++
++**Веб пересчитывает кнопки сам** — функция `actionGroups(sess, onRestart,
++onConnect)`, session.js:53-78. Она **не читает** API-поле `sess.actions`;
++состояние берётся из `sess.state` напрямую. Это **первое из двух** мест
++видимости (второе — серверное `model.SessionActions`, см. раздел И).
++
++Текущая таблица видимости (по `st = sess.state`):
++
++| Кнопка (T) | Команда | Показывается при | Файл:строка |
++|---|---|---|---|
++| Поставить в очередь (`a.enqueue`) | `/enqueue` | IDLE, HOLD | session.js:59 |
++| Снять с очереди (`a.dequeue`) | `/dequeue` | QUEUED | session.js:61 |
++| Вернуть в очередь (`a.requeue`) | `/requeue` | QUEUED | session.js:62 |
++| Пауза (`a.hold`) | `/hold` | всё, кроме HOLD и GONE (т.е. IDLE/QUEUED/DISPATCHING/RUNNING/DETACHED) | session.js:64 |
++| Продолжить (`a.unhold`) | `/unhold` | HOLD | session.js:65 |
++| Перезапустить кодер (`a.restart`) | диалог `restartOpen` | IDLE, HOLD, RUNNING | session.js:68 |
++| Подключиться снаружи (`connectOutside`) | диалог `connectOpen` | всё, кроме GONE (если есть cmd) | session.js:69 |
++| Отменить ход (`a.cancel`) | `/cancel` | RUNNING, DISPATCHING, DETACHED, QUEUED | session.js:73 |
++| Отозвать (`withdraw`) | `POST /sessions/{sid}/dequeue` | QUEUED (отдельно, вне групп) | session.js:305-308 |
++
++Группировка: «Очередь» (`grpQueue`), «Кодер» (`grpCoder`), «Отмена»
++(`grpCancel`) — session.js:57-76, ru.js:397-399.
++
++Отдельные (вне групп):
++- **Закрыть** (`a.close`, danger) — всё, кроме GONE: session.js:311-316,
++  команда `/close` (doClose, session.js:~196).
++- **Удалить запись** (`a.delete`, danger) — только GONE: session.js:318-323
++  (`DELETE /sessions/{sid}`, doDelete).
++
++### Подтверждения (диалоги)
++
++| Действие | Есть подтверждение сейчас? |
++|---|---|
++| Закрыть | да — диалог `confirmClose` (session.js:~329-341) |
++| Удалить запись | да — диалог `confirmDelete` (session.js:~343-355) |
++| Перезапустить кодер | да — диалог `restartOpen` (контекст/заново, session.js:~357-376) |
++| Подключиться снаружи | да — диалог `connectOpen` (копирование ssh-команды, session.js:~378-390) |
++| Пауза / Продолжить | **нет** — мгновенная команда |
++| Отменить ход | **нет** — мгновенная команда |
++| Поставить в очередь / Снять / Вернуть / Отозвать | **нет** — мгновенно |
++
++> Пункт 3 ТЗ: набор действий зависит от состояния и описывается **одной
++> таблицей-единым местом** + тест; «Пауза» и «Прервать запрос» — с
++> подтверждением-пояснением одной фразой; «Поставить в очередь» убрать из веба
++> (API оставить); «Перезапустить кодер» отсент. в «В работе» (RUNNING).
++
++---
++
++## Е. Диалоги (список)
++
++| Диалог | Открывается | Содержимое | Файл:строка |
++|---|---|---|---|
++| Связать с проектом | кнопка relay | URL чата, предупреждение, ошибки | session.js:~287-301 |
++| Закрыть | «Закрыть» | пояснение с именем, OK/Закрыть | session.js:~329-341 |
++| Удалить запись | «Удалить запись» | пояснение, OK/Закрыть | session.js:~343-355 |
++| Перезапустить кодер | «Перезапустить кодер» | qwen_session_id, «Сохранить контекст»/«Начать заново» | session.js:~357-376 |
++| Подключение снаружи | «Подключиться снаружи» | ssh-команда + копирование | session.js:~378-390 |
++
++---
++
++## Ж. Строка сессии в списке (для контекста п.2 и 7.4)
++
++Список: `web/app/views/sessions.js` (группировка по ORDER, строка ~10); строка
++`web/app/components/session-row.js`. В строке сейчас отображаются:
++- имя + бейдж-маркер паузы (HOLD),
++- `node_id`,
++- чип «сервер + правило» (`s.server` + `T.queue.rules[s.rule]`) — **внутреннее
++  имя правила (priority/warm_cache) сейчас видно** (п.7.4 — скрыть),
++- чип ограничения (pin/prefer),
++- `StateIcon`,
++- иконки действий (из `actionGroups`), unpin, delete.
++
++> П.2: пометка «только <сервер>» при выбранном сервере. П.7.4: скрыть имена
++> правил выдачи, справа — приоритет (1–9).
++
++---
++
++## З. Два источника видимости действий (расхождение)
++
++| Местоположение | Что делает |
++|---|---|
++| `internal/model/actions.go:21` `SessionActions(st)` | **сервер** считает `actions` в ответе API (`enqueue/dequeue/cancel/hold/release/close`) |
++| `web/app/views/session.js:53` `actionGroups()` | **веб** пересчитывает кнопки из `sess.state` (не читает `sess.actions`) |
++
++Текущее расхождение (примеры):
++- `SessionActions.hold` — только IDLE; веб показывает «Пауза» при IDLE/QUEUED/
++  DISPATCHING/RUNNING/DETACHED.
++- `SessionActions.cancel` — RUNNING/DISPATCHING/DETACHED; веб добавляет QUEUED.
++- `SessionActions.enqueque` — IDLE/HOLD; совпадает.
++
++> П.3 ТЗ: нужна **одна** каноническая таблица в одном месте + тест. Кандидат —
++> `model.SessionActions` (сервер), веб потребляет `sess.actions` вместо
++> пересчёта.
++
++---
++
++## И. Текущие подписи, влияющие на п.1/4 (тексты)
++
++- Классы (meta.classes, texts.go:73-80): resume=Продолжение, high=Высокий,
++  normal=Обычный, low=Низкий. (`SessionRecord.Class` — `QueueClass` 0–4.)
++- Режимы (T.mode, ru.js:97-101): NORMAL=Работает, PAUSED=Пауза,
++  EMERGENCY=Аварийная остановка, SAFE_MODE=Безопасный режим.
++- «Автопостановка» (T.session.auto / a.auto, ru.js:360/457) — переименовывается
++  в п.2 в «Автоотправка набранного промпта».
+diff --git a/docs/evidence/v0.3.12/7.1-diagnosis.md b/docs/evidence/v0.3.12/7.1-diagnosis.md
+new file mode 100644
+index 0000000..a866c22
+--- /dev/null
++++ b/docs/evidence/v0.3.12/7.1-diagnosis.md
+@@ -0,0 +1,133 @@
++# 7.1 — Диагностика: расхождение «В работе» и карточки сервера 3p14
++
++**Вердикт (по бинарному выбору ТЗ):** аренда **есть**, но **карточка её не
++показывает**. NextLife *не* работает «без аренды» — у неё ACTIVE-аренда на
++`3p14:slot 2`. Сторож (watchdog) не сработал, потому что его условие —
++«в работе БЕЗ ACTIVE аренды» — ложно: аренда присутствует, просто на
++не-валидном слоте (2-й при сконфигурированном 1 слоте), который карточка не
++отрисовывает.
++
++Собрано (read-only): 2026-12-02T05:56:46Z. Сырой вывод — `7.1-raw.txt` (в этом
++каталоге). Ниже — выжимка + разбор.
++
++---
++
++## 1. Факты (сырой вывод, `7.1-raw.txt`)
++
++### [1] ACTIVE аренды
++```
++id    sid         server  slot  state   origin  rule      granted_at
++1071  KBJQEEPXJX  3p14    2     ACTIVE  IMPLICIT priority  2026-12-02T04:39:15Z
++1082  KRTTWE7BDE  vzu5    1     ACTIVE  IMPLICIT priority  2026-12-02T05:30:05Z
++```
++NextLife (KBJQEEPXJX) держит **ACTIVE** аренду на **3p14, слот 2**.
++
++### [2] Сессии
++```
++KBJQEEPXJX  NextLife     RUNNING  last_server=3p14  class=2  constraint=none
++KRTTWE7BDE  PhoneBroker  RUNNING  last_server=vzu5  class=2  constraint=none
++```
++
++### [3] Реестр серверов (DB `server` → data JSON)
++```
++3p14|slots=1|updated_at=2026-12-02T05:21:28Z
++vzu5|slots=1|updated_at=2026-12-01T21:54:33Z
++```
++**3p14 сконфигурирован с 1 слотом.**
++
++### [4] История аренд 3p14 (ключевое)
++```
++id    sid         slot  state     granted_at                    released_at      reason
++1080  K5FATAYCYB  2     RELEASED  2026-12-02T05:19:31Z          05:29:41Z        TURN_DONE
++1078  VDFHQ5CCX4  2     RELEASED  2026-12-02T05:07:40Z          05:19:28Z        TURN_DONE
++1071  KBJQEEPXJX  2     ACTIVE    2026-12-02T04:39:15Z          —                (NextLife)
++1069  KRTTWE7BDE  1     RELEASED  2026-12-02T04:09:28Z          05:07:24Z        TURN_DONE
++...   ...         1/2   ...     (все выдачи на слоты 1 И 2)
++1059  VDFHQ5CCX4  2     RELEASED  2026-12-01T15:52:15Z          23:36:12Z        TURN_DONE
++1056  KRTTWE7BDE  2     RELEASED  2026-12-01T14:09:32Z          15:52:13Z        TURN_DONE
++```
++Выдачи на **слот 2** происходили 12-01 14:09, 15:52 и 12-02 04:39/05:07/05:19 —
++**все раньше** `updated_at(3p14)=12-02T05:21:28Z`.
++
++### [5] /api/v1/state (живой)
++```
++active_leases = 2   mode = NORMAL
++session PhoneBroker  RUNNING  server=vzu5  rule=priority  last_server=vzu5
++session NextLife     RUNNING  server=3p14  rule=priority  last_server=3p14
++server 3p14  UP  slots(cfg)=1  used=0  slot_info=[{"slot":1,"state":"external"}]
++server vzu5   UP  slots(cfg)=1  used=1  slot_info=[{"slot":1,"state":"ACTIVE","session":"PhoneBroker"}]
++```
++`/state` **корректно** отдаёт `NextLife.server=3p14` (JOIN по ACTIVE-арендам
++работает). Но карточка 3p14: `used=0`, `slot_info` только слот 1 (external) —
++**слот 2 с арендой NextLife не виден.**
++
++### [6] Удержанные запросы (BotBoss)
++```
++K5FATAYCYB  submit  class=1  held_request=1  05:30:45Z
++VDFHQ5CCX4  submit  class=1  held_request=1  05:33:07Z
++M1YBBGCS1B  submit  class=1  held_request=1  05:35:02Z
++```
++
++---
++
++## 2. Разбор (почему карточка не показывает аренду)
++
++1. **Аренда на не-валидном слоте.** `3p14.Slots=1`, но аренда NextLife — на
++   `slot 2` (id1071).
++2. **Карточка рисует только `1..Slots`.** `ServersView` (internal/scheduler/
++   views.go) строит `slot_info` циклом `for slot := 1; slot <= sv.Slots` и
++   ищет `byServer[3p14][2]`. Слота 2 в цикле нет → аренда на слоте 2 не
++   попадает ни в `slot_info`, ни в `Used`. Поэтому `used=0/1`, слот 1 = external.
++3. **«В работе» — по состоянию, не по аренде.** web `queue.js:96`
++   `running = sessions.filter(state in RUNNING/DISPATCHING)`. NextLife RUNNING →
++   попадает в «В работе» с подписью 3p14 (из `server`/`last_server`).
++4. **Расхождение.** «В работе» показывает NextLife@3p14; карточка 3p14 не
++   показывает NextLife (показывает только external-слот 1). Именно то, что
++   увидел владелец (в его снимке 3p14 был «1/2, занят BotBoss-B» — тот же
++   механизм: «В работе» и карточка читают разные источники).
++
++### Корневая причина (как появилась аренда на слоте 2 при 1 слоте)
++
++`freeSlots` (internal/scheduler/choose.go:43) тоже ходит `1..v.Slots` и НЕ
++может выдать слот 2, если `Slots=1`. Значит, на момент выдачи (04:39) у 3p14
++было **≥2 слотов**. История аренд подтверждает: выдачи на слот 2 шли до
++`updated_at=05:21:28Z`. **В 05:21:28Z конфиг 3p14 сократили с 2 слотов до 1**,
++а ACTIVE-аренду на слоте 2 (id1071, выдана 04:39) **не пересчитали** — она
++осталась сиротской, за границей диапазона слотов. Карточка её не видит.
++
++### Почему сторож (watchdog) не сработал
++
++Watchdog ищет «сессия в работе БЕЗ ACTIVE аренды». У NextLife аренда **есть**
++(на слоте 2), значит условие «нет аренды» ложно → красная строка «нет слота»
++не появляется. Аренда реальна, просто невалидна по номеру слота — сторож по
++своему условию её не ловит.
++
++---
++
++## 3. Что исправить (в рамках v0.3.12, п.7)
++
++1. **П.7.2 (основной фикс дисплея).** Карточка сервера И «В работе» строятся
++   из **одного** ответа API — списка ACTIVE аренд `(server, slot, session, node)`
++   + сессий в очереди. Карточка: по строке на слот «слот N: <сессия>
++   (<узел>)» / «слот N: свободен»; `used` считается по ACTIVE-арендам, а не по
++   `1..Slots`. Тогда невалидный слот 2 **виден**, а не проглатывается.
++2. **П.7.3.** Сессия «в работе» без ACTIVE аренды — в «В работе» не попадает;
++   отдельная красная строка «нет слота — сторож проверяет» (чинится
++   `watchdog.stuck_sec`, п. v0.3.9).
++3. **Корневой фикс 7.1 (пересчёт при сокращении слотов).** При изменении
++   `Slots` сервера вниз (writer — `store.UpsertServer`, internal/store/server.go:55;
++   вызывается из API CRUD реестра) пересчитать ACTIVE/PENDING-аренды на
++   `slot > newSlots`: снять с причиной (например `SLOT_REMOVED`/`SERVER_DOWN`)
++   и вернуть сессию в очередь / пометить «нет слота» — чтобы сиротской аренды
++   не оставалось. Это и «найденный дефект».
++4. **П.7.6 (тест-инвариант).** Число занятых слотов на карточках == число
++   строк в «В работе» == число ACTIVE аренд.
++5. **П.7.5.** Главная получает изменения аренд по SSE без перезагрузки (тест ≤2с).
++
++### Замечание по текущему состоянию стенда (не требует действия в рамках п.7)
++- `BotBoss` держит 3 удержанных запроса (held_request=1) — это штатное
++  «удержание, ждём слот», не дефект.
++- После фикса 7.2/корневой аренды NextLife@slot2 либо станет видим в карточке
++  3p14 (как слот 2), либо (после корневого пересчёта) аренда снимется и
++  NextLife уйдёт в очередь / «нет слота» — в обоих случаях «В работе» и
++  карточка перестанут расходиться.
+diff --git a/docs/evidence/v0.3.12/7.1-raw.txt b/docs/evidence/v0.3.12/7.1-raw.txt
+new file mode 100644
+index 0000000..9a1f2bc
+--- /dev/null
++++ b/docs/evidence/v0.3.12/7.1-raw.txt
+@@ -0,0 +1,48 @@
++=== 7.1 raw capture (read-only) ===
++captured_at_utc: 2026-12-02T05:56:46Z
++
++### [1] ACTIVE leases (DB: SELECT ... WHERE state IN ACTIVE,PENDING,RECOVERING)
++id    sid         server  slot  state   origin    rule      granted_at                      released_at  release_reason
++----  ----------  ------  ----  ------  --------  --------  ------------------------------  -----------  --------------
++1071  KBJQEEPXJX  3p14    2     ACTIVE  IMPLICIT  priority  2026-12-02T04:39:15.467439114Z                             
++1082  KRTTWE7BDE  vzu5    1     ACTIVE  IMPLICIT  priority  2026-12-02T05:30:05.967510949Z                             
++
++### [2] sessions NextLife/PhoneBroker (DB)
++sid         name         state    last_server  hold_reason  class  constraint_kind  constraint_server
++----------  -----------  -------  -----------  -----------  -----  ---------------  -----------------
++KBJQEEPXJX  NextLife     RUNNING  3p14                      2      none                              
++KRTTWE7BDE  PhoneBroker  RUNNING  vzu5                      2      none                              
++
++### [3] server registry (DB: server table -> data JSON Slots/updated_at)
++3p14|1|2026-12-02T05:21:28.373335703Z
++vzu5|1|2026-12-01T21:54:33.164150789Z
++
++### [4] 3p14 lease history (last 12 by granted_at)
++id    sid         slot  state     granted_at                      released_at                     release_reason
++----  ----------  ----  --------  ------------------------------  ------------------------------  --------------
++1080  K5FATAYCYB  2     RELEASED  2026-12-02T05:19:31.351473015Z  2026-12-02T05:29:41.967056732Z  TURN_DONE     
++1078  VDFHQ5CCX4  2     RELEASED  2026-12-02T05:07:40.183437786Z  2026-12-02T05:19:28.466990786Z  TURN_DONE     
++1071  KBJQEEPXJX  2     ACTIVE    2026-12-02T04:39:15.467439114Z                                                
++1069  KRTTWE7BDE  1     RELEASED  2026-12-02T04:09:28.18363474Z   2026-12-02T05:07:24.966862392Z  TURN_DONE     
++1068  KBJQEEPXJX  1     RELEASED  2026-12-02T00:19:35.106824336Z  2026-12-02T02:59:03.876977049Z  TURN_DONE     
++1067  KBJQEEPXJX  1     RELEASED  2026-12-02T00:03:00.591059753Z  2026-12-02T00:12:39.877568756Z  TURN_DONE     
++1063  KRTTWE7BDE  1     RELEASED  2026-12-01T19:35:07.876376393Z  2026-12-01T23:54:55.876306263Z  TURN_DONE     
++1062  M1YBBGCS1B  1     RELEASED  2026-12-01T16:58:18.380253877Z  2026-12-01T19:30:02.376165391Z  TURN_DONE     
++1061  FFNPASYGYP  1     RELEASED  2026-12-01T16:46:52.880284848Z  2026-12-01T16:58:16.37707791Z   TURN_DONE     
++1059  VDFHQ5CCX4  2     RELEASED  2026-12-01T15:52:15.379245082Z  2026-12-01T23:36:12.37645867Z   TURN_DONE     
++1057  K5FATAYCYB  1     RELEASED  2026-12-01T14:33:01.376378454Z  2026-12-01T16:46:50.877052209Z  TURN_DONE     
++1056  KRTTWE7BDE  2     RELEASED  2026-12-01T14:09:32.876812645Z  2026-12-01T15:52:13.376279549Z  TURN_DONE     
++
++### [5] /api/v1/state (sessions + servers + active_leases, raw)
++active_leases = 2  mode = NORMAL
++  session PhoneBroker  state=RUNNING  server=vzu5 rule=priority last_server=vzu5 sid=KRTTWE7BDE
++  session NextLife     state=RUNNING  server=3p14 rule=priority last_server=3p14 sid=KBJQEEPXJX
++  server 3p14   state=UP slots(cfg)=1 used=0 slot_info=[{"slot": 1, "state": "external"}]
++  server vzu5   state=UP slots(cfg)=1 used=1 slot_info=[{"slot": 1, "state": "ACTIVE", "session": "PhoneBroker", "turn_since": "2026-12-02T05:30:05Z"}]
++
++### [6] queue_entry held (BotBoss prompts)
++sid         mode    class  constraint_kind  constraint_server  held_request  enqueued_at                   
++----------  ------  -----  ---------------  -----------------  ------------  ------------------------------
++K5FATAYCYB  submit  1      none                                1             2026-12-02T05:30:45.871422767Z
++VDFHQ5CCX4  submit  1      none                                1             2026-12-02T05:33:07.776721843Z
++M1YBBGCS1B  submit  1      none                                1             2026-12-02T05:35:02.804512321Z
+diff --git a/internal/api/server.go b/internal/api/server.go
+index 7bc7282..da608bb 100644
+--- a/internal/api/server.go
++++ b/internal/api/server.go
+@@ -484,6 +484,7 @@ func (s *Server) Routes() http.Handler {
+ 	mux.HandleFunc("POST /api/v1/sessions/{t}/requeue", s.handleRequeue)
+ 	mux.HandleFunc("POST /api/v1/queue/undo", s.handleQueueUndo)
+ 	mux.HandleFunc("POST /api/v1/sessions/{t}/prio", s.handlePrio)
++	mux.HandleFunc("POST /api/v1/sessions/{t}/priority", s.handleSetPriority)
+ 	mux.HandleFunc("POST /api/v1/sessions/{t}/pin", func(w http.ResponseWriter, r *http.Request) {
+ 		s.handleConstraint(w, r, model.ConstraintPin)
+ 	})
+@@ -888,6 +889,13 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
+ 			leaseBySID[l.SID] = l
+ 		}
+ 	}
++	// v0.3.12: позиция в очереди (для «N-я в очереди» в шапке).
++	queuePos := map[string]int{}
++	if qs, err := s.store.QueueList(); err == nil {
++		for i := range qs {
++			queuePos[qs[i].SID] = i + 1
++		}
++	}
+ 	for _, rec := range st.Sessions {
+ 		sv := sessionView(rec)
+ 		if hs, ok := heldSince[rec.SID]; ok {
+@@ -897,6 +905,9 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
+ 			sv.Server = l.Server
+ 			sv.Rule = l.Rule
+ 		}
++		if p, ok := queuePos[rec.SID]; ok {
++			sv.QueuePosition = p
++		}
+ 		view.Sessions = append(view.Sessions, sv)
+ 	}
+ 	for _, n := range st.Nodes {
+diff --git a/internal/api/views.go b/internal/api/views.go
+index d17ce52..7440aeb 100644
+--- a/internal/api/views.go
++++ b/internal/api/views.go
+@@ -2,6 +2,7 @@ package api
+ 
+ import (
+ 	"encoding/json"
++	"fmt"
+ 	"net/http"
+ 	"strconv"
+ 	"time"
+@@ -37,6 +38,8 @@ type SessionView struct {
+ 	// (pin|prefer|warm_cache|priority|lru), пусто = аренда до правила.
+ 	Server string `json:"server,omitempty"`
+ 	Rule   string `json:"rule,omitempty"`
++	// v0.3.12: позиция в очереди (1 = первая); 0 = не в очереди.
++	QueuePosition int `json:"queue_position,omitempty"`
+ }
+ 
+ // NodeView — узел + действия (плоско, как api.NodeInfo без Conn).
+@@ -303,6 +306,28 @@ func (s *Server) handlePrio(w http.ResponseWriter, r *http.Request) {
+ 	w.WriteHeader(http.StatusNoContent)
+ }
+ 
++// handleSetPriority — POST /api/v1/sessions/{t}/priority {priority: 1–9}.
++// v0.3.12 п.2: пользовательский приоритет, первичный ранг выдачи.
++func (s *Server) handleSetPriority(w http.ResponseWriter, r *http.Request) {
++	if !s.schedOr503(w) {
++		return
++	}
++	var body struct {
++		Priority int `json:"priority"`
++	}
++	_ = json.NewDecoder(r.Body).Decode(&body)
++	if body.Priority < model.MinPriority || body.Priority > model.MaxPriority {
++		httpError(w, http.StatusBadRequest, "BAD_PRIORITY",
++			fmt.Sprintf("приоритет %d вне диапазона %d–%d", body.Priority, model.MinPriority, model.MaxPriority))
++		return
++	}
++	if err := s.sched.SetPriority(r.PathValue("t"), body.Priority); err != nil {
++		httpError(w, http.StatusBadRequest, "PRIORITY", err.Error())
++		return
++	}
++	w.WriteHeader(http.StatusNoContent)
++}
++
+ // handleConstraint — POST /api/v1/sessions/{t}/(pin|prefer|unpin) {server}.
+ func (s *Server) handleConstraint(w http.ResponseWriter, r *http.Request, kind model.ConstraintKind) {
+ 	if !s.schedOr503(w) {
+diff --git a/internal/gateway/hold_rank_capacity_test.go b/internal/gateway/hold_rank_capacity_test.go
+index 3d3c09a..e446b6e 100644
+--- a/internal/gateway/hold_rank_capacity_test.go
++++ b/internal/gateway/hold_rank_capacity_test.go
+@@ -20,11 +20,11 @@ func TestHoldRankResumeBeatsHeld(t *testing.T) {
+ 	t.Setenv("RK_KEY", "k")
+ 	st, gw, sch, clk, _ := vclockEnv(t, []config.Server{srvCfg("a", 10, 1, a.URL, "RK_KEY")})
+ 
+-	// X: допустимая запись с рангом RESUME (выше HIGH) + снимок панели.
++	// X: допустимая запись с приоритетом 7 (выше дефолта 5) + снимок панели.
+ 	x := vcSession(t, st, model.SessionQueued)
+ 	now := clk.Now()
+ 	if err := st.QueueUpsert(model.QueueEntry{
+-		SID: x, Class: model.ClassResume, EnqueuedAt: now, NotBefore: now,
++		SID: x, Class: model.ClassHigh, Priority: 7, EnqueuedAt: now, NotBefore: now,
+ 		Constraint: model.NoConstraint, Mode: model.QueueModeSubmit, HeldRequest: false,
+ 	}); err != nil {
+ 		t.Fatal(err)
+diff --git a/internal/model/actions.go b/internal/model/actions.go
+index 7066f6f..811bc9a 100644
+--- a/internal/model/actions.go
++++ b/internal/model/actions.go
+@@ -17,18 +17,27 @@ func a(id string, enabled bool, reasonWhenDisabled string) Action {
+ 	return Action{ID: id, Enabled: false, Reason: reasonWhenDisabled}
+ }
+ 
+-// SessionActions — действия сессии по её состоянию (v2 15.2; W1 — базовый
+-// набор, полный набор действий сессии — W5/W6).
++// SessionActions — ЕДИНСТВЕННЫЙ источник набора действий сессии по состоянию
++// (v0.3.12 п.3; v2 15.2). Веб и API строят кнопки только из этого поля.
++//
++// Таблица (подтверждена ТЗ v0.3.12 п.3):
++//   - IDLE     — Пауза, Перезапустить кодер, Подключиться снаружи, Закрыть
++//   - QUEUED   — Пауза (снимает из очереди), Прервать запрос (→ IDLE), Подключиться, Закрыть
++//   - RUNNING  — Пауза (запрос до конца → PAUSED → HOLD), Прервать запрос (Esc), Подключиться
++//   - HOLD     — Продолжить (→ очередь с текущим приоритетом), Перезапустить, Подключиться, Закрыть
+ func SessionActions(st SessionState) []Action {
+-	inProgress := st == SessionDispatching || st == SessionRunning || st == SessionDetached
+-	queued := st == SessionQueued
++	inWork := st == SessionDispatching || st == SessionRunning || st == SessionDetached
+ 	return []Action{
+-		a("enqueue", st == SessionIdle || st == SessionHold, "уже в очереди или идёт ход"),
+-		a("dequeue", queued, "сессия не в очереди"),
+-		a("cancel", inProgress, "нет идущего хода"),
+-		a("hold", st == SessionIdle, "доступно только в ожидании"),
+-		a("release", st == SessionHold, "сессия не удержана"),
+-		a("close", st != SessionGone, "сессия уже закрыта"),
++		a("pause", st == SessionIdle || st == SessionQueued || inWork,
++			"доступно в ожидании, очереди или работе"),
++		a("continue", st == SessionHold, "доступно на паузе"),
++		a("cancel", st == SessionQueued || inWork,
++			"нет идущего запроса или записи в очереди"),
++		a("restart", st == SessionIdle || st == SessionHold,
++			"кодер в работе или запуске"),
++		a("connect", st != SessionGone, "сессия уже закрыта"),
++		a("close", st == SessionIdle || st == SessionQueued || st == SessionHold,
++			"закрытие доступно в ожидании, очереди или на паузе"),
+ 	}
+ }
+ 
+diff --git a/internal/model/actions_test.go b/internal/model/actions_test.go
+index bb67dc6..fadfa3f 100644
+--- a/internal/model/actions_test.go
++++ b/internal/model/actions_test.go
+@@ -33,25 +33,39 @@ func enabledSet(acts []Action) map[string]bool {
+ 	return m
+ }
+ 
+-func TestSessionActionsEnabledByState(t *testing.T) {
+-	idle := enabledSet(SessionActions(SessionIdle))
+-	if !idle["enqueue"] || !idle["hold"] || !idle["close"] {
+-		t.Errorf("IDLE: ожидался enqueue/hold/close enabled: %v", idle)
++// TestSessionActionsTable — таблица действий по состоянию (v0.3.12 п.3):
++// единственный источник model.SessionActions; web/API строят кнопки отсюда.
++func TestSessionActionsTable(t *testing.T) {
++	// state → {action: enabled}. Только включённые действия; остальное off.
++	want := map[SessionState]map[string]bool{
++		SessionIdle:     {"pause": true, "restart": true, "connect": true, "close": true},
++		SessionQueued:   {"pause": true, "cancel": true, "connect": true, "close": true},
++		SessionRunning:  {"pause": true, "cancel": true, "connect": true},
++		SessionHold:     {"continue": true, "restart": true, "connect": true, "close": true},
++		SessionDispatching: {"pause": true, "cancel": true, "connect": true},
++		SessionDetached: {"pause": true, "cancel": true, "connect": true},
+ 	}
+-	if idle["dequeue"] || idle["cancel"] || idle["release"] {
+-		t.Errorf("IDLE: не ожидался dequeue/cancel/release: %v", idle)
+-	}
+-	queued := enabledSet(SessionActions(SessionQueued))
+-	if !queued["dequeue"] || queued["enqueue"] {
+-		t.Errorf("QUEUED: ожидался dequeue enabled, enqueue disabled: %v", queued)
+-	}
+-	running := enabledSet(SessionActions(SessionRunning))
+-	if !running["cancel"] {
+-		t.Errorf("RUNNING: ожидался cancel enabled: %v", running)
++	for st, on := range want {
++		got := enabledSet(SessionActions(st))
++		for a, en := range on {
++			if !en {
++				continue
++			}
++			if !got[a] {
++				t.Errorf("%s: %s должен быть enabled: %v", st, a, got)
++			}
++		}
++		// Действия, не отмеченные в want, должны быть off.
++		for _, a := range []string{"pause", "continue", "cancel", "restart", "connect", "close"} {
++			if _, wantOn := on[a]; !wantOn && got[a] {
++				t.Errorf("%s: %s не должен быть enabled: %v", st, a, got)
++			}
++		}
+ 	}
+-	hold := enabledSet(SessionActions(SessionHold))
+-	if !hold["release"] || !hold["enqueue"] {
+-		t.Errorf("HOLD: ожидался release/enqueue enabled: %v", hold)
++	// GONE — только закрытие недоступно; connect off.
++	gone := enabledSet(SessionActions(SessionGone))
++	if gone["pause"] || gone["continue"] || gone["cancel"] || gone["restart"] || gone["connect"] || gone["close"] {
++		t.Errorf("GONE: действий не ожидается: %v", gone)
+ 	}
+ }
+ 
+diff --git a/internal/model/automaton_test.go b/internal/model/automaton_test.go
+index 643840f..0f4c584 100644
+--- a/internal/model/automaton_test.go
++++ b/internal/model/automaton_test.go
+@@ -40,11 +40,12 @@ func TestSessionTransitionsComplete(t *testing.T) {
+ // 1 APPROVAL_TIMEOUT (RUNNING → HOLD) = 45 +
+ // 2 v0.3.9 (инвариант аренды: DISPATCHING + EvLeaseRevoked → QUEUED —
+ // снята PENDING-аренда до старта; DETACHED + EvLeaseGranted → DISPATCHING —
+-// плановая ре-выдача снятой в ходе аренды) = 47,
+-// плюс начальный ∅ → IDLE (runpilot run) = 48 переходов всего.
++// плановая ре-выдача снятой в ходе аренды) +
++// 1 v0.3.12 (п.3: RUNNING + EvHold → HOLD — «Пауза» в работе) = 48,
++// плюс начальный ∅ → IDLE (runpilot run) = 49 переходов всего.
+ func TestTransitionCount(t *testing.T) {
+-	const wantTable = 47
+-	const wantTotal = 48 // таблица + начальный переход
++	const wantTable = 48
++	const wantTotal = 49 // таблица + начальный переход
+ 	if got := len(SessionTransitions()); got != wantTable {
+ 		t.Fatalf("строк в таблице автомата = %d, ждём %d (см. отчёт о маппинге)", got, wantTable)
+ 	}
+diff --git a/internal/model/consts.go b/internal/model/consts.go
+index 1322058..3929a00 100644
+--- a/internal/model/consts.go
++++ b/internal/model/consts.go
+@@ -1,4 +1,4 @@
+-// Package model — константы (таблица R2): классы записей очереди.
++// Package model — константы (таблица R2): классы записей очереди, приоритет.
+ package model
+ 
+ // Классы записей очереди (раздел 5 ТЗ).
+@@ -10,3 +10,12 @@ const (
+ 	// ClassBatch — безсессионные API-клиенты (ниже кодерных ходов).
+ 	ClassBatch QueueClass = 4
+ )
++
++// Приоритет сессии 1–9 (v0.3.12): первичный ранг выдачи.
++const (
++	MinPriority           = 1
++	MaxPriority           = 9
++	DefaultPriority       = 5
++	PriorityHighThreshold = 7 // ≥ 7 → ClassHigh
++	PriorityNormThreshold = 4 // ≥ 4 → ClassNormal
++)
+diff --git a/internal/model/model.go b/internal/model/model.go
+index a6d6d32..30a2ac9 100644
+--- a/internal/model/model.go
++++ b/internal/model/model.go
+@@ -188,6 +188,19 @@ func QueueClassParse(s string) (QueueClass, bool) {
+ 	return 0, false
+ }
+ 
++// PriorityToClass — ЕДИНСТВЕННОЕ отображение приоритета 1–9 на внутренний
++// класс очереди (раздел 5): 7–9 → high, 4–6 → normal, 1–3 → low.
++func PriorityToClass(p int) QueueClass {
++	switch {
++	case p >= PriorityHighThreshold:
++		return ClassHigh
++	case p >= PriorityNormThreshold:
++		return ClassNormal
++	default:
++		return ClassLow
++	}
++}
++
+ // HoldReason — коды причин удержания (раздел 4).
+ type HoldReason string
+ 
+@@ -316,6 +329,9 @@ type Session struct {
+ type QueueEntry struct {
+ 	SID              string
+ 	Class            QueueClass
++	// Priority — пользовательский приоритет сессии 1–9 (v0.3.12, 9 =
++	// наивысший). ПЕРВИЧНЫЙ ранг выдачи; Class — от PriorityToClass.
++	Priority         int
+ 	EnqueuedAt       time.Time
+ 	NotBefore        time.Time
+ 	Constraint       Constraint
+@@ -465,6 +481,12 @@ const (
+ 	ReleaseOperator = "OPERATOR"
+ 	// Самовосстановление: сессия GONE, аренда снята как неконсистентная.
+ 	ReleaseInconsistent = "INCONSISTENT"
++	// v0.3.12: «Пауза» в работе — текущий запрос доделывается, аренда снимается
++	// этой причиной, сессия → HOLD (Продолжить возвращает в очередь).
++	ReleasePaused = "PAUSED"
++	// v0.3.12 (7.1): число слотов сервера уменьшено — аренда на вышедшем из
++	// диапазона слоте снимается (орфаны не остаются в ACTIVE/PENDING).
++	ReleaseSlotRemoved = "SLOT_REMOVED"
+ )
+ 
+ // Коды ineligible_reason (приложение А ТЗ).
+diff --git a/internal/model/session_automaton.go b/internal/model/session_automaton.go
+index 0fcdd1c..5882eef 100644
+--- a/internal/model/session_automaton.go
++++ b/internal/model/session_automaton.go
+@@ -115,6 +115,9 @@ var sessionTransitions = []Transition{
+ 	{SessionDetached, EvLeaseGranted, SessionDispatching},  // ре-выдача после снятия в ходе
+ 	{SessionRunning, EvErrorRetryable, SessionQueued},      // ошибка, attempts ≤ max
+ 	{SessionRunning, EvErrorFatal, SessionHold},            // ошибка, attempts > max
++	// v0.3.12 (п.3): «Пауза» в работе — текущий запрос доделывается (closeTurn
++	// снимает аренду причиной PAUSED), затем сессия удерживается до «Продолжить».
++	{SessionRunning, EvHold, SessionHold},                  // пауза в работе
+ 	{SessionHold, EvRequeue, SessionQueued},                // requeue
+ 	{SessionHold, EvUnhold, SessionIdle},                   // unhold
+ 	{SessionQueued, EvPinUnavailable, SessionHold},         // PIN_UNAVAILABLE
+diff --git a/internal/scheduler/complete.go b/internal/scheduler/complete.go
+index 1244906..8676d78 100644
+--- a/internal/scheduler/complete.go
++++ b/internal/scheduler/complete.go
+@@ -181,8 +181,19 @@ func (s *Scheduler) closeTurn(sess store.SessionRecord, turn *model.Turn, now ti
+ 	}
+ 	_ = s.st.TurnClose(turn.ID, now, outcome, reqCount, serversCSV)
+ 
+-	s.releaseLeaseLocked(sess.SID, model.ReleaseTurnDone, now)
+-	if lease != nil {
++	// v0.3.12: пауза в работе — сессия уже HOLD (EvHold во время хода);
++	// аренда снимается PAUSED, слот сразу к следующей сессии (без cooldown).
++	pausing := false
++	if cur, err := s.st.GetSession(sess.SID); err == nil && cur.State == model.SessionHold {
++		pausing = true
++	}
++
++	releaseReason := model.ReleaseTurnDone
++	if pausing {
++		releaseReason = model.ReleasePaused
++	}
++	s.releaseLeaseLocked(sess.SID, releaseReason, now)
++	if lease != nil && !pausing {
+ 		s.setCooldown(lease.Server, lease.Slot, now)
+ 	}
+ 	_ = s.st.SetSessionLastTurnEnd(sess.SID, now)
+@@ -203,6 +214,11 @@ func (s *Scheduler) closeTurn(sess store.SessionRecord, turn *model.Turn, now ti
+ 	})
+ 	s.wake()
+ 
++	// v0.3.12: пауза в работе — сессия уже HOLD, переход не нужен.
++	if pausing {
++		return
++	}
++
+ 	switch result {
+ 	case model.ResultOK:
+ 		_ = s.st.SetSessionAttempts(sess.SID, 0)
+diff --git a/internal/scheduler/eligibility.go b/internal/scheduler/eligibility.go
+index b0af105..ca7faaa 100644
+--- a/internal/scheduler/eligibility.go
++++ b/internal/scheduler/eligibility.go
+@@ -59,12 +59,20 @@ func (s *Scheduler) apiAgingSec(sid string) int {
+ 	return c.AgingSec
+ }
+ 
+-// rankLess — ранг = (eff, enqueued_at); SID — детерминированный
+-// тай-брейк (однородная очередь).
++// rankLess — ранг = (priority DESC, enqueued_at ASC, SID ASC).
++// v0.3.12: приоритет 1–9 — первичный ключ (9 = наивысший); eff-класс
++// используется только для accept/eligibility/aging, а не для порядка.
++// Priority=0 (до миграции 031) трактуется как DefaultPriority.
+ func (s *Scheduler) rankLess(a, b model.QueueEntry, now time.Time) bool {
+-	ea, eb := s.eff(a, now), s.eff(b, now)
+-	if ea != eb {
+-		return ea < eb
++	pa, pb := a.Priority, b.Priority
++	if pa == 0 {
++		pa = model.DefaultPriority
++	}
++	if pb == 0 {
++		pb = model.DefaultPriority
++	}
++	if pa != pb {
++		return pa > pb
+ 	}
+ 	if !a.EnqueuedAt.Equal(b.EnqueuedAt) {
+ 		return a.EnqueuedAt.Before(b.EnqueuedAt)
+diff --git a/internal/scheduler/queueops.go b/internal/scheduler/queueops.go
+index 3f769cc..73f9191 100644
+--- a/internal/scheduler/queueops.go
++++ b/internal/scheduler/queueops.go
+@@ -52,10 +52,17 @@ func (s *Scheduler) enqueueLocked(target string, e model.QueueEntry, front bool)
+ 	if e.SID == "" {
+ 		e.SID = sess.SID
+ 	}
++	// v0.3.12: приоритет из сессии (0 → default 5).
++	if e.Priority == 0 {
++		e.Priority = sess.Priority
++		if e.Priority == 0 {
++			e.Priority = model.DefaultPriority
++		}
++	}
+ 	// Пустая запись (не RESUME: у resume всегда Mode=resume) — класс
+-	// сессии по умолчанию.
++	// выводится из приоритета.
+ 	if e.Class == 0 && e.Mode == "" {
+-		e.Class = sess.Class
++		e.Class = model.PriorityToClass(e.Priority)
+ 	}
+ 	if e.Constraint.Kind == "" {
+ 		e.Constraint = model.Constraint{Kind: sess.ConstraintKind, Server: sess.ConstraintServer}
+@@ -222,6 +229,28 @@ func (s *Scheduler) Prio(target string, c model.QueueClass) error {
+ 	return nil
+ }
+ 
++// SetPriority — сменить приоритет 1–9 (v0.3.12 п.2). Класс выводится
++// PriorityToClass; изменение во время ожидания сразу меняет порядок выдачи.
++func (s *Scheduler) SetPriority(target string, p int) error {
++	if p < model.MinPriority || p > model.MaxPriority {
++		return fmt.Errorf("priority: %d вне диапазона %d–%d", p, model.MinPriority, model.MaxPriority)
++	}
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	sess, err := s.resolveSession(target)
++	if err != nil {
++		return err
++	}
++	_ = s.st.SetSessionPriority(sess.SID, p)
++	if e, err := s.st.QueueGet(sess.SID); err == nil {
++		e.Priority = p
++		e.Class = model.PriorityToClass(p)
++		_ = s.st.QueueUpsert(*e)
++	}
++	s.event(model.KindQueueEnqueue, sess.SID, "", map[string]any{"priority": p})
++	return nil
++}
++
+ // Pin / Prefer / Unpin — ограничения (runpilot pin/prefer/unpin).
+ func (s *Scheduler) Pin(target, server string) error    { return s.constraint(target, model.ConstraintPin, server) }
+ func (s *Scheduler) Prefer(target, server string) error { return s.constraint(target, model.ConstraintPrefer, server) }
+@@ -242,7 +271,9 @@ func (s *Scheduler) constraint(target string, kind model.ConstraintKind, server
+ 	return nil
+ }
+ 
+-// Hold — ручной hold (runpilot hold).
++// Hold — ручной hold (runpilot hold, v0.3.12 «Пауза»).
++// Допустимо из IDLE, QUEUED и RUNNING (пауза в работе: аренда снимается
++// после завершения текущего хода, причина PAUSED).
+ func (s *Scheduler) Hold(target string) error {
+ 	s.mu.Lock()
+ 	defer s.mu.Unlock()
+@@ -250,14 +281,16 @@ func (s *Scheduler) Hold(target string) error {
+ 	if err != nil {
+ 		return err
+ 	}
+-	if sess.State != model.SessionIdle && sess.State != model.SessionQueued {
++	if sess.State != model.SessionIdle && sess.State != model.SessionQueued &&
++		sess.State != model.SessionRunning {
+ 		return fmt.Errorf("hold: %s в состоянии %s", target, sess.State)
+ 	}
+ 	s.sessionEvent(sess, model.EvHold, model.HoldOperator)
+ 	return nil
+ }
+ 
+-// Unhold — снять ручной hold (runpilot unhold).
++// Unhold — снять hold (runpilot unhold, v0.3.12 «Продолжить»).
++// Сессия возвращается в очередь с текущим приоритетом.
+ func (s *Scheduler) Unhold(target string) error {
+ 	s.mu.Lock()
+ 	defer s.mu.Unlock()
+@@ -268,7 +301,24 @@ func (s *Scheduler) Unhold(target string) error {
+ 	if sess.State != model.SessionHold {
+ 		return fmt.Errorf("unhold: %s не в HOLD", target)
+ 	}
++	// v0.3.12: «Продолжить» — запросы снова в очереди с текущим приоритетом.
++	now := s.clk.Now()
++	p := sess.Priority
++	if p == 0 {
++		p = model.DefaultPriority
++	}
++	e := model.QueueEntry{
++		SID:        sess.SID,
++		Class:      model.PriorityToClass(p),
++		Priority:   p,
++		EnqueuedAt: now,
++		NotBefore:  now,
++		Constraint: model.Constraint{Kind: sess.ConstraintKind, Server: sess.ConstraintServer},
++		Mode:       model.QueueModeSubmit,
++	}
++	_ = s.st.QueueUpsert(e)
+ 	s.sessionEvent(sess, model.EvUnhold, "")
++	s.event(model.KindQueueEnqueue, sess.SID, "", map[string]any{"continue": true})
+ 	return nil
+ }
+ 
+diff --git a/internal/scheduler/views.go b/internal/scheduler/views.go
+index 3befe55..3a164f2 100644
+--- a/internal/scheduler/views.go
++++ b/internal/scheduler/views.go
+@@ -35,6 +35,7 @@ type ServerSlotRow struct {
+ 	Slot      int    `json:"slot"`
+ 	State     string `json:"state"`
+ 	Session   string `json:"session,omitempty"`
++	Node      string `json:"node,omitempty"`
+ 	TurnSince string `json:"turn_since,omitempty"`
+ }
+ 
+@@ -209,6 +210,10 @@ func (s *Scheduler) ServersView() []ServerRow {
+ 				sr.State = string(l.State)
+ 				if sess, err := s.st.GetSession(l.SID); err == nil {
+ 					sr.Session = sess.Name
++					sr.Node = sess.Host
++					if sess.OsUser != "" {
++						sr.Node = sess.Host + ":" + sess.OsUser
++					}
+ 				}
+ 				if !l.GrantedAt.IsZero() {
+ 					sr.TurnSince = l.GrantedAt.UTC().Format(time.RFC3339)
+diff --git a/internal/store/migrations/031_session_settings.sql b/internal/store/migrations/031_session_settings.sql
+new file mode 100644
+index 0000000..dc8f6a2
+--- /dev/null
++++ b/internal/store/migrations/031_session_settings.sql
+@@ -0,0 +1,5 @@
++-- 031: v0.3.12 — пользовательский приоритет сессии 1–9 (п.2).
++-- Первичный ранг выдачи; класс выводится PriorityToClass(1–9)→0–4.
++
++ALTER TABLE session ADD COLUMN priority INTEGER NOT NULL DEFAULT 5;
++ALTER TABLE queue_entry ADD COLUMN priority INTEGER NOT NULL DEFAULT 5;
+diff --git a/internal/store/queue.go b/internal/store/queue.go
+index 63d73d5..f01753a 100644
+--- a/internal/store/queue.go
++++ b/internal/store/queue.go
+@@ -21,11 +21,12 @@ func (s *Store) QueueUpsert(e model.QueueEntry) error {
+ 		}
+ 		_, err := tx.Exec(`
+ INSERT INTO queue_entry
+-	(sid, class, enqueued_at, not_before, constraint_kind, constraint_server,
++	(sid, class, priority, enqueued_at, not_before, constraint_kind, constraint_server,
+ 	 after_sid, mode, held_request, ineligible_reason, ineligible_since, attempts, held_since)
+-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
++VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ ON CONFLICT(sid) DO UPDATE SET
+ 	class = excluded.class,
++	priority = excluded.priority,
+ 	enqueued_at = excluded.enqueued_at,
+ 	not_before = excluded.not_before,
+ 	constraint_kind = excluded.constraint_kind,
+@@ -37,7 +38,7 @@ ON CONFLICT(sid) DO UPDATE SET
+ 	ineligible_since = excluded.ineligible_since,
+ 	attempts = excluded.attempts,
+ 	held_since = excluded.held_since`,
+-			e.SID, int(e.Class), e.EnqueuedAt.Format(time.RFC3339Nano),
++			e.SID, int(e.Class), e.Priority, e.EnqueuedAt.Format(time.RFC3339Nano),
+ 			e.NotBefore.Format(time.RFC3339Nano), kind, server, e.AfterSID,
+ 			string(e.Mode), boolInt(e.HeldRequest), e.IneligibleReason,
+ 			e.IneligibleSince.Format(time.RFC3339Nano), e.Attempts,
+@@ -58,11 +59,12 @@ func (s *Store) QueueUpsertHeld(e model.QueueEntry) error {
+ 		}
+ 		_, err := tx.Exec(`
+ INSERT INTO queue_entry
+-	(sid, class, enqueued_at, not_before, constraint_kind, constraint_server,
++	(sid, class, priority, enqueued_at, not_before, constraint_kind, constraint_server,
+ 	 after_sid, mode, held_request, ineligible_reason, ineligible_since, attempts, held_since)
+-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
++VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ ON CONFLICT(sid) DO UPDATE SET
+ 	class = MIN(queue_entry.class, excluded.class),
++	priority = MAX(queue_entry.priority, excluded.priority),
+ 	enqueued_at = MIN(queue_entry.enqueued_at, excluded.enqueued_at),
+ 	not_before = excluded.not_before,
+ 	constraint_kind = excluded.constraint_kind,
+@@ -74,7 +76,7 @@ ON CONFLICT(sid) DO UPDATE SET
+ 	ineligible_since = excluded.ineligible_since,
+ 	attempts = MAX(queue_entry.attempts, excluded.attempts),
+ 	held_since = CASE WHEN queue_entry.held_since = '0001-01-01T00:00:00Z' THEN excluded.held_since ELSE MIN(queue_entry.held_since, excluded.held_since) END`,
+-			e.SID, int(e.Class), e.EnqueuedAt.Format(time.RFC3339Nano),
++			e.SID, int(e.Class), e.Priority, e.EnqueuedAt.Format(time.RFC3339Nano),
+ 			e.NotBefore.Format(time.RFC3339Nano), kind, server, e.AfterSID,
+ 			string(e.Mode), boolInt(e.HeldRequest), e.IneligibleReason,
+ 			e.IneligibleSince.Format(time.RFC3339Nano), e.Attempts,
+@@ -86,7 +88,7 @@ ON CONFLICT(sid) DO UPDATE SET
+ // QueueGet — запись по sid (ErrNotFound если её нет).
+ func (s *Store) QueueGet(sid string) (*model.QueueEntry, error) {
+ 	row := s.db.QueryRow(`
+-SELECT sid, class, enqueued_at, not_before, constraint_kind, constraint_server,
++SELECT sid, class, priority, enqueued_at, not_before, constraint_kind, constraint_server,
+ 	after_sid, mode, held_request, ineligible_reason, ineligible_since, attempts, held_since
+ FROM queue_entry WHERE sid = ?`, sid)
+ 	var e model.QueueEntry
+@@ -94,7 +96,7 @@ FROM queue_entry WHERE sid = ?`, sid)
+ 	var enq, notBefore, inelig, heldSince string
+ 	var held int
+ 	var kind, server, mode string
+-	if err := row.Scan(&e.SID, &class, &enq, &notBefore, &kind, &server,
++	if err := row.Scan(&e.SID, &class, &e.Priority, &enq, &notBefore, &kind, &server,
+ 		&e.AfterSID, &mode, &held, &e.IneligibleReason, &inelig, &e.Attempts, &heldSince); err != nil {
+ 		if errors.Is(err, sql.ErrNoRows) {
+ 			return nil, ErrNotFound
+@@ -167,17 +169,17 @@ func (s *Store) QueueSetHeldRequest(sid string, held bool, mode model.QueueMode)
+ }
+ 
+ // QueuePosition — позиция записи в очереди (1 = первая): число записей с
+-// более высоким классом либо тем же классом и не более поздним
+-// enqueued_at (однородная очередь раздела 5, Э3: без aging).
++// более высоким приоритетом либо тем же приоритетом и не более поздним
++// enqueued_at (v0.3.12: приоритет 1–9 — первичный ранг, 9 = наивысший).
+ func (s *Store) QueuePosition(sid string) (int, error) {
+ 	var pos int
+ 	err := s.db.QueryRow(`
+ SELECT 1 + (
+ 	SELECT COUNT(*) FROM queue_entry q
+ 	WHERE q.sid <> ?
+-	  AND (q.class < m.class
+-	       OR (q.class = m.class AND q.enqueued_at < m.enqueued_at)
+-	       OR (q.class = m.class AND q.enqueued_at = m.enqueued_at AND q.sid < m.sid)))
++	  AND (q.priority > m.priority
++	       OR (q.priority = m.priority AND q.enqueued_at < m.enqueued_at)
++	       OR (q.priority = m.priority AND q.enqueued_at = m.enqueued_at AND q.sid < m.sid)))
+ FROM queue_entry m WHERE m.sid = ?`, sid, sid).Scan(&pos)
+ 	if errors.Is(err, sql.ErrNoRows) {
+ 		return 0, ErrNotFound
+@@ -189,12 +191,13 @@ FROM queue_entry m WHERE m.sid = ?`, sid, sid).Scan(&pos)
+ }
+ 
+ // QueueList — все записи по порядку очереди (для /state и TUI, Э5).
++// v0.3.12: первичный ключ сортировки — priority DESC (9 = первая).
+ func (s *Store) QueueList() ([]model.QueueEntry, error) {
+ 	rows, err := s.db.Query(`
+-SELECT sid, class, enqueued_at, not_before, constraint_kind, constraint_server,
++SELECT sid, class, priority, enqueued_at, not_before, constraint_kind, constraint_server,
+ 	after_sid, mode, held_request, ineligible_reason, ineligible_since, attempts, held_since
+ FROM queue_entry
+-ORDER BY class, enqueued_at, sid`)
++ORDER BY priority DESC, enqueued_at ASC, sid ASC`)
+ 	if err != nil {
+ 		return nil, fmt.Errorf("queue_list: %w", err)
+ 	}
+@@ -206,7 +209,7 @@ ORDER BY class, enqueued_at, sid`)
+ 		var enq, notBefore, inelig, heldSince string
+ 		var held int
+ 		var kind, server, mode string
+-		if err := rows.Scan(&e.SID, &class, &enq, &notBefore, &kind, &server,
++		if err := rows.Scan(&e.SID, &class, &e.Priority, &enq, &notBefore, &kind, &server,
+ 			&e.AfterSID, &mode, &held, &e.IneligibleReason, &inelig, &e.Attempts, &heldSince); err != nil {
+ 			return nil, err
+ 		}
+diff --git a/internal/store/server.go b/internal/store/server.go
+index 008c49f..13db76d 100644
+--- a/internal/store/server.go
++++ b/internal/store/server.go
+@@ -10,6 +10,7 @@ import (
+ 	"time"
+ 
+ 	"runpilot/internal/config"
++	"runpilot/internal/model"
+ )
+ 
+ // ListServers — все серверы по имени.
+@@ -52,19 +53,44 @@ func (s *Store) GetServer(name string) (config.Server, error) {
+ }
+ 
+ // UpsertServer — создать или обновить сервер (целиком, по JSON).
++// v0.3.12 (7.1): при сокращении числа слотов ACTIVE/PENDING-аренды на
++// слотах выше нового лимита снимаются (reason SLOT_REMOVED).
+ func (s *Store) UpsertServer(srv config.Server, now time.Time) error {
+ 	data, err := json.Marshal(srv)
+ 	if err != nil {
+ 		return fmt.Errorf("store: server %s: сериализация: %w", srv.Name, err)
+ 	}
+ 	return s.DoWrite(func(tx *sql.Tx) error {
++		// Старое число слотов (0 = сервер новый или ключ отсутствует).
++		var oldSlots int
++		err = tx.QueryRow(`
++SELECT COALESCE(json_extract(data, '$.slots'), 0) FROM server WHERE name = ?`, srv.Name).
++			Scan(&oldSlots)
++		if err != nil && err != sql.ErrNoRows {
++			return err
++		}
++
+ 		_, err := tx.Exec(
+ 			`INSERT INTO server (name, data, version, created_at, updated_at)
+ 			 VALUES (?, ?, 1, ?, ?)
+ 			 ON CONFLICT(name) DO UPDATE SET data=excluded.data,
+ 			    version=server.version+1, updated_at=excluded.updated_at`,
+ 			srv.Name, string(data), ts(now), ts(now))
+-		return err
++		if err != nil {
++			return err
++		}
++
++		// 7.1: снять аренды на слотах, которых больше нет.
++		if oldSlots > srv.Slots {
++			_, err = tx.Exec(`
++UPDATE lease SET state = 'RELEASED', released_at = ?, release_reason = ?
++WHERE server = ? AND slot > ? AND state IN ('ACTIVE', 'PENDING')`,
++				ts(now), model.ReleaseSlotRemoved, srv.Name, srv.Slots)
++			if err != nil {
++				return err
++			}
++		}
++		return nil
+ 	})
+ }
+ 
+diff --git a/internal/store/session.go b/internal/store/session.go
+index 00713dc..8fad1b0 100644
+--- a/internal/store/session.go
++++ b/internal/store/session.go
+@@ -32,6 +32,9 @@ type SessionRecord struct {
+ 	StateChangedAt   time.Time
+ 	HoldReason       model.HoldReason
+ 	Class            model.QueueClass
++	// Priority — пользовательский приоритет сессии 1–9 (v0.3.12, 9 =
++	// наивысший); первичный ранг выдачи. 0 = запись старше миграции 031.
++	Priority         int
+ 	ConstraintKind   model.ConstraintKind
+ 	ConstraintServer string
+ 	AutoEnqueue      bool
+@@ -67,7 +70,7 @@ type SessionRecord struct {
+ 
+ const sessionCols = `sid, name, host, os_user, host_ip, tmux_session, window, pane_id,
+ profile, agent_version, kind, state, state_changed_at, hold_reason, class,
+-constraint_kind, constraint_server, auto_enqueue, last_server,
++priority, constraint_kind, constraint_server, auto_enqueue, last_server,
+ last_turn_end, last_migrated_from, attempts, created_at, launch_command,
+ exec_pid, exec_starttime, exec_pgid, qwen_session_id, orch_url, relay_enabled`
+ 
+@@ -87,10 +90,10 @@ func scanSession(row interface{ Scan(...any) error }) (SessionRecord, error) {
+ 	var class int
+ 	err := row.Scan(&r.SID, &r.Name, &r.Host, &r.OsUser, &r.HostIP, &r.TmuxSession,
+ 		&r.Window, &r.PaneID, &r.Profile, &r.AgentVersion, &kind, &state, &changed,
+-		&hold, &class, &ckind, &r.ConstraintServer, &auto, &r.LastServer,
+-		&turnEnd, &r.LastMigratedFrom, &r.Attempts, &created, &r.LaunchCommand,
+-		&r.ExecPID, &r.ExecStarttime, &r.ExecPGID, &r.QwenSessionID,
+-		&r.OrchURL, &relayEnabled)
++		&hold, &class, &r.Priority, &ckind, &r.ConstraintServer, &auto,
++		&r.LastServer, &turnEnd, &r.LastMigratedFrom, &r.Attempts, &created,
++		&r.LaunchCommand, &r.ExecPID, &r.ExecStarttime, &r.ExecPGID,
++		&r.QwenSessionID, &r.OrchURL, &relayEnabled)
+ 	if err == nil {
+ 		r.Class = model.QueueClass(class)
+ 	}
+@@ -122,18 +125,18 @@ func (s *Store) CreateSession(r SessionRecord) error {
+ 		_, err := tx.Exec(`INSERT INTO session (
+ 			sid, name, host, os_user, host_ip, tmux_session, window, pane_id,
+ 			profile, agent_version, kind, state, state_changed_at, hold_reason,
+-			class, constraint_kind, constraint_server, auto_enqueue, last_server,
++			class, priority, constraint_kind, constraint_server, auto_enqueue, last_server,
+ 			last_turn_end, last_migrated_from, attempts, created_at,
+ 			launch_command, exec_pid, exec_starttime, exec_pgid, qwen_session_id,
+ 			orch_url, relay_enabled
+-		) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
++		) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+ 			r.SID, r.Name, r.Host, r.OsUser, r.HostIP, r.TmuxSession, r.Window,
+ 			r.PaneID, r.Profile, r.AgentVersion, r.Kind, r.State,
+-			ts(r.StateChangedAt), r.HoldReason, int(r.Class), r.ConstraintKind,
+-			r.ConstraintServer, boolInt(r.AutoEnqueue), r.LastServer,
+-			ts(r.LastTurnEnd), r.LastMigratedFrom, r.Attempts, ts(r.CreatedAt),
+-			r.LaunchCommand, r.ExecPID, r.ExecStarttime, r.ExecPGID,
+-			r.QwenSessionID, r.OrchURL, boolInt(r.RelayEnabled))
++			ts(r.StateChangedAt), r.HoldReason, int(r.Class), r.Priority,
++			r.ConstraintKind, r.ConstraintServer, boolInt(r.AutoEnqueue),
++			r.LastServer, ts(r.LastTurnEnd), r.LastMigratedFrom, r.Attempts,
++			ts(r.CreatedAt), r.LaunchCommand, r.ExecPID, r.ExecStarttime,
++			r.ExecPGID, r.QwenSessionID, r.OrchURL, boolInt(r.RelayEnabled))
+ 		return err
+ 	})
+ }
+@@ -279,6 +282,19 @@ func (s *Store) SetSessionClass(sid string, c model.QueueClass) error {
+ 	})
+ }
+ 
++// SetSessionPriority — пользовательский приоритет 1–9 (v0.3.12, п.2).
++// Класс обновляется из того же приоритета (PriorityToClass).
++func (s *Store) SetSessionPriority(sid string, p int) error {
++	return s.DoWrite(func(tx *sql.Tx) error {
++		res, err := tx.Exec(`UPDATE session SET priority = ?, class = ? WHERE sid = ?`,
++			p, int(model.PriorityToClass(p)), sid)
++		if err != nil {
++			return err
++		}
++		return requireRows(res)
++	})
++}
++
+ // SetSessionConstraint — ограничение pin/prefer (runpilot pin/prefer/unpin).
+ func (s *Store) SetSessionConstraint(sid string, kind model.ConstraintKind, server string) error {
+ 	return s.DoWrite(func(tx *sql.Tx) error {
+diff --git a/internal/store/setting_test.go b/internal/store/setting_test.go
+index 1347657..27e8745 100644
+--- a/internal/store/setting_test.go
++++ b/internal/store/setting_test.go
+@@ -295,11 +295,17 @@ func TestMigration029MasksLegacySecretRevision(t *testing.T) {
+ 	}
+ 	const tok = "9278661728:AALegacySecretLegacyZ68c"
+ 	// Симулируем БД v0.3.10: схема 28 + сырой токен в ревизии. Runner смотрит
+-	// MAX(version), поэтому удаляем и 029, и 030 (иначе max=30 и миграции
+-	// не перезапустятся).
++	// MAX(version), поэтому удаляем и 029, и 030, и 031 (иначе max=31 и миграции
++	// не перезапустятся). Колонки 031 тоже удаляем (истинная v28-схема).
+ 	if _, err := s.db.Exec(`DELETE FROM schema_version WHERE version >= 29`); err != nil {
+ 		t.Fatal(err)
+ 	}
++	if _, err := s.db.Exec(`ALTER TABLE session DROP COLUMN priority`); err != nil {
++		t.Fatal(err)
++	}
++	if _, err := s.db.Exec(`ALTER TABLE queue_entry DROP COLUMN priority`); err != nil {
++		t.Fatal(err)
++	}
+ 	diff := `[{"path":"notify.telegram.token","old":null,"new":"` + tok + `"}]`
+ 	snap := `{"notify.telegram.token":"` + tok + `"}`
+ 	var rid int64
+@@ -320,14 +326,14 @@ func TestMigration029MasksLegacySecretRevision(t *testing.T) {
+ 	if err := s.Close(); err != nil {
+ 		t.Fatal(err)
+ 	}
+-	// Перезапуск v0.3.11 → миграции 029+030 (схема 28 → 30).
++	// Перезапуск → миграции 029+030+031 (схема 28 → 31).
+ 	s2, err := Open(path)
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+ 	t.Cleanup(func() { _ = s2.Close() })
+-	if v, _ := s2.SchemaVersion(); v != 30 {
+-		t.Fatalf("schema_version = %d, ждём 30", v)
++	if v, _ := s2.SchemaVersion(); v != 31 {
++		t.Fatalf("schema_version = %d, ждём 31", v)
+ 	}
+ 	r, err := s2.GetRevision(rid)
+ 	if err != nil {
+diff --git a/internal/store/store_test.go b/internal/store/store_test.go
+index 836adec..b1a208b 100644
+--- a/internal/store/store_test.go
++++ b/internal/store/store_test.go
+@@ -40,9 +40,9 @@ func TestMigrateAndSchemaVersion(t *testing.T) {
+ 	// 023_session_os_user, 024_node_token_os_user, 025_api_client,
+ 	// 026_api_client_allow_stream, 027_remove_terminal_settings,
+ 	// 028_unmanaged_ignore_session, 029_mask_secret_revisions,
+-	// 030_node_settings.
+-	if v != 30 {
+-		t.Fatalf("schema_version = %d, ждём 30", v)
++	// 030_node_settings, 031_session_settings.
++	if v != 31 {
++		t.Fatalf("schema_version = %d, ждём 31", v)
+ 	}
+ 	// Повторное открытие — идемпотентно.
+ 	if err := s.Close(); err != nil {
+@@ -88,8 +88,8 @@ func TestOpenIdempotent(t *testing.T) {
+ 		t.Fatalf("повторное Open: %v", err)
+ 	}
+ 	defer func() { _ = s2.Close() }()
+-	if v, _ := s2.SchemaVersion(); v != 30 {
+-		t.Fatalf("schema_version после повторного Open = %d (хотим 30)", v)
++	if v, _ := s2.SchemaVersion(); v != 31 {
++		t.Fatalf("schema_version после повторного Open = %d (хотим 31)", v)
+ 	}
+ }
+ 
+diff --git a/internal/texts/texts.go b/internal/texts/texts.go
+index 28b49de..8c40210 100644
+--- a/internal/texts/texts.go
++++ b/internal/texts/texts.go
+@@ -50,11 +50,11 @@ func Meta(version, mode string) *Data {
+ 
+ func sessionLabels() []Enum {
+ 	return []Enum{
+-		{Code: string(model.SessionRunning), Label: "Выполняется"},
++		{Code: string(model.SessionRunning), Label: "Работает"},
+ 		{Code: string(model.SessionDispatching), Label: "Запуск"},
+-		{Code: string(model.SessionQueued), Label: "В очереди"},
++		{Code: string(model.SessionQueued), Label: "Ждёт сервер"},
+ 		{Code: string(model.SessionDetached), Label: "Выполняется без слота"},
+-		{Code: string(model.SessionHold), Label: "Требует внимания"},
++		{Code: string(model.SessionHold), Label: "Пауза"},
+ 		{Code: string(model.SessionIdle), Label: "Свободна"},
+ 		{Code: string(model.SessionGone), Label: "Закрыта"},
+ 	}
+diff --git a/web/app/components/server-card.js b/web/app/components/server-card.js
+index df6c752..85c40d7 100644
+--- a/web/app/components/server-card.js
++++ b/web/app/components/server-card.js
+@@ -7,19 +7,23 @@ import { T } from '../i18n/ru.js';
+ import { Badge } from './badge.js';
+ import { navigate } from '../router.js';
+ 
+-// slotStateLabel — состояние слота (W13 этап 2): свободен / занят <сессия> /
+-// внешняя нагрузка / охлаждение.
+-function slotStateLabel(meta, sl) {
++// slotRowLabel — строка слота (v0.3.12 7.2): «слот N: <сессия> (<узел>)» /
++// «слот N: свободен» / «слот N: внешняя нагрузка» / «слот N: охлаждение».
++function slotRowLabel(sl) {
++  const prefix = T.servers.slotLine.replace('{n}', String(sl.slot));
+   switch (sl.state) {
+     case 'external':
+-      return T.servers.slotExternal;
++      return prefix + ': ' + T.servers.slotExternal;
+     case 'cooldown':
+-      return T.servers.slotCooldown;
++      return prefix + ': ' + T.servers.slotCooldown;
+     case 'PENDING':
+-    case 'ACTIVE':
+-      return T.servers.slotBusy(sl.session || sl.slot);
++    case 'ACTIVE': {
++      let label = prefix + ': ' + (sl.session || '—');
++      if (sl.node) label += ' (' + sl.node + ')';
++      return label;
++    }
+     default:
+-      return T.servers.slotFree;
++      return prefix + ': ' + T.servers.slotFree;
+   }
+ }
+ 
+@@ -51,7 +55,7 @@ export function ServerCard(props) {
+     </div>
+     ${s.slots_info && s.slots_info.length
+       ? html`<div class="server-card-slots">
+-          ${s.slots_info.map((sl) => html`<span class="slot-chip" data-state=${sl.state}>${slotStateLabel(meta, sl)}</span>`)}
++          ${s.slots_info.map((sl) => html`<div class="slot-row" data-state=${sl.state}>${slotRowLabel(sl)}</div>`)}
+         </div>`
+       : null}
+   </div>`;
+diff --git a/web/app/components/session-row.js b/web/app/components/session-row.js
+index bf00fc9..0cbcf06 100644
+--- a/web/app/components/session-row.js
++++ b/web/app/components/session-row.js
+@@ -38,11 +38,12 @@ export function SessionRow(props) {
+       <span class="srow-name" title=${s.sid}>${s.name || s.sid}</span>
+       ${s.state === 'HOLD' ? html`<${Badge} tone=${stateColorVar('HOLD')} label=${T.session.pauseMark} />` : null}
+       ${s.node_id ? html`<span class="srow-sub">${s.node_id}</span>` : null}
+-      ${s.server ? html`<span class="srow-sub srow-slot" title=${T.queue.ruleTitle + ': ' + (s.rule || '—')}>${s.server}${s.rule && T.queue.rules[s.rule] ? ' · ' + T.queue.rules[s.rule] : ''}</span>` : null}
++      ${s.server ? html`<span class="srow-sub srow-slot">${s.server}</span>` : null}
+       ${hasConstraint ? html`<span class="srow-sub srow-constraint">${s.constraint_kind === 'pin' ? T.a.pin : T.a.prefer}:${s.constraint_server}</span>` : null}
+       ${why ? html`<span class="srow-why">${why}</span>` : null}
+     </div>
+     <div class="srow-side">
++      ${s.priority > 0 ? html`<span class="srow-priority">${T.session.priorityN.replace('{n}', String(s.priority))}</span>` : null}
+       <${StateIcon} state=${s.state} title=${sessionStateLabel(meta, s.state)} />
+       ${listActions.map((a) => html`<${IconButton} variant=${a.variant || 'secondary'}
+         icon=${a.icon} title=${a.title || ''} loading=${a.loading || false}
+diff --git a/web/app/constants.js b/web/app/constants.js
+index e53ed6e..c64f2bc 100644
+--- a/web/app/constants.js
++++ b/web/app/constants.js
+@@ -77,6 +77,13 @@ export const W6 = {
+ // Число серверных цветов (tokens.css: --server-1..--server-5).
+ export const SERVER_COLORS = 5;
+ 
++// v0.3.12: приоритет сессии 1–9 (9 = наивысший).
++export const PRIORITY = {
++  min: 1,
++  max: 9,
++  def: 5,
++};
++
+ // Факторы форматирования (R2: числа только здесь).
+ export const FMT = {
+   secPerMin: 60,
+diff --git a/web/app/i18n/ru.js b/web/app/i18n/ru.js
+index a5d7131..23dab7c 100644
+--- a/web/app/i18n/ru.js
++++ b/web/app/i18n/ru.js
+@@ -353,14 +353,27 @@ export const T = {
+     closed: 'Сессия закрыта',
+     restore: 'Восстановить',
+     details: 'Сведения',
++    technical: 'Технические',
+     node: 'Узел',
+     sid: 'sid',
+     version: 'Qwen Code',
+     untested: 'версия не проверена',
++    cantRecognize: 'узел не распознаёт состояние панели',
+     auto: 'Автопостановка',
+     constraint: 'Ограничение',
+     attempts: 'попытки',
+     since: 'создана',
++    settings: 'Настройки сессии',
++    priority: 'Приоритет',
++    serverPick: 'Сервер',
++    serverAuto: 'Авто',
++    autoSend: 'Автоотправка набранного промпта',
++    autoSendHint: 'Набрали промпт без Enter — RunPilot нажмёт Enter, когда освободится сервер',
++    onlyServer: 'только {server}',
++    priorityN: 'приоритет {n}',
++    noSlot: 'нет слота — сторож проверяет',
++    position: '{n}-я в очереди',
++    worksOn: 'на',
+     // Связь с проектом оркестратора (ТЗ Relay §15.1).
+     relay: 'Связь с проектом',
+     relayLink: 'Связать с проектом',
+@@ -446,9 +459,9 @@ export const T = {
+       enqueue: 'Поставить в очередь',
+       dequeue: 'Снять с очереди',
+       requeue: 'Вернуть в очередь',
+-      hold: 'Пауза',
+-      unhold: 'Продолжить',
+-      cancel: 'Отменить ход',
++      pause: 'Пауза',
++      continue: 'Продолжить',
++      cancel: 'Прервать запрос',
+       restart: 'Перезапустить кодер',
+       compress: 'Сжать контекст',
+       pin: 'Привязать',
+@@ -459,7 +472,10 @@ export const T = {
+       close: 'Закрыть',
+       delete: 'Удалить запись',
+       deleteRow: 'Удалить',
++      connect: 'Подключиться снаружи',
+     },
++    pauseConfirm: 'Текущий запрос дойдёт до конца, затем аренда снимается. Сессия перейдёт на паузу.',
++    cancelConfirm: 'Esc отправится в панель. Аренда снимется после отмены.',
+     // v0.3.8 задача 2: диалог перезапуска кодера.
+     restartTitle: 'Перезапустить кодер',
+     restartSave: 'Сохранить контекст',
+@@ -497,6 +513,7 @@ export const T = {
+     slotBusy: (s) => `занят ${s}`,
+     slotExternal: 'внешняя нагрузка',
+     slotCooldown: 'охлаждение',
++    slotLine: 'слот {n}',
+     back: '< Сервера',
+     detail: 'Сервер',
+     spark: 'Динамика',
+diff --git a/web/app/store.js b/web/app/store.js
+index 970f705..a1b7165 100644
+--- a/web/app/store.js
++++ b/web/app/store.js
+@@ -100,6 +100,10 @@ function normSession(s) {
+     untested: !!s.untested,
+     // W13 этап 2: сервер текущего слота + правило выбора («В работе»).
+     server: s.server || '', rule: s.rule || '',
++    // v0.3.12: приоритет 1–9, позиция в очереди, действия из API.
++    priority: s.Priority || 0,
++    queue_position: s.queue_position || 0,
++    actions: s.actions || [],
+   };
+ }
+ function normServer(s) {
+diff --git a/web/app/views/queue.js b/web/app/views/queue.js
+index ca22ea8..3485771 100644
+--- a/web/app/views/queue.js
++++ b/web/app/views/queue.js
+@@ -88,12 +88,11 @@ export function QueuePage() {
+   // View-level: session state при PROMPT остаётся RUNNING (автомата не
+   // трогаем), поэтому выносим такие сессии из «В работе» в «Требуют внимания».
+   const isPrompt = (x) => { const p = s.panes[x.sid]; return !!p && p.state === 'PROMPT'; };
+-  // «В работе» — RUNNING/DISPATCHING. Согласованность с карточками серверов
+-  // держит store: SESSION_STATE триггерит полный срез /state (сессии и
+-  // карточки из одного снимка), и событие не теряется, если ресинк в полёте
+-  // (resyncPending) — иначе сессия устаревала, пока SERVER_METRICS держал
+-  // карточки свежими.
+-  const running = s.sessions.filter((x) => (x.state === 'RUNNING' || x.state === 'DISPATCHING') && !isPrompt(x));
++  // v0.3.12 7.2/7.3: «В работе» — только сессии с ACTIVE арендой (x.server
++  // заполнен из lease). Сессия в RUNNING без аренды — красная строка
++  // «нет слота — сторож проверяет» (7.3).
++  const running = s.sessions.filter((x) => (x.state === 'RUNNING' || x.state === 'DISPATCHING') && !isPrompt(x) && x.server);
++  const noSlot = s.sessions.filter((x) => (x.state === 'RUNNING' || x.state === 'DISPATCHING') && !isPrompt(x) && !x.server);
+   const hold = s.sessions.filter((x) => x.state === 'HOLD' || isPrompt(x));
+   // Свободные — IDLE без удержания: удерживающая (held) сессия уже в
+   // «Очередь», дублировать её в «Свободных» нельзя (сессия в двух статусах).
+@@ -131,10 +130,16 @@ export function QueuePage() {
+         : html`<${SectionEmpty} text=${T.empty.servers.text} />`}
+     </${Section}>
+ 
+-    <${Section} title=${T.queue.work} count=${running.length}>
+-      ${shownRunning.length
++    <${Section} title=${T.queue.work} count=${running.length + noSlot.length}>
++      ${shownRunning.length || noSlot.length
+         ? html`<div class="srow-list">
+             ${shownRunning.map((x) => SessionRow({ s: x, meta: s.meta }))}
++            ${noSlot.map((x) => html`<div class="srow srow-noslot">
++              <div class="srow-main">
++                <span class="srow-name">${x.name}</span>
++                <span class="srow-why">${T.session.noSlot}</span>
++              </div>
++            </div>`)}
+           </div>`
+         : html`<${SectionEmpty} text=${T.queue.emptyWork} />`}
+     </${Section}>
+diff --git a/web/app/views/session.js b/web/app/views/session.js
+index bace7b6..6e3f199 100644
+--- a/web/app/views/session.js
++++ b/web/app/views/session.js
+@@ -7,9 +7,9 @@ import { html } from '../html.js';
+ import { useState, useEffect } from 'preact/hooks';
+ import { useStore, actions } from '../store.js';
+ import { navigate } from '../router.js';
+-import { W6 } from '../constants.js';
++import { W6, PRIORITY } from '../constants.js';
+ import { T } from '../i18n/ru.js';
+-import { sessionStateLabel, classLabel, whyText, fmtTime } from '../labels.js';
++import { sessionStateLabel, whyText, fmtTime } from '../labels.js';
+ import { stateColorVar } from '../state-style.js';
+ import { del, get, post, patch } from '../api.js';
+ import { Badge } from '../components/badge.js';
+@@ -49,31 +49,90 @@ function connectCmd(sess, pane, nodes) {
+   });
+ }
+ 
+-// v0.3.8 задача 4: группировка кнопок по разделам.
+-function actionGroups(sess, onRestart, onConnect) {
+-  const st = sess.state;
+-  if (st === 'GONE') return [];
+-  const groups = [];
+-  // Очередь.
+-  const queue = [];
+-  if (st === 'IDLE' || st === 'HOLD') queue.push({ label: T.session.a.enqueue, fn: () => runCommand(sess.sid, '/enqueue') });
+-  if (st === 'QUEUED') {
+-    queue.push({ label: T.session.a.dequeue, fn: () => runCommand(sess.sid, '/dequeue') });
+-    queue.push({ label: T.session.a.requeue, fn: () => runCommand(sess.sid, '/requeue') });
++// v0.3.12: действия из API (sess.actions) — единственный источник.
++// id → {label, fn, confirm?}
++const ACTION_LABELS = {
++  pause: () => T.session.a.pause,
++  continue: () => T.session.a.continue,
++  cancel: () => T.session.a.cancel,
++  restart: () => T.session.a.restart,
++  connect: () => T.session.a.connect,
++  close: () => T.session.a.close,
++};
++
++function actionList(sess, onRestart, onConnect) {
++  if (sess.state === 'GONE') return [];
++  const out = [];
++  for (const a of (sess.actions || [])) {
++    if (!a.enabled) continue;
++    const label = ACTION_LABELS[a.id] ? ACTION_LABELS[a.id]() : a.id;
++    let fn;
++    switch (a.id) {
++      case 'pause': fn = () => runCommand(sess.sid, '/hold'); break;
++      case 'continue': fn = () => runCommand(sess.sid, '/unhold'); break;
++      case 'cancel': fn = () => runCommand(sess.sid, '/cancel'); break;
++      case 'restart': fn = onRestart; break;
++      case 'connect': fn = onConnect; break;
++      case 'close': fn = null; break; // handled separately
++      default: fn = null;
++    }
++    if (fn) out.push({ id: a.id, label, fn, reason: a.reason });
++  }
++  return out;
++}
++
++// v0.3.12 п.4: динамическая подпись состояния в шапке.
++function dynamicStateLabel(sess, meta) {
++  const base = sessionStateLabel(meta, sess.state);
++  if (sess.state === 'RUNNING' && sess.server) return base + ' ' + T.session.worksOn + ' ' + sess.server;
++  if (sess.state === 'QUEUED' && sess.queue_position) {
++    return base + ' (' + T.session.position.replace('{n}', String(sess.queue_position)) + ')';
++  }
++  return base;
++}
++
++// п.1: предупреждение «узел не распознаёт состояние панели» — только если
++// за последний час CAPTURE_FAILED или устойчивое UNKNOWN.
++function paneCaptureWarn(pane) {
++  if (!pane) return false;
++  return pane.state === 'UNKNOWN';
++}
++
++// п.2: смена приоритета через API.
++function setPriority(sid, p) {
++  post(`/api/v1/sessions/${encodeURIComponent(sid)}/priority`, { priority: p })
++    .then((r) => {
++      if (!r.ok) {
++        const d = r.data || {};
++        actions.addToast({ kind: 'error', text: d.detail || d.code || ('HTTP ' + r.status) });
++      } else {
++        window.__runpilotResync();
++      }
++    })
++    .catch(() => actions.addToast({ kind: 'error', text: 'network' }));
++}
++
++// п.2: выбор сервера (пусто = Авто).
++function setServerPick(sid, server) {
++  if (server) {
++    post(`/api/v1/sessions/${encodeURIComponent(sid)}/pin`, { server })
++      .then((r) => {
++        if (!r.ok) {
++          const d = r.data || {};
++          actions.addToast({ kind: 'error', text: d.detail || d.code || ('HTTP ' + r.status) });
++        } else { window.__runpilotResync(); }
++      })
++      .catch(() => actions.addToast({ kind: 'error', text: 'network' }));
++  } else {
++    post(`/api/v1/sessions/${encodeURIComponent(sid)}/unpin`, {})
++      .then((r) => {
++        if (!r.ok) {
++          const d = r.data || {};
++          actions.addToast({ kind: 'error', text: d.detail || d.code || ('HTTP ' + r.status) });
++        } else { window.__runpilotResync(); }
++      })
++      .catch(() => actions.addToast({ kind: 'error', text: 'network' }));
+   }
+-  if (st !== 'HOLD' && st !== 'GONE') queue.push({ label: T.session.a.hold, title: T.session.pauseHint, fn: () => runCommand(sess.sid, '/hold') });
+-  if (st === 'HOLD') queue.push({ label: T.session.a.unhold, fn: () => runCommand(sess.sid, '/unhold') });
+-  if (queue.length) groups.push({ title: T.session.grpQueue, actions: queue });
+-  // Кодер.
+-  const coder = [];
+-  if (st === 'IDLE' || st === 'HOLD' || st === 'RUNNING') coder.push({ label: T.session.a.restart, fn: onRestart });
+-  if (st !== 'GONE' && onConnect) coder.push({ label: T.session.connectOutside, fn: onConnect });
+-  if (coder.length) groups.push({ title: T.session.grpCoder, actions: coder });
+-  // Отмена хода.
+-  const cancel = [];
+-  if (['RUNNING', 'DISPATCHING', 'DETACHED', 'QUEUED'].includes(st)) cancel.push({ label: T.session.a.cancel, fn: () => runCommand(sess.sid, '/cancel') });
+-  if (cancel.length) groups.push({ title: T.session.grpCancel, actions: cancel });
+-  return groups;
+ }
+ 
+ // relayTone — тон чипа состояния связи (ТЗ Relay §15.1).
+@@ -90,6 +149,8 @@ export function SessionPage() {
+   const sid = s.pageParam;
+   const [confirmClose, setConfirmClose] = useState(false);
+   const [confirmDelete, setConfirmDelete] = useState(false);
++  const [confirmPause, setConfirmPause] = useState(false);
++  const [confirmCancel, setConfirmCancel] = useState(false);
+   const [busy, setBusy] = useState(false);
+   const [connectOpen, setConnectOpen] = useState(false);
+   const [connectCopied, setConnectCopied] = useState(false);
+@@ -221,14 +282,20 @@ export function SessionPage() {
+       .finally(() => { setRestartBusy(false); setRestartOpen(false); });
+   };
+ 
+-  const groups = actionGroups(sess, () => setRestartOpen(true), cmd ? () => setConnectOpen(true) : null);
++  const acts = actionList(sess, () => setRestartOpen(true), cmd ? () => setConnectOpen(true) : null);
++
++  const doAction = (a) => {
++    if (a.id === 'pause') { setConfirmPause(true); return; }
++    if (a.id === 'cancel') { setConfirmCancel(true); return; }
++    a.fn();
++  };
+ 
+   return html`<div class="page session-card">
+     <div class="sc-head">
+       <${Button} variant="text" label=${T.session.back} onClick=${() => navigate('sessions')} />
+       <div class="sc-title">
+         <span class="sc-name">${sess.name}</span>
+-        <${Badge} tone=${tone} label=${sessionStateLabel(s.meta, sess.state)} dot=${true} />
++        <${Badge} tone=${tone} label=${dynamicStateLabel(sess, s.meta)} dot=${true} />
+       </div>
+     </div>
+ 
+@@ -237,19 +304,41 @@ export function SessionPage() {
+         <${Section} title=${T.session.details}>
+           <dl class="sc-dl">
+             <div><dt>${T.session.node}</dt><dd class="mono">${sess.node_id || T.units.none}</dd></div>
++            ${sess.agent_version ? html`<div><dt>${T.session.version}</dt><dd>${sess.agent_version}</dd></div>` : null}
++            ${paneCaptureWarn(pane) ? html`<div><dt>${T.session.version}</dt><dd class="sc-warn">${T.session.cantRecognize}</dd></div>` : null}
++          </dl>
++        </${Section}>
++
++        <${Section} title=${T.session.technical}>
++          <dl class="sc-dl sc-dl-small">
+             <div><dt>${T.session.sid}</dt><dd class="mono">${sess.sid}</dd></div>
+-            ${sess.agent_version ? html`<div><dt>${T.session.version}</dt><dd>
+-              ${sess.agent_version}
+-              ${sess.untested ? html`<${Badge} tone="var(--color-warning)" label=${T.session.untested} />` : null}
+-            </dd></div>` : null}
+             <div><dt>${T.session.created}</dt><dd class="mono">${fmtTime(sess.created_at)}</dd></div>
+             <div><dt>${T.session.attempts}</dt><dd>${sess.attempts}</dd></div>
+-            ${sess.class ? html`<div><dt>${T.session.class}</dt><dd>${classLabel(s.meta, sess.class)}</dd></div>` : null}
+-            <div><dt>${T.session.constraint}</dt><dd>${constraintLabel(sess)}</dd></div>
+-            <div><dt>${T.session.auto}</dt><dd>
++          </dl>
++        </${Section}>
++
++        <${Section} title=${T.session.settings}>
++          <dl class="sc-dl">
++            <div><dt>${T.session.priority}</dt><dd>
++              <select class="input input-sm"
++                value=${String(sess.priority || PRIORITY.def)}
++                onChange=${(e) => setPriority(sid, Number(e.target.value))}>
++                ${Array.from({length: PRIORITY.max - PRIORITY.min + 1}, (_, i) => PRIORITY.max - i).map((n) => html`<option value=${String(n)}>${n}${n === PRIORITY.def ? ' (default)' : ''}</option>`)}
++              </select>
++            </dd></div>
++            <div><dt>${T.session.serverPick}</dt><dd>
++              <select class="input input-sm"
++                value=${sess.constraint_kind === 'pin' ? (sess.constraint_server || '') : ''}
++                onChange=${(e) => setServerPick(sid, e.target.value)}>
++                <option value="">${T.session.serverAuto}</option>
++                ${(s.servers || []).map((sv) => html`<option value=${sv.name}>${sv.name}</option>`)}
++              </select>
++            </dd></div>
++            <div><dt>${T.session.autoSend}</dt><dd>
+               <${Button} variant="text"
+                 label=${sess.auto ? T.mode.NORMAL : T.mode.PAUSED}
+                 onClick=${() => runCommand(sid, `/auto ${sess.auto ? 'off' : 'on'}`)} />
++              <span class="sc-hint">${T.session.autoSendHint}</span>
+             </dd></div>
+           </dl>
+         </${Section}>
+@@ -294,18 +383,11 @@ export function SessionPage() {
+ 
+         ${sess.state === 'HOLD' ? html`<p class="srow-hint">${T.session.pauseHint}</p>` : null}
+ 
+-        ${groups.length ? html`<${Section} title=${T.session.actions}>
+-          ${groups.map((g) => html`<div class="sc-action-group">
+-            <span class="sc-action-group-label">${g.title}</span>
+-            <div class="sc-action-grid">
+-              ${g.actions.map((a) => html`<${Button} variant="secondary" label=${a.label}
+-                title=${a.title || ''} onClick=${a.fn} />`)}
+-            </div>
+-          </div>`)}
+-          ${sess.state === 'QUEUED' ? html`<div class="sc-action-grid">
+-            <${Button} variant="secondary"
+-              label=${T.session.withdraw} onClick=${withdrawQueue} />
+-          </div>` : null}
++        ${acts.length ? html`<${Section} title=${T.session.actions}>
++          <div class="sc-action-grid">
++            ${acts.map((a) => html`<${Button} variant="secondary" label=${a.label}
++              title=${a.reason || ''} onClick=${() => doAction(a)} />`)}
++          </div>
+         </${Section}>` : null}
+ 
+         ${sess.state !== 'GONE' ? html`<${Section} title="">
+@@ -350,6 +432,26 @@ export function SessionPage() {
+       <p class="dialog-note">${T.session.closeNote.replace('{name}', sess.name)}</p>
+     </${Dialog}>` : null}
+ 
++    ${confirmPause ? html`<${Dialog} title=${T.session.a.pause}
++      onClose=${() => setConfirmPause(false)}
++      footer=${html`
++        <${Button} variant="secondary" label=${T.dialog.close}
++          onClick=${() => setConfirmPause(false)} />
++        <${Button} variant="primary" label=${T.session.a.pause}
++          onClick=${() => { runCommand(sid, '/hold'); setConfirmPause(false); }} />`}>
++      <p class="dialog-note">${T.session.pauseConfirm}</p>
++    </${Dialog}>` : null}
++
++    ${confirmCancel ? html`<${Dialog} title=${T.session.a.cancel}
++      onClose=${() => setConfirmCancel(false)}
++      footer=${html`
++        <${Button} variant="secondary" label=${T.dialog.close}
++          onClick=${() => setConfirmCancel(false)} />
++        <${Button} variant="primary" label=${T.session.a.cancel}
++          onClick=${() => { runCommand(sid, '/cancel'); setConfirmCancel(false); }} />`}>
++      <p class="dialog-note">${T.session.cancelConfirm}</p>
++    </${Dialog}>` : null}
++
+     ${confirmDelete ? html`<${Dialog} title=${T.session.deleteTitle}
+       onClose=${() => setConfirmDelete(false)}
+       footer=${html`

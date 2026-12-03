@@ -1,0 +1,1198 @@
+{
+  "stage": "v0.3.12",
+  "commit": "b2da62469a24be3f22fc8174145297ec4256bc2b",
+  "time": "2026-12-03T01:47:38Z",
+  "web_url": "http://127.0.0.1:42975",
+  "files": [
+    "empty__queue__1440x900__light.png",
+    "empty__sessions__1440x900__light.png",
+    "empty__servers__1440x900__light.png",
+    "empty__nodes__1440x900__light.png",
+    "empty__journal__1440x900__light.png",
+    "empty__monitoring__1440x900__light.png",
+    "empty__notifications__1440x900__light.png",
+    "normal__queue__1440x900__light.png",
+    "normal__sessions__1440x900__light.png",
+    "normal__servers__1440x900__light.png",
+    "normal__nodes__1440x900__light.png",
+    "normal__journal__1440x900__light.png",
+    "normal__monitoring__1440x900__light.png",
+    "normal__notifications__1440x900__light.png",
+    "normal__queue__1440x900__dark.png",
+    "normal__sessions__1440x900__dark.png",
+    "normal__servers__1440x900__dark.png",
+    "normal__nodes__1440x900__dark.png",
+    "normal__journal__1440x900__dark.png",
+    "normal__monitoring__1440x900__dark.png",
+    "normal__notifications__1440x900__dark.png",
+    "normal__queue__1024x768__light.png",
+    "normal__sessions__1024x768__light.png",
+    "normal__servers__1024x768__light.png",
+    "normal__nodes__1024x768__light.png",
+    "normal__journal__1024x768__light.png",
+    "normal__monitoring__1024x768__light.png",
+    "normal__notifications__1024x768__light.png",
+    "normal__queue__390x844__light.png",
+    "normal__sessions__390x844__light.png",
+    "normal__servers__390x844__light.png",
+    "normal__nodes__390x844__light.png",
+    "normal__journal__390x844__light.png",
+    "normal__monitoring__390x844__light.png",
+    "normal__notifications__390x844__light.png",
+    "normal__queue__390x844__dark.png",
+    "normal__sessions__390x844__dark.png",
+    "normal__servers__390x844__dark.png",
+    "normal__nodes__390x844__dark.png",
+    "normal__journal__390x844__dark.png",
+    "normal__monitoring__390x844__dark.png",
+    "normal__notifications__390x844__dark.png",
+    "attention__queue__1440x900__light.png",
+    "attention__sessions__1440x900__light.png",
+    "attention__servers__1440x900__light.png",
+    "attention__nodes__1440x900__light.png",
+    "attention__journal__1440x900__light.png",
+    "attention__monitoring__1440x900__light.png",
+    "attention__notifications__1440x900__light.png",
+    "faults__queue__1440x900__light.png",
+    "faults__sessions__1440x900__light.png",
+    "faults__servers__1440x900__light.png",
+    "faults__nodes__1440x900__light.png",
+    "faults__journal__1440x900__light.png",
+    "faults__monitoring__1440x900__light.png",
+    "faults__notifications__1440x900__light.png",
+    "emergency__queue__1440x900__light.png",
+    "emergency__sessions__1440x900__light.png",
+    "emergency__servers__1440x900__light.png",
+    "emergency__nodes__1440x900__light.png",
+    "emergency__journal__1440x900__light.png",
+    "emergency__monitoring__1440x900__light.png",
+    "emergency__notifications__1440x900__light.png",
+    "safe_mode__queue__1440x900__light.png",
+    "safe_mode__sessions__1440x900__light.png",
+    "safe_mode__servers__1440x900__light.png",
+    "safe_mode__nodes__1440x900__light.png",
+    "safe_mode__journal__1440x900__light.png",
+    "safe_mode__monitoring__1440x900__light.png",
+    "safe_mode__notifications__1440x900__light.png",
+    "offline__queue__1440x900__light.png",
+    "offline__sessions__1440x900__light.png",
+    "offline__servers__1440x900__light.png",
+    "offline__nodes__1440x900__light.png",
+    "offline__journal__1440x900__light.png",
+    "offline__monitoring__1440x900__light.png",
+    "offline__notifications__1440x900__light.png",
+    "many__queue__1440x900__light.png",
+    "many__sessions__1440x900__light.png",
+    "many__servers__1440x900__light.png",
+    "many__nodes__1440x900__light.png",
+    "many__journal__1440x900__light.png",
+    "many__monitoring__1440x900__light.png",
+    "many__notifications__1440x900__light.png"
+  ],
+  "checks": {
+    "attention__journal__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 28.17%",
+      "findings": [
+        "golden diff 28.17% \u003e 1.00%"
+      ]
+    },
+    "attention__monitoring__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 60.20%",
+      "findings": [
+        "golden diff 60.20% \u003e 1.00%"
+      ]
+    },
+    "attention__nodes__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 78.11%",
+      "findings": [
+        "golden diff 78.11% \u003e 1.00%"
+      ]
+    },
+    "attention__notifications__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 59.01%",
+      "findings": [
+        "golden diff 59.01% \u003e 1.00%"
+      ]
+    },
+    "attention__queue__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 51.25%",
+      "findings": [
+        "golden diff 51.25% \u003e 1.00%"
+      ]
+    },
+    "attention__servers__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 75.16%",
+      "findings": [
+        "golden diff 75.16% \u003e 1.00%"
+      ]
+    },
+    "attention__sessions__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 57.71%",
+      "findings": [
+        "golden diff 57.71% \u003e 1.00%"
+      ]
+    },
+    "emergency__journal__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 2)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 31.06%",
+      "findings": [
+        "golden diff 31.06% \u003e 1.00%"
+      ]
+    },
+    "emergency__monitoring__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 2)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 60.40%",
+      "findings": [
+        "golden diff 60.40% \u003e 1.00%"
+      ]
+    },
+    "emergency__nodes__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 2)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 78.15%",
+      "findings": [
+        "golden diff 78.15% \u003e 1.00%"
+      ]
+    },
+    "emergency__notifications__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 2)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 68.85%",
+      "findings": [
+        "golden diff 68.85% \u003e 1.00%"
+      ]
+    },
+    "emergency__queue__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 2)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 47.11%",
+      "findings": [
+        "golden diff 47.11% \u003e 1.00%"
+      ]
+    },
+    "emergency__servers__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 2)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 75.21%",
+      "findings": [
+        "golden diff 75.21% \u003e 1.00%"
+      ]
+    },
+    "emergency__sessions__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 2)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 50.96%",
+      "findings": [
+        "golden diff 50.96% \u003e 1.00%"
+      ]
+    },
+    "empty__journal__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 74.27%",
+      "findings": [
+        "golden diff 74.27% \u003e 1.00%"
+      ]
+    },
+    "empty__monitoring__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 78.75%",
+      "findings": [
+        "golden diff 78.75% \u003e 1.00%"
+      ]
+    },
+    "empty__nodes__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 78.59%",
+      "findings": [
+        "golden diff 78.59% \u003e 1.00%"
+      ]
+    },
+    "empty__notifications__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 78.19%",
+      "findings": [
+        "golden diff 78.19% \u003e 1.00%"
+      ]
+    },
+    "empty__queue__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 78.44%",
+      "findings": [
+        "golden diff 78.44% \u003e 1.00%"
+      ]
+    },
+    "empty__servers__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 78.60%",
+      "findings": [
+        "golden diff 78.60% \u003e 1.00%"
+      ]
+    },
+    "empty__sessions__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 78.47%",
+      "findings": [
+        "golden diff 78.47% \u003e 1.00%"
+      ]
+    },
+    "faults__journal__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 28.21%",
+      "findings": [
+        "golden diff 28.21% \u003e 1.00%"
+      ]
+    },
+    "faults__monitoring__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 51.01%",
+      "findings": [
+        "golden diff 51.01% \u003e 1.00%"
+      ]
+    },
+    "faults__nodes__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 78.11%",
+      "findings": [
+        "golden diff 78.11% \u003e 1.00%"
+      ]
+    },
+    "faults__notifications__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 58.75%",
+      "findings": [
+        "golden diff 58.75% \u003e 1.00%"
+      ]
+    },
+    "faults__queue__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 64.59%",
+      "findings": [
+        "golden diff 64.59% \u003e 1.00%"
+      ]
+    },
+    "faults__servers__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 73.89%",
+      "findings": [
+        "golden diff 73.89% \u003e 1.00%"
+      ]
+    },
+    "faults__sessions__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 70.71%",
+      "findings": [
+        "golden diff 70.71% \u003e 1.00%"
+      ]
+    },
+    "many__journal__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 28.12%",
+      "findings": [
+        "golden diff 28.12% \u003e 1.00%"
+      ]
+    },
+    "many__monitoring__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 50.78%",
+      "findings": [
+        "golden diff 50.78% \u003e 1.00%"
+      ]
+    },
+    "many__nodes__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 69.72%",
+      "findings": [
+        "golden diff 69.72% \u003e 1.00%"
+      ]
+    },
+    "many__notifications__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 44.63%",
+      "findings": [
+        "golden diff 44.63% \u003e 1.00%"
+      ]
+    },
+    "many__queue__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "FAIL 1 serious/critical",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "skipped (findings)",
+      "findings": [
+        "axe: serious color-contrast \u003cspan class=\"nav-count is-alert\"\u003e14\u003c/span\u003e :: Fix any of the following:   Element has insufficient color contrast of 4.2 (foreground color: "
+      ]
+    },
+    "many__servers__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 70.89%",
+      "findings": [
+        "golden diff 70.89% \u003e 1.00%"
+      ]
+    },
+    "many__sessions__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 35.53%",
+      "findings": [
+        "golden diff 35.53% \u003e 1.00%"
+      ]
+    },
+    "normal__journal__1024x768__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1024\u003c=1024",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 34.25%",
+      "findings": [
+        "golden diff 34.25% \u003e 1.00%"
+      ]
+    },
+    "normal__journal__1440x900__dark.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 100.00%",
+      "findings": [
+        "golden diff 100.00% \u003e 1.00%"
+      ]
+    },
+    "normal__journal__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 28.21%",
+      "findings": [
+        "golden diff 28.21% \u003e 1.00%"
+      ]
+    },
+    "normal__journal__390x844__dark.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 390\u003c=390",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "ok",
+      "fonts": "ok",
+      "golden": "diff 100.00%",
+      "findings": [
+        "golden diff 100.00% \u003e 1.00%"
+      ]
+    },
+    "normal__journal__390x844__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 390\u003c=390",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "ok",
+      "fonts": "ok",
+      "golden": "diff 32.96%",
+      "findings": [
+        "golden diff 32.96% \u003e 1.00%"
+      ]
+    },
+    "normal__monitoring__1024x768__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1024\u003c=1024",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 60.97%",
+      "findings": [
+        "golden diff 60.97% \u003e 1.00%"
+      ]
+    },
+    "normal__monitoring__1440x900__dark.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 100.00%",
+      "findings": [
+        "golden diff 100.00% \u003e 1.00%"
+      ]
+    },
+    "normal__monitoring__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 60.24%",
+      "findings": [
+        "golden diff 60.24% \u003e 1.00%"
+      ]
+    },
+    "normal__monitoring__390x844__dark.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 390\u003c=390",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "ok",
+      "fonts": "ok",
+      "golden": "diff 100.00%",
+      "findings": [
+        "golden diff 100.00% \u003e 1.00%"
+      ]
+    },
+    "normal__monitoring__390x844__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 390\u003c=390",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "ok",
+      "fonts": "ok",
+      "golden": "diff 63.04%",
+      "findings": [
+        "golden diff 63.04% \u003e 1.00%"
+      ]
+    },
+    "normal__nodes__1024x768__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1024\u003c=1024",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 84.37%",
+      "findings": [
+        "golden diff 84.37% \u003e 1.00%"
+      ]
+    },
+    "normal__nodes__1440x900__dark.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 100.00%",
+      "findings": [
+        "golden diff 100.00% \u003e 1.00%"
+      ]
+    },
+    "normal__nodes__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 78.15%",
+      "findings": [
+        "golden diff 78.15% \u003e 1.00%"
+      ]
+    },
+    "normal__nodes__390x844__dark.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 390\u003c=390",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "ok",
+      "fonts": "ok",
+      "golden": "diff 100.00%",
+      "findings": [
+        "golden diff 100.00% \u003e 1.00%"
+      ]
+    },
+    "normal__nodes__390x844__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 390\u003c=390",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "ok",
+      "fonts": "ok",
+      "golden": "diff 84.93%",
+      "findings": [
+        "golden diff 84.93% \u003e 1.00%"
+      ]
+    },
+    "normal__notifications__1024x768__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1024\u003c=1024",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 72.68%",
+      "findings": [
+        "golden diff 72.68% \u003e 1.00%"
+      ]
+    },
+    "normal__notifications__1440x900__dark.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 100.00%",
+      "findings": [
+        "golden diff 100.00% \u003e 1.00%"
+      ]
+    },
+    "normal__notifications__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 68.75%",
+      "findings": [
+        "golden diff 68.75% \u003e 1.00%"
+      ]
+    },
+    "normal__notifications__390x844__dark.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 390\u003c=390",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "ok",
+      "fonts": "ok",
+      "golden": "diff 100.00%",
+      "findings": [
+        "golden diff 100.00% \u003e 1.00%"
+      ]
+    },
+    "normal__notifications__390x844__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 390\u003c=390",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "ok",
+      "fonts": "ok",
+      "golden": "diff 76.97%",
+      "findings": [
+        "golden diff 76.97% \u003e 1.00%"
+      ]
+    },
+    "normal__queue__1024x768__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1024\u003c=1024",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 51.05%",
+      "findings": [
+        "golden diff 51.05% \u003e 1.00%"
+      ]
+    },
+    "normal__queue__1440x900__dark.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 100.00%",
+      "findings": [
+        "golden diff 100.00% \u003e 1.00%"
+      ]
+    },
+    "normal__queue__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 46.49%",
+      "findings": [
+        "golden diff 46.49% \u003e 1.00%"
+      ]
+    },
+    "normal__queue__390x844__dark.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 390\u003c=390",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "FAIL 6 элементов",
+      "fonts": "ok",
+      "golden": "skipped (findings)",
+      "findings": [
+        "touch: \u003c44x44 BUTTON.btn btn--icon btn--secondary 32x44",
+        "touch: \u003c44x44 BUTTON.btn btn--icon btn--danger 32x44",
+        "touch: \u003c44x44 BUTTON.btn btn--icon btn--secondary 32x44",
+        "touch: \u003c44x44 BUTTON.btn btn--icon btn--danger 32x44",
+        "touch: \u003c44x44 BUTTON.btn btn--icon btn--secondary 32x44",
+        "touch: \u003c44x44 BUTTON.btn btn--icon btn--danger 32x44"
+      ]
+    },
+    "normal__queue__390x844__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 390\u003c=390",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "FAIL 6 элементов",
+      "fonts": "ok",
+      "golden": "skipped (findings)",
+      "findings": [
+        "touch: \u003c44x44 BUTTON.btn btn--icon btn--secondary 32x44",
+        "touch: \u003c44x44 BUTTON.btn btn--icon btn--danger 32x44",
+        "touch: \u003c44x44 BUTTON.btn btn--icon btn--secondary 32x44",
+        "touch: \u003c44x44 BUTTON.btn btn--icon btn--danger 32x44",
+        "touch: \u003c44x44 BUTTON.btn btn--icon btn--secondary 32x44",
+        "touch: \u003c44x44 BUTTON.btn btn--icon btn--danger 32x44"
+      ]
+    },
+    "normal__servers__1024x768__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1024\u003c=1024",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 79.28%",
+      "findings": [
+        "golden diff 79.28% \u003e 1.00%"
+      ]
+    },
+    "normal__servers__1440x900__dark.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 100.00%",
+      "findings": [
+        "golden diff 100.00% \u003e 1.00%"
+      ]
+    },
+    "normal__servers__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 75.22%",
+      "findings": [
+        "golden diff 75.22% \u003e 1.00%"
+      ]
+    },
+    "normal__servers__390x844__dark.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 390\u003c=390",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "ok",
+      "fonts": "ok",
+      "golden": "diff 100.00%",
+      "findings": [
+        "golden diff 100.00% \u003e 1.00%"
+      ]
+    },
+    "normal__servers__390x844__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 390\u003c=390",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "ok",
+      "fonts": "ok",
+      "golden": "diff 69.72%",
+      "findings": [
+        "golden diff 69.72% \u003e 1.00%"
+      ]
+    },
+    "normal__sessions__1024x768__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1024\u003c=1024",
+      "text": "ok",
+      "axe": "FAIL 1 serious/critical",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "skipped (findings)",
+      "findings": [
+        "axe: serious scrollable-region-focusable \u003cdiv class=\"srow-cmd mono\"\u003essh -t botagent@node-01 \"tmux -L rp-test at :: Fix any of the following:   Element should have focusable content "
+      ]
+    },
+    "normal__sessions__1440x900__dark.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 100.00%",
+      "findings": [
+        "golden diff 100.00% \u003e 1.00%"
+      ]
+    },
+    "normal__sessions__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 1)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 49.59%",
+      "findings": [
+        "golden diff 49.59% \u003e 1.00%"
+      ]
+    },
+    "normal__sessions__390x844__dark.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 390\u003c=390",
+      "text": "ok",
+      "axe": "FAIL 1 serious/critical",
+      "touch": "FAIL 1 элементов",
+      "fonts": "ok",
+      "golden": "skipped (findings)",
+      "findings": [
+        "axe: serious scrollable-region-focusable \u003cdiv class=\"srow-cmd mono\"\u003essh -t botagent@node-01 \"tmux -L rp-test at :: Fix any of the following:   Element should have focusable content ",
+        "touch: \u003c44x44 INPUT. 13x13"
+      ]
+    },
+    "normal__sessions__390x844__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 390\u003c=390",
+      "text": "ok",
+      "axe": "FAIL 1 serious/critical",
+      "touch": "FAIL 1 элементов",
+      "fonts": "ok",
+      "golden": "skipped (findings)",
+      "findings": [
+        "axe: serious scrollable-region-focusable \u003cdiv class=\"srow-cmd mono\"\u003essh -t botagent@node-01 \"tmux -L rp-test at :: Fix any of the following:   Element should have focusable content ",
+        "touch: \u003c44x44 INPUT. 13x13"
+      ]
+    },
+    "offline__journal__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 2)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 31.06%",
+      "findings": [
+        "golden diff 31.06% \u003e 1.00%"
+      ]
+    },
+    "offline__monitoring__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 2)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 60.40%",
+      "findings": [
+        "golden diff 60.40% \u003e 1.00%"
+      ]
+    },
+    "offline__nodes__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 2)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 78.15%",
+      "findings": [
+        "golden diff 78.15% \u003e 1.00%"
+      ]
+    },
+    "offline__notifications__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 2)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 68.84%",
+      "findings": [
+        "golden diff 68.84% \u003e 1.00%"
+      ]
+    },
+    "offline__queue__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 2)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 47.11%",
+      "findings": [
+        "golden diff 47.11% \u003e 1.00%"
+      ]
+    },
+    "offline__servers__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 2)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 75.21%",
+      "findings": [
+        "golden diff 75.21% \u003e 1.00%"
+      ]
+    },
+    "offline__sessions__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 2)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 50.96%",
+      "findings": [
+        "golden diff 50.96% \u003e 1.00%"
+      ]
+    },
+    "safe_mode__journal__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 2)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 31.06%",
+      "findings": [
+        "golden diff 31.06% \u003e 1.00%"
+      ]
+    },
+    "safe_mode__monitoring__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 2)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 60.40%",
+      "findings": [
+        "golden diff 60.40% \u003e 1.00%"
+      ]
+    },
+    "safe_mode__nodes__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 2)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 78.15%",
+      "findings": [
+        "golden diff 78.15% \u003e 1.00%"
+      ]
+    },
+    "safe_mode__notifications__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 2)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 68.85%",
+      "findings": [
+        "golden diff 68.85% \u003e 1.00%"
+      ]
+    },
+    "safe_mode__queue__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 2)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 47.11%",
+      "findings": [
+        "golden diff 47.11% \u003e 1.00%"
+      ]
+    },
+    "safe_mode__servers__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 2)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 75.21%",
+      "findings": [
+        "golden diff 75.21% \u003e 1.00%"
+      ]
+    },
+    "safe_mode__sessions__1440x900__light.png": {
+      "console": "ok",
+      "network": "ok",
+      "scroll": "ok 1440\u003c=1440",
+      "text": "ok",
+      "axe": "ok (0 serious/critical из 2)",
+      "touch": "n/a",
+      "fonts": "ok",
+      "golden": "diff 50.96%",
+      "findings": [
+        "golden diff 50.96% \u003e 1.00%"
+      ]
+    }
+  }
+}

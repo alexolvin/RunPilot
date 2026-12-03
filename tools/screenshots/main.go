@@ -403,8 +403,11 @@ func main() {
 				fatalf("tmp: %v", err)
 			}
 			infoFile := filepath.Join(tmp, "stand.json")
-			stand = exec.Command(*fStand, "-token", *fToken, "-start", *fStart,
+			stand = exec.Command(*fStand, "-start", *fStart,
 				"-scenario", sc, "-info-file", infoFile)
+			// Стенд читает токен из env RUNPILOT_STAND_TOKEN (флаг -token у
+			// стенда нет; -token-file тоже допустим, но env короче).
+			stand.Env = append(os.Environ(), "RUNPILOT_STAND_TOKEN="+*fToken)
 			stand.Stdout = os.Stdout
 			stand.Stderr = os.Stderr
 			if err := stand.Start(); err != nil {
