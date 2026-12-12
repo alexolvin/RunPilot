@@ -1,0 +1,12 @@
+{
+    "card0": {
+        "GPU use (%)": 87,
+        "GPU temp (degC)": 61,
+        "GPU power (watts)": 312.5
+    },
+    "card1": {
+        "GPU use (%)": 0,
+        "GPU temp (degC)": 44,
+        "GPU power (watts)": 95.2
+    }
+}

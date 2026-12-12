@@ -1,0 +1,107 @@
+# --- build output / binaries ---
+/runpilot
+/runpilot-debug
+/runpilot-mockcoder
+/runpilot-stand
+/runpilot-fakellm
+/screenshots
+dist/
+build/
+*.test
+
+# --- database / local state ---
+*.db
+*.db-wal
+*.db-shm
+
+# --- secrets and local configuration ---
+.env
+.env.*
+!.env.example
+secrets.env
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa
+id_ed25519
+credentials.json
+secrets.yaml
+secrets.yml
+kubeconfig
+*.kubeconfig
+*stand-token*
+
+# --- agent / local AI tooling (never publish, стандарт §1.4) ---
+.agent/
+.agents/
+.qwen/
+.claude/
+.codex/
+.cursor/
+.aider/
+.continue/
+.windsurf/
+.sweep/
+.goose/
+.idea-agent/
+*.agent.md
+.scratch/
+PLAN.md
+QWEN.md
+,agent
+
+# --- terminal sessions, multiplexers, distributed-agent runtime ---
+*.tmux
+*.tmux.log
+tmux-client-*
+tmux-server-*
+screenlog.*
+*.screenlog
+nohup.out
+*.cast
+typescript
+.typescript
+pane-capture*
+session-dump*
+.queue/
+.jobs/
+.runs/
+gpu-pool/
+tmux-sessions/
+terminal-dumps/
+
+# --- OS ---
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# --- editors ---
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+*.swo
+
+# --- logs and caches ---
+*.log
+.cache/
+tmp/
+temp/
+
+# --- visual regression: diff artifacts (informational only) ---
+web/tests/visual/diff-*.png
+
+# --- local-only: операторские артефакты и отчёты (стандарт §1.3-§1.5) ---
+manual.md
+docs/evidence/
+docs/HANDOFF.md
+docs/CHANGES-W11-W12.md
+docs/proxy-integration.md
+docs/defect-external-process-node-not-cleaned.md
+docs/defect-node-token-host-keyed.md
+docs/defect-version-mismatch-2026-10-21.md
+docs/migration/
+docs/attic/
+scripts/owner/
+scripts/rollback-*.sh
