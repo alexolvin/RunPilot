@@ -99,6 +99,7 @@ var configKeys = []string{
 	"servers", "servers.name", "servers.priority", "servers.slots", "servers.accept",
 	"servers.health_url", "servers.metrics_url", "servers.max_output_tokens",
 	"servers.context_tokens", "servers.first_byte_timeout_sec", "servers.require_direct", "servers.input_modalities",
+	"servers.model_aliases",
 	"servers.external_occupies_slot", "servers.wake_url", "servers.gpu_power_limit_watts",
 	"servers.upstreams", "servers.upstreams.openai", "servers.upstreams.openai.url", "servers.upstreams.openai.model",
 	"servers.upstreams.openai.key_env",

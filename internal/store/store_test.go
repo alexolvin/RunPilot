@@ -40,9 +40,10 @@ func TestMigrateAndSchemaVersion(t *testing.T) {
 	// 023_session_os_user, 024_node_token_os_user, 025_api_client,
 	// 026_api_client_allow_stream, 027_remove_terminal_settings,
 	// 028_unmanaged_ignore_session, 029_mask_secret_revisions,
-	// 030_node_settings, 031_session_settings, 032_api_client_allowed_models.
-	if v != 32 {
-		t.Fatalf("schema_version = %d, ждём 32", v)
+	// 030_node_settings, 031_session_settings, 032_api_client_allowed_models,
+	// 033_session_model.
+	if v != 33 {
+		t.Fatalf("schema_version = %d, ждём 33", v)
 	}
 	// Повторное открытие — идемпотентно.
 	if err := s.Close(); err != nil {
@@ -88,8 +89,8 @@ func TestOpenIdempotent(t *testing.T) {
 		t.Fatalf("повторное Open: %v", err)
 	}
 	defer func() { _ = s2.Close() }()
-	if v, _ := s2.SchemaVersion(); v != 32 {
-		t.Fatalf("schema_version после повторного Open = %d (хотим 32)", v)
+	if v, _ := s2.SchemaVersion(); v != 33 {
+		t.Fatalf("schema_version после повторного Open = %d (хотим 33)", v)
 	}
 }
 

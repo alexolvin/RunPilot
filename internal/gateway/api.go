@@ -115,20 +115,22 @@ type openaiModelList struct {
 }
 
 // handleAPIModels — GET /v1/models и GET /v1/models/{id}: список моделей
-// для API-клиентов. Без ключа — глобальный алиас (profiles.qwen.model_alias,
-// то самое имя, что web показывает в карточке клиента); с ключом клиента —
-// его allowed_models (пустой список = тот же глобальный алиас);
-// недействительный ключ — 401 (маршрут знает ключ: по ключу клиента отдаётся
-// его список). Без аренды. Модель в запросе всё равно подменяется
-// transformBody на модель арендованного сервера, поэтому работает любое
-// имя; список нужен клиентам для сверки до первого запроса (OpenAI-клиенты
-// проверяют модель по /v1/models).
+// для API-клиентов. Без ключа — объединение model_aliases серверов пула
+// (схема имён v2); у пула без именованных серверов — глобальный алиас
+// (profiles.qwen.model_alias). С ключом клиента — его allowed_models
+// (пустой список = тот же union/алиас); недействительный ключ — 401
+// (маршрут знает ключ: по ключу клиента отдаётся его список). Без аренды.
+// Модель в запросе всё равно подменяется transformBody на модель
+// арендованного сервера, поэтому работает любое имя; список нужен клиентам
+// для сверки до первого запроса (OpenAI-клиенты проверяют модель по
+// /v1/models).
 func (g *Gateway) handleAPIModels(w http.ResponseWriter, r *http.Request) {
-	alias := strings.TrimSpace(g.cfg.Profiles.Qwen.ModelAlias)
-	// Имена в списке: без ключа — глобальный алиас; с ключом — allowed_models
-	// клиента (если задан), иначе тот же глобальный алиас.
-	names := []string{}
-	if alias != "" {
+	// Имена в списке: union model_aliases пула; без именованных серверов —
+	// глобальный алиас.
+	var names []string
+	if union := g.poolModelAliases(); len(union) > 0 {
+		names = union
+	} else if alias := strings.TrimSpace(g.cfg.Profiles.Qwen.ModelAlias); alias != "" {
 		names = append(names, alias)
 	}
 	if key := bearerKey(r); key != "" {
@@ -477,6 +479,9 @@ func (g *Gateway) serveAPIAttempt(w http.ResponseWriter, r *http.Request, ctx co
 	sess store.SessionRecord, client store.ApiClient, rest string, raw []byte, decision *leaseDecision, t0 time.Time) {
 	stream := isStreamBody(raw)
 	wantsUsage := hasIncludeUsage(raw)
+	// Схема имён моделей v2: имя запроса вне model_aliases сервера →
+	// подмена (transform*) + одноразовый WARN.
+	g.checkModelName(sess.SID, raw, decision.server.Cfg)
 	var body []byte
 	var err error
 	if stream {

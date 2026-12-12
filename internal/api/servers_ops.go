@@ -107,6 +107,7 @@ func (s *Server) handleServerPatch(w http.ResponseWriter, r *http.Request) {
 		GpuPowerLimitWatts *int         `json:"gpu_power_limit_watts"`
 		Accept             []string     `json:"accept"`
 		InputModalities    []string     `json:"input_modalities"`
+		ModelAliases       []string     `json:"model_aliases"`
 		Upstreams          *patchUpstms `json:"upstreams"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
@@ -151,6 +152,11 @@ func (s *Server) handleServerPatch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		cur.InputModalities = patch.InputModalities
+	}
+	if patch.ModelAliases != nil {
+		// Схема имён моделей v2: список публичных имён сервера. Пустой
+		// список = «принимает любое имя» (совместимость).
+		cur.ModelAliases = trimNames(patch.ModelAliases)
 	}
 	if u := patch.Upstreams; u != nil && u.OpenAI != nil {
 		if u.OpenAI.URL != nil {

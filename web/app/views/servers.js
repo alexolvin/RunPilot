@@ -80,6 +80,10 @@ function ServerDetail({ name }) {
         value=${server.input_modalities && server.input_modalities.length
           ? server.input_modalities.join(', ')
           : T.units.none} />
+      <${Stat} label=${T.servers.aliases}
+        value=${server.model_aliases && server.model_aliases.length
+          ? server.model_aliases.join(', ')
+          : T.servers.aliasesAny} />
     </div>
     <${Section} title=${sparkTitle}>
       ${hist.length
@@ -135,6 +139,7 @@ function serverBody(v) {
     Name: v.name, Priority: Number(v.priority) || W6.defaultPriority, Slots: Number(v.slots) || 1,
     Accept: v.accept.split(',').map((x) => x.trim()).filter(Boolean),
     InputModalities: v.modalities.split(',').map((x) => x.trim()).filter(Boolean),
+    ModelAliases: v.aliases.split(',').map((x) => x.trim()).filter(Boolean),
     HealthURL: v.health, MetricsURL: v.metrics,
     Upstreams: { OpenAI: { URL: v.upUrl, Model: v.model, KeyEnv: v.keyEnv } },
     GpuPowerLimitWatts: Number(v.gpuPowerLimit) || 0,
@@ -147,6 +152,7 @@ function serverPatchBody(v) {
     health_url: v.health, metrics_url: v.metrics,
     accept: v.accept.split(',').map((x) => x.trim()).filter(Boolean),
     input_modalities: v.modalities.split(',').map((x) => x.trim()).filter(Boolean),
+    model_aliases: v.aliases.split(',').map((x) => x.trim()).filter(Boolean),
     upstreams: { openai: { url: v.upUrl, model: v.model, key_env: v.keyEnv } },
     gpu_power_limit_watts: Number(v.gpuPowerLimit) || 0,
   };
@@ -155,7 +161,7 @@ function serverPatchBody(v) {
 const EMPTY_WIZARD = {
   name: '', priority: '10', slots: '1', health: '', metrics: '',
   upUrl: '', model: '', keyEnv: '', accept: 'resume,high,normal,low',
-  modalities: '', gpuPowerLimit: '',
+  modalities: '', aliases: '', gpuPowerLimit: '',
 };
 
 function wizardFromConfig(c) {
@@ -166,6 +172,7 @@ function wizardFromConfig(c) {
     upUrl: o.URL || '', model: o.Model || '', keyEnv: o.KeyEnv || '',
     accept: (c.Accept || []).join(', '),
     modalities: (c.InputModalities || []).join(', '),
+    aliases: (c.ModelAliases || []).join(', '),
     gpuPowerLimit: c.GpuPowerLimitWatts ? String(c.GpuPowerLimitWatts) : '',
   };
 }
@@ -307,6 +314,10 @@ export function ServerWizard({ onClose, server }) {
         <div class="field">
           <label>${T.servers.wModalities}<input value=${v.modalities} placeholder="image, video" onInput=${set('modalities')} /></label>
           <div class="field-err field-hint">${T.servers.wModalitiesHint}</div>
+        </div>
+        <div class="field">
+          <label>${T.servers.wAliases}<input value=${v.aliases} placeholder="qwen4-27b, qwen4-30b" onInput=${set('aliases')} /></label>
+          <div class="field-err field-hint">${T.servers.wAliasesHint}</div>
         </div>
         <div class="field">
           <label>${T.servers.wGpuPowerLimit}<input type="number" min="0" step="10" value=${v.gpuPowerLimit} placeholder="0" onInput=${set('gpuPowerLimit')} /></label>

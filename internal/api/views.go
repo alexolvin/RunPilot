@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"runpilot/internal/client"
@@ -338,6 +339,22 @@ func (s *Server) handleConstraint(w http.ResponseWriter, r *http.Request, kind m
 		Server string `json:"server"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
+	// Схема имён v2: pin с именем сессии — отказ, если пин-сервер не
+	// поддерживает имя (пустой список сервера = «любое имя»).
+	if kind == model.ConstraintPin && body.Server != "" {
+		if sidv := s.resolveSID(t); sidv != "" {
+			if sess, err := s.store.GetSession(sidv); err == nil &&
+				strings.TrimSpace(sess.Model) != "" {
+				if srv, err := s.store.GetServer(body.Server); err == nil &&
+					!ServerAllowsModel(srv, sess.Model) {
+					httpError(w, http.StatusBadRequest, "MODEL_NOT_ALLOWED",
+						"модель «"+sess.Model+"» не поддерживается сервером "+body.Server+
+							" (допустимо: "+strings.Join(srv.ModelAliases, ", ")+")")
+					return
+				}
+			}
+		}
+	}
 	var err error
 	switch kind {
 	case model.ConstraintPin:

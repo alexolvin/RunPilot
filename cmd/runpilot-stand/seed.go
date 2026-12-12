@@ -43,7 +43,8 @@ func (d *dbServers) List() []scheduler.ServerView {
 	out := make([]scheduler.ServerView, 0, len(srvs))
 	for _, s := range srvs {
 		v := scheduler.ServerView{Name: s.Name, Priority: s.Priority, Slots: s.Slots,
-			Accept: s.Accept, State: model.ServerUp, MaxModelLen: standModelMaxLen}
+			Accept: s.Accept, State: model.ServerUp, MaxModelLen: standModelMaxLen,
+			ModelAliases: s.ModelAliases}
 		if m, ok := d.met[s.Name]; ok {
 			v.Running, v.Waiting = m.Running, m.Waiting
 			v.KV, v.GenTokS, v.Ext, v.Missing = m.KV, m.GenTokS, m.Ext, m.Missing

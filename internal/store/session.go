@@ -66,13 +66,18 @@ type SessionRecord struct {
 	OrchURL string
 	// RelayEnabled — включена ли связь (R2 ТЗ Relay §4).
 	RelayEnabled bool
+	// Model — имя модели сессии (схема имён v2, миграция 033): свойство
+	// сессии, проверяемое по model_aliases серверов на создании/pin и
+	// рендеримое в env кодера. Пусто = глобальный алиас.
+	Model string
 }
 
 const sessionCols = `sid, name, host, os_user, host_ip, tmux_session, window, pane_id,
 profile, agent_version, kind, state, state_changed_at, hold_reason, class,
 priority, constraint_kind, constraint_server, auto_enqueue, last_server,
 last_turn_end, last_migrated_from, attempts, created_at, launch_command,
-exec_pid, exec_starttime, exec_pgid, qwen_session_id, orch_url, relay_enabled`
+exec_pid, exec_starttime, exec_pgid, qwen_session_id, orch_url, relay_enabled,
+model`
 
 // NodeID — идентичность узла сессии: host:os_user (ТЗ «запуск сессий на
 // узле выбранного пользователя»). Пустой os_user (старые записи) → host.
@@ -93,7 +98,7 @@ func scanSession(row interface{ Scan(...any) error }) (SessionRecord, error) {
 		&hold, &class, &r.Priority, &ckind, &r.ConstraintServer, &auto,
 		&r.LastServer, &turnEnd, &r.LastMigratedFrom, &r.Attempts, &created,
 		&r.LaunchCommand, &r.ExecPID, &r.ExecStarttime, &r.ExecPGID,
-		&r.QwenSessionID, &r.OrchURL, &relayEnabled)
+		&r.QwenSessionID, &r.OrchURL, &relayEnabled, &r.Model)
 	if err == nil {
 		r.Class = model.QueueClass(class)
 	}
@@ -128,15 +133,16 @@ func (s *Store) CreateSession(r SessionRecord) error {
 			class, priority, constraint_kind, constraint_server, auto_enqueue, last_server,
 			last_turn_end, last_migrated_from, attempts, created_at,
 			launch_command, exec_pid, exec_starttime, exec_pgid, qwen_session_id,
-			orch_url, relay_enabled
-		) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			orch_url, relay_enabled, model
+		) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			r.SID, r.Name, r.Host, r.OsUser, r.HostIP, r.TmuxSession, r.Window,
 			r.PaneID, r.Profile, r.AgentVersion, r.Kind, r.State,
 			ts(r.StateChangedAt), r.HoldReason, int(r.Class), r.Priority,
 			r.ConstraintKind, r.ConstraintServer, boolInt(r.AutoEnqueue),
 			r.LastServer, ts(r.LastTurnEnd), r.LastMigratedFrom, r.Attempts,
 			ts(r.CreatedAt), r.LaunchCommand, r.ExecPID, r.ExecStarttime,
-			r.ExecPGID, r.QwenSessionID, r.OrchURL, boolInt(r.RelayEnabled))
+			r.ExecPGID, r.QwenSessionID, r.OrchURL, boolInt(r.RelayEnabled),
+			r.Model)
 		return err
 	})
 }
@@ -251,6 +257,18 @@ func (s *Store) UpdateSessionPane(sid, tmuxSession, paneID, agentVersion string,
 func (s *Store) UpdateSessionAgentVersion(sid, version string) error {
 	return s.DoWrite(func(tx *sql.Tx) error {
 		res, err := tx.Exec(`UPDATE session SET agent_version = ? WHERE sid = ?`, version, sid)
+		if err != nil {
+			return err
+		}
+		return requireRows(res)
+	})
+}
+
+// SetSessionModel — имя модели сессии (схема имён v2, миграция 033).
+// Пустое имя = сброс на глобальный алиас.
+func (s *Store) SetSessionModel(sid, name string) error {
+	return s.DoWrite(func(tx *sql.Tx) error {
+		res, err := tx.Exec(`UPDATE session SET model = ? WHERE sid = ?`, name, sid)
 		if err != nil {
 			return err
 		}

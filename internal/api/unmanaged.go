@@ -59,7 +59,8 @@ func (s *Server) handleAdopt(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusInternalServerError, "SID", err.Error())
 		return
 	}
-	env, err := s.spawnEnv(newSID)
+	// Adopt: имя модели не задаётся — глобальный алиас (session.model пусто).
+	env, err := s.spawnEnv(newSID, "")
 	if err != nil {
 		httpError(w, http.StatusInternalServerError, "ENV", err.Error())
 		return

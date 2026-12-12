@@ -337,6 +337,10 @@ export const T = {
     dirPh: '~/proj',
     dirChoose: 'Choose directory',
     dirHint: 'any existing directory on the node machine',
+    model: 'Model',
+    modelPh: 'empty — global alias',
+    modelHint: 'session model name; must be supported by pool servers',
+    modelBad: 'Model name not supported by the pool',
     endpointLabel: (alias) => 'Endpoint: RunPilot (' + alias + ')',
     precheckFailed: 'Precheck failed',
     profile: 'Profile',
@@ -368,6 +372,8 @@ export const T = {
     details: 'Details',
     technical: 'Technical',
     node: 'Node',
+    model: 'Model',
+    modelDefault: 'default (global alias)',
     sid: 'SID',
     version: 'Qwen Code',
     untested: 'version not verified',
@@ -519,6 +525,9 @@ export const T = {
     state: 'State',
     // W15: input modalities + context window (max_model_len).
     modalities: 'Modalities',
+    // Model naming schema v2: public model names of the server.
+    aliases: 'Model names',
+    aliasesAny: 'any name',
     contextWindow: 'Context window',
     ctxTokens: (n) => (n > 0 ? String(n) : '—'),
     // W13 stage 2: per-slot state; mini-card — "free/total".
@@ -563,6 +572,8 @@ export const T = {
     wAcceptHint: 'comma-separated: resume, high, normal, low',
     wModalities: 'Input modalities',
     wModalitiesHint: 'set only by PASS media probes',
+    wAliases: 'Public model names',
+    wAliasesHint: 'names the server exposes to clients; empty — accepts any name',
     wGpuPowerLimit: 'GPU power limit, W',
     wGpuPowerLimitHint: '0 — no limit (nvidia-smi -pl)',
     wSave: 'Create server',

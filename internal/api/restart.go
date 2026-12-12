@@ -70,7 +70,7 @@ func (s *Server) CmdRestartOpt(ctx context.Context, sidv string, fresh bool) (co
 	if sess.Host == "" || sess.PaneID == "" {
 		return command.Outcome{Code: "NO_PANE", Text: "нет панели (сессия не на узле?)"}, nil
 	}
-	env, err := s.spawnEnv(sidv)
+	env, err := s.spawnEnv(sidv, sess.Model)
 	if err != nil {
 		return command.Outcome{Code: "ENV", Text: err.Error()}, nil
 	}

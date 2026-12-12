@@ -435,6 +435,7 @@ func (a *gwServers) List() []scheduler.ServerView {
 			Accept:          s.Cfg.Accept,
 			State:           s.State(),
 			InputModalities: s.Cfg.InputModalities,
+			ModelAliases:    s.Cfg.ModelAliases,
 			OccupiesSlot:    s.Cfg.OccupiesSlot(),
 		}
 		if a.ctx != nil {

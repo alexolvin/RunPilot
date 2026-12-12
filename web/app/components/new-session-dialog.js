@@ -75,6 +75,8 @@ export function NewSessionDialog() {
   // host = идентичность узла (host:os_user); пусто = узел вызывающего.
   const [host, setHost] = useState(s.nodes.length ? s.nodes[0].node_id : '');
   const [dir, setDir] = useState('');
+  // Схема имён моделей v2: имя модели сессии (пусто = глобальный алиас).
+  const [model, setModel] = useState('');
   const [nameUsed, setNameUsed] = useState(false);
   const [dirHistory, setDirHistory] = useState([]);
   const [dirTyped, setDirTyped] = useState(false);
@@ -161,7 +163,8 @@ export function NewSessionDialog() {
   const create = () => {
     if (busy || !dir) return;
     setBusy(true); setErr(''); setOk('');
-    post('/api/v1/sessions/spawn', { name: name || undefined, dir, node: host || undefined })
+    post('/api/v1/sessions/spawn',
+      { name: name || undefined, dir, node: host || undefined, model: model.trim() || undefined })
       .then((r) => {
         if (r.ok && r.data) {
           // Пара «путь + название» в историю каталогов (владелец 2026-12-11):
@@ -179,6 +182,7 @@ export function NewSessionDialog() {
         else if (code === 'NAME_IN_USE') { setNameUsed(true); setErr(T.newSession.nameTaken); }
         else if (code === 'NO_NODE') setErr(T.newSession.noNodes);
         else if (code === 'PRECHECK_FAILED') setErr(T.newSession.precheckFailed + (r.data.detail ? ': ' + r.data.detail : ''));
+        else if (code === 'MODEL_NOT_ALLOWED') setErr(T.newSession.modelBad + (r.data.detail ? ': ' + r.data.detail : ''));
         else if (code === 'TMUX_SESSION_EXISTS' && r.data) {
           // tmux-сессия с таким именем уже существует на узле → диалог
           // «Подключить к RunPilot» / «Отмена» (adopt) с выбором контекста.
@@ -262,6 +266,13 @@ export function NewSessionDialog() {
     ? dirHistory.filter((e) => e.dir.startsWith(dir))
     : dirHistory;
 
+  // Схема имён моделей v2: эндпоинт показывает объединение публичных имён
+  // серверов пула; у пула без именованных серверов — глобальный алиас.
+  const poolNames = s.servers.reduce((acc, x) => acc.concat(x.model_aliases || []), []);
+  const endpointNames = poolNames.length
+    ? Array.from(new Set(poolNames))
+    : (s.gateway && s.gateway.model_alias ? [s.gateway.model_alias] : []);
+
   return html`<${Dialog} title=${T.newSession.title} onClose=${close}
     footer=${html`
       <${Button} variant="secondary" label=${T.nodes.enClose} onClick=${close} />
@@ -297,8 +308,14 @@ export function NewSessionDialog() {
         </ul>` : null}` : null}
       <div class="field-hint">${T.newSession.dirHint}</div>
     </div>
-    ${s.gateway ? html`<div class="field">
-      <label>${T.newSession.endpointLabel(s.gateway.model_alias)}</label>
+    <div class="field">
+      <label>${T.newSession.model}</label>
+      <input value=${model} placeholder=${T.newSession.modelPh}
+        onInput=${(e) => setModel(e.target.value)} />
+      <div class="field-hint">${T.newSession.modelHint}</div>
+    </div>
+    ${endpointNames.length ? html`<div class="field">
+      <label>${T.newSession.endpointLabel(endpointNames.join(', '))}</label>
     </div>` : null}
     ${err ? html`<p class="dialog-err">${err}</p>` : null}
     ${ok ? html`<p class="dialog-ok">${ok}</p>` : null}

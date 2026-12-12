@@ -106,6 +106,8 @@ function normSession(s) {
     auto: !!s.AutoEnqueue, attempts: s.Attempts || 0,
     created_at: s.CreatedAt || '', tmux_session: s.TmuxSession || '',
     qwen_session_id: s.QwenSessionID || '', last_turn_end: s.LastTurnEnd || '',
+    // Схема имён моделей v2: имя модели сессии (пусто = глобальный алиас).
+    model: s.Model || '',
     // Раздел постановки в очередь: буфер «команд для запуска» (заряд запуска).
     launch_command: s.LaunchCommand || '',
     // Связь с проектом (ТЗ Relay §15.1): URL чата оркестратора + включена ли связь.
@@ -142,6 +144,8 @@ function normServer(s) {
     // W15: входные модальности + окно контекста (max_model_len).
     input_modalities: s.input_modalities || [],
     max_model_len: s.max_model_len || 0,
+    // Схема имён моделей v2: публичные имена модели сервера.
+    model_aliases: s.model_aliases || [],
   };
 }
 function normNode(n) {

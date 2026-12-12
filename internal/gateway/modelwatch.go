@@ -62,8 +62,11 @@ func (w *ModelWatch) OnModels(name string, models []string) {
 		}
 	} else {
 		found := false
+		// Схема имён v2: допустимое имя сервера — внутренняя модель
+		// (Upstreams.OpenAI.Model) и любое из model_aliases (публичные
+		// имена; vLLM может отдать и то, и другое).
 		for _, m := range models {
-			if m == cfgModel {
+			if m == cfgModel || containsStr(srv.Cfg.ModelAliases, m) {
 				found = true
 				break
 			}

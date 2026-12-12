@@ -718,6 +718,9 @@ type RunRequest struct {
 	AutoEnqueue  bool   `json:"auto_enqueue"`
 	Test         bool   `json:"test"`
 	Dir          string `json:"dir"`
+	// Model — имя модели сессии (схема имён v2): пусто = глобальный алиас.
+	// Гарантия: имя ∈ model_aliases достижимых серверов (pin → пин-сервер).
+	Model string `json:"model"`
 }
 
 // RunResponse — результат регистрации.
@@ -793,6 +796,13 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 	} else if req.Prefer != "" {
 		c = model.Constraint{Kind: model.ConstraintPrefer, Server: req.Prefer}
 	}
+	// Схема имён v2: гарантия создания — имя сессии ∈ списки достижимых
+	// серверов (pin → только пин-сервер; иначе весь пул).
+	req.Model = strings.TrimSpace(req.Model)
+	if detail := s.checkSessionModel(req.Model, req.Pin); detail != "" {
+		httpError(w, http.StatusBadRequest, "MODEL_NOT_ALLOWED", detail)
+		return
+	}
 	newSID, err := sid.New()
 	if err != nil {
 		httpError(w, http.StatusInternalServerError, "SID", err.Error())
@@ -805,6 +815,7 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 		State: model.SessionIdle, StateChangedAt: now,
 		Class: class, ConstraintKind: c.Kind, ConstraintServer: c.Server,
 		AutoEnqueue: req.AutoEnqueue, CreatedAt: now,
+		Model: req.Model,
 	}
 	if err := s.store.CreateSession(rec); err != nil {
 		s.log.Error("api: runpilot run: создание сессии: " + err.Error())

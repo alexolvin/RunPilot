@@ -92,6 +92,10 @@ type SpawnRequest struct {
 	AutoEnqueue bool     `json:"auto_enqueue"`
 	Test        bool     `json:"test"`
 	Args        []string `json:"args"`
+	// Model — имя модели сессии (схема имён v2): пусто = глобальный алиас
+	// profiles.qwen.model_alias. Гарантия: имя должно входить в model_aliases
+	// всех достижимых серверов (pin → только пин-сервер).
+	Model string `json:"model"`
 }
 
 // handleSpawn — новая сессия: имя → узел → spawn → @runpilot_sid.
@@ -143,13 +147,20 @@ func (s *Server) handleSpawn(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusInternalServerError, "SID", err.Error())
 		return
 	}
+	// Схема имён v2: гарантия создания — имя сессии ∈ списки достижимых
+	// серверов (pin → только пин-сервер; иначе весь пул).
+	req.Model = strings.TrimSpace(req.Model)
+	if detail := s.checkSessionModel(req.Model, req.Pin); detail != "" {
+		httpError(w, http.StatusBadRequest, "MODEL_NOT_ALLOWED", detail)
+		return
+	}
 	// R0 ТЗ Relay §3: qwen_session_id (UUIDv4) — --session-id / --chat-recording.
 	qwenSID, err := sid.NewUUIDv4()
 	if err != nil {
 		httpError(w, http.StatusInternalServerError, "QWEN_SID", err.Error())
 		return
 	}
-	env, err := s.spawnEnv(newSID)
+	env, err := s.spawnEnv(newSID, req.Model)
 	if err != nil {
 		httpError(w, http.StatusInternalServerError, "ENV", err.Error())
 		return
@@ -207,6 +218,7 @@ func (s *Server) handleSpawn(w http.ResponseWriter, r *http.Request) {
 		Class: model.ClassNormal, ConstraintKind: model.ConstraintNone,
 		AutoEnqueue: req.AutoEnqueue, CreatedAt: now,
 		QwenSessionID: qwenSID,
+		Model:         req.Model,
 	}
 	if req.Pin != "" {
 		rec.ConstraintKind = model.ConstraintPin
@@ -282,13 +294,20 @@ func (s *Server) pickNode(name string) (string, error) {
 // (client_timeout_ms). Таймаут ставится ПОСЛЕ env профиля — как в runpilot run
 // (coderEnv): перекрывает операторский override. Без него управляемая сессия
 // не переживала silent-hold (client-side timeout qwen = 120s).
-func (s *Server) spawnEnv(sidv string) (map[string]string, error) {
+//
+// Имя модели (схема имён v2): {{.Model}} и {{.ModelAlias}} рендерятся одним
+// и тем же разрешённым именем — имя сессии (session.model), иначе глобальный
+// алиас profiles.qwen.model_alias. ModelAlias сохранён для совместимости с
+// существующими шаблонами env прода.
+func (s *Server) spawnEnv(sidv, sessionModel string) (map[string]string, error) {
 	out := map[string]string{}
 	if s.prof != nil {
+		model := ResolveModelName(sessionModel, s.cfg.Profiles.Qwen.ModelAlias)
 		data := map[string]any{
 			"Gateway":    s.cfg.Coordinator.GatewayURL,
 			"SID":        sidv,
-			"ModelAlias": s.cfg.Profiles.Qwen.ModelAlias,
+			"Model":      model,
+			"ModelAlias": model,
 		}
 		for k, v := range s.prof.Env {
 			var buf bytes.Buffer
@@ -302,6 +321,29 @@ func (s *Server) spawnEnv(sidv string) (map[string]string, error) {
 		out["QWEN_CODE_API_TIMEOUT_MS"] = strconv.Itoa(ms)
 	}
 	return out, nil
+}
+
+// checkSessionModel — гарантия создания/pin (схема имён v2): пустое имя
+// допустимо (глобальный алиас). Pin задан → имя сверяется только с
+// пин-сервером; иначе — со всем пулом. Пустая строка = допустимо, непустая =
+// пояснение для отказа (400 MODEL_NOT_ALLOWED).
+func (s *Server) checkSessionModel(model, pin string) string {
+	model = strings.TrimSpace(model)
+	if model == "" {
+		return ""
+	}
+	if pin != "" {
+		srv, err := s.store.GetServer(pin)
+		if err != nil {
+			return "сервер «" + pin + "» не найден"
+		}
+		if !ServerAllowsModel(srv, model) {
+			return "модель «" + model + "» не поддерживается сервером " + pin +
+				" (допустимо: " + strings.Join(srv.ModelAliases, ", ") + ")"
+		}
+		return ""
+	}
+	return CheckModelAllowed(model, s.cfg.Servers)
 }
 
 // hostIP — IP узла из hub (для записи сессии).

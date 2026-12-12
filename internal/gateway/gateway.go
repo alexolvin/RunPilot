@@ -128,6 +128,11 @@ type Gateway struct {
 	stickyMu     sync.Mutex
 	sticky       map[string]stickyLeaseRec
 	stickyTimers map[string]*time.Timer
+
+	// Схема имён моделей v2: дедупликация одноразовых WARN о запросах с
+	// именем вне model_aliases сервера (ключ: sid+сервер+имя).
+	mnMu    sync.Mutex
+	mnWarned map[string]bool
 }
 
 // FaultReporter — приём отказа класса OOM/ENGINE_DEAD (раздел 7.1 С4/С5):

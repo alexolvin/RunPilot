@@ -455,6 +455,9 @@ func preFirstByteFail(st *attemptState, ctx context.Context) bool {
 // model/max_* происходит под сервер каждой попытки.
 func (g *Gateway) serveAttempt(w http.ResponseWriter, r *http.Request, ctx context.Context,
 	sess store.SessionRecord, rest string, raw []byte, decision *leaseDecision, t0 time.Time) {
+	// Схема имён моделей v2: имя запроса вне model_aliases сервера →
+	// подмена (ниже, transformBody) + одноразовый WARN.
+	g.checkModelName(sess.SID, raw, decision.server.Cfg)
 	body, err := transformBody(raw,
 		decision.server.Cfg.Upstreams.OpenAI.Model,
 		decision.server.Cfg.MaxOutputTokens)
@@ -479,6 +482,7 @@ func (g *Gateway) serveAttempt(w http.ResponseWriter, r *http.Request, ctx conte
 	defer g.unBumpInflight(sess.SID, next.server.Cfg.Name)
 	// Тело под новый сервер: model и max_output_tokens выбранного
 	// сервера (раздел 6 ТЗ). raw уже валиден — ошибка невозможна.
+	g.checkModelName(sess.SID, raw, next.server.Cfg)
 	body2, err := transformBody(raw,
 		next.server.Cfg.Upstreams.OpenAI.Model,
 		next.server.Cfg.MaxOutputTokens)

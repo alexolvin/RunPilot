@@ -337,6 +337,10 @@ export const T = {
     dirPh: '~/proj',
     dirChoose: 'Выбрать каталог',
     dirHint: 'любой существующий каталог на ПК узла',
+    model: 'Модель',
+    modelPh: 'пусто — глобальный алиас',
+    modelHint: 'имя модели сессии; должно поддерживаться серверами пула',
+    modelBad: 'Имя модели не поддерживается пулом',
     endpointLabel: (alias) => 'Эндпоинт: RunPilot (' + alias + ')',
     precheckFailed: 'Предпроверка не пройдена',
     profile: 'Профиль',
@@ -368,6 +372,8 @@ export const T = {
     details: 'Сведения',
     technical: 'Технические',
     node: 'Узел',
+    model: 'Модель',
+    modelDefault: 'по умолчанию (глобальный алиас)',
     sid: 'SID',
     version: 'Qwen Code',
     untested: 'версия не проверена',
@@ -520,6 +526,9 @@ export const T = {
     state: 'Состояние',
     // W15: входные модальности + окно контекста (max_model_len).
     modalities: 'Модальности',
+    // Схема имён моделей v2: публичные имена модели сервера.
+    aliases: 'Имена моделей',
+    aliasesAny: 'любое имя',
     contextWindow: 'Окно контекста',
     ctxTokens: (n) => (n > 0 ? String(n) : '—'),
     // W13 этап 2: состояние каждого слота; мини-карточка — «свободно/всего».
@@ -564,6 +573,8 @@ export const T = {
     wAcceptHint: 'через запятую: resume, high, normal, low',
     wModalities: 'Входные модальности',
     wModalitiesHint: 'устанавливается только по PASS медиа-проб',
+    wAliases: 'Публичные имена модели',
+    wAliasesHint: 'имена, которые сервер отдаёт клиентам; пусто — принимает любое имя',
     wGpuPowerLimit: 'Ограничение мощности GPU, Вт',
     wGpuPowerLimitHint: '0 — без ограничения (nvidia-smi -pl)',
     wSave: 'Создать сервер',

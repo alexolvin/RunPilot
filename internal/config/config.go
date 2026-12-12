@@ -303,8 +303,14 @@ type Server struct {
 	// InputModalities — входные модальности сервера (подмножество {image,
 	// video}); пусто по умолчанию. Ставится только по PASS медиа-проб (этап
 	// 2 цикла W15); установка без PASS отклоняется с ответом vLLM.
-	InputModalities []string  `yaml:"input_modalities"`
-	Upstreams       Upstreams `yaml:"upstreams"`
+	InputModalities []string `yaml:"input_modalities"`
+	// ModelAliases — публичные имена модели, которые сервер отдаёт (схема
+	// имён моделей v2): имя сессии проверяется по спискам всех достижимых
+	// серверов на создании/pin; на проходе шлюза чужое имя подменяется
+	// внутренней моделью (Upstreams.OpenAI.Model) + одноразовый WARN.
+	// Пусто — сервер принимает любое имя (совместимость).
+	ModelAliases []string  `yaml:"model_aliases"`
+	Upstreams    Upstreams `yaml:"upstreams"`
 	// ExternalOccupiesSlot — v0.3.0 этап 3: внешний клиент прокси (другой
 	// арендатор, не RunPilot) занимает слот. nil = по умолчанию true (внешняя
 	// нагрузка выводит слоты в EXTERNAL, RunPilot не переполняет сервер).

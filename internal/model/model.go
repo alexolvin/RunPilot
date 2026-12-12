@@ -418,6 +418,10 @@ const (
 	KindServerState  = "SERVER_STATE"
 	// v2 (S7/S8): наблюдение моделей — SERVER_MODEL_CHANGED / MODEL_PROBLEM.
 	KindServerModel = "SERVER_MODEL"
+	// Схема имён моделей v2: запрос с именем вне model_aliases сервера —
+	// имя подменено внутренней моделью + одноразовый WARN. payload: sid,
+	// server, requested, replaced.
+	KindModelMismatch = "MODEL_MISMATCH"
 	// v2 (S4/S5): отказ класса OOM/ENGINE_DEAD — SERVER_FAULT (payload:
 	// class, count, window); при пороге — переход в карантин.
 	KindServerFault = "SERVER_FAULT"

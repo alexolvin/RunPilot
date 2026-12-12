@@ -328,6 +328,7 @@ export function SessionPage() {
       <div class="sc-right">
         <dl class="sc-dl">
           <div><dt>${T.session.node}</dt><dd>${sess.node_id || T.units.none}</dd></div>
+          <div><dt>${T.session.model}</dt><dd>${sess.model || T.session.modelDefault}</dd></div>
           ${sess.agent_version ? html`<div><dt>${T.session.version}</dt><dd>${sess.agent_version}</dd></div>` : null}
           ${paneCaptureWarn(pane) ? html`<div><dt>${T.session.version}</dt><dd class="sc-warn">${T.session.cantRecognize}</dd></div>` : null}
           <div><dt>${T.session.sid}</dt><dd>${sess.sid}</dd></div>
