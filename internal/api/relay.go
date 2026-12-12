@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"time"
 
 	"runpilot/internal/model"
@@ -90,12 +91,14 @@ func formatTS(t time.Time) string {
 	return t.UTC().Format(time.RFC3339Nano)
 }
 
-// handleSessionPatch — PATCH /sessions/{t} {orch_url, relay_enabled}
-// (ТЗ Relay §15.4). Ошибки: ORCH_SITE_UNKNOWN (422), ORCH_CHAT_IN_USE (409).
+// handleSessionPatch — PATCH /sessions/{t} {orch_url, relay_enabled, model}
+// (ТЗ Relay §15.4; v0.3.34 — модель сессии). Ошибки: ORCH_SITE_UNKNOWN (422),
+// ORCH_CHAT_IN_USE (409), MODEL_NOT_ALLOWED (400).
 func (s *Server) handleSessionPatch(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		OrchURL      string `json:"orch_url"`
-		RelayEnabled *bool  `json:"relay_enabled"`
+		OrchURL      *string `json:"orch_url"`
+		RelayEnabled *bool   `json:"relay_enabled"`
+		Model        *string `json:"model"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		httpError(w, http.StatusBadRequest, "BAD_REQUEST", err.Error())
@@ -106,12 +109,36 @@ func (s *Server) handleSessionPatch(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusNotFound, "NOT_FOUND", "нет такой сессии")
 		return
 	}
-	enabled := body.RelayEnabled == nil || *body.RelayEnabled
-	url := body.OrchURL
-	if url == "" {
-		if rec, err := s.store.GetSession(sid); err == nil {
-			url = rec.OrchURL
+	rec, _ := s.store.GetSession(sid)
+	// v0.3.34: модель сессии — та же гарантия, что при создании: pin-сессия
+	// сверяется с пин-сервером, иначе со всем пулом; пустое имя = сброс на
+	// глобальный алиас.
+	if body.Model != nil {
+		pin := ""
+		if rec.ConstraintKind == model.ConstraintPin {
+			pin = rec.ConstraintServer
 		}
+		name := strings.TrimSpace(*body.Model)
+		if detail := s.checkSessionModel(name, pin); detail != "" {
+			httpError(w, http.StatusBadRequest, "MODEL_NOT_ALLOWED", detail)
+			return
+		}
+		if err := s.store.SetSessionModel(sid, name); err != nil {
+			httpError(w, http.StatusInternalServerError, "STORE", err.Error())
+			return
+		}
+	}
+	if body.RelayEnabled == nil && body.OrchURL == nil {
+		writeJSON(w, s.relayStatusBy(sid))
+		return
+	}
+	enabled := body.RelayEnabled == nil || *body.RelayEnabled
+	url := ""
+	if body.OrchURL != nil {
+		url = *body.OrchURL
+	}
+	if url == "" {
+		url = rec.OrchURL
 	}
 	if url != "" && enabled {
 		// Сайт по url_regex.

@@ -12,6 +12,7 @@ export const T = {
   dialog: {
     close: 'Закрыть',
     cancel: 'Отмена',
+    save: 'Сохранить',
   },
 
   terminal: {
@@ -374,6 +375,8 @@ export const T = {
     node: 'Узел',
     model: 'Модель',
     modelDefault: 'по умолчанию (глобальный алиас)',
+    modelHint: 'пусто — глобальный алиас; подставится при запуске или перезапуске кодера',
+    modelSaved: 'Модель сессии обновлена',
     sid: 'SID',
     version: 'Qwen Code',
     untested: 'версия не проверена',

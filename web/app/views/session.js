@@ -165,6 +165,9 @@ export function SessionPage() {
   const [relayOpen, setRelayOpen] = useState(false);
   const [relayUrl, setRelayUrl] = useState('');
   const [relayErr, setRelayErr] = useState('');
+  // v0.3.34: модель сессии (схема имён v2) — редактируемая строка свойств.
+  const [modelDraft, setModelDraft] = useState('');
+  const [modelErr, setModelErr] = useState('');
 
   const loadRelay = () => {
     get(`/api/v1/sessions/${encodeURIComponent(sid)}/relay`)
@@ -197,6 +200,29 @@ export function SessionPage() {
     patch(`/api/v1/sessions/${encodeURIComponent(sid)}`, { orch_url: '', relay_enabled: false })
       .then((r) => { if (r.ok) { setRelay(r.data); } })
       .catch(() => actions.addToast({ kind: 'error', text: 'network' }));
+  };
+
+  // v0.3.34: черновик имени модели — при открытии сессии; сохранение через
+  // PATCH с гарантией model_aliases (отказ показывается под полем).
+  useEffect(() => {
+    const cur = s.sessions.find((x) => x.sid === sid);
+    setModelDraft(cur ? cur.model || '' : '');
+    setModelErr('');
+  }, [sid, s.loaded]);
+
+  const saveModel = () => {
+    setModelErr('');
+    patch(`/api/v1/sessions/${encodeURIComponent(sid)}`, { model: modelDraft.trim() })
+      .then((r) => {
+        if (r.ok) {
+          actions.addToast({ kind: 'info', text: T.session.modelSaved });
+          window.__runpilotResync();
+        } else {
+          const d = r.data || {};
+          setModelErr(d.detail || d.code || ('HTTP ' + r.status));
+        }
+      })
+      .catch(() => setModelErr('network'));
   };
 
   const openSessionBrowserView = async () => {
@@ -328,7 +354,17 @@ export function SessionPage() {
       <div class="sc-right">
         <dl class="sc-dl">
           <div><dt>${T.session.node}</dt><dd>${sess.node_id || T.units.none}</dd></div>
-          <div><dt>${T.session.model}</dt><dd>${sess.model || T.session.modelDefault}</dd></div>
+          <div><dt>${T.session.model}</dt><dd>
+            <label class="field">
+              <input type="text" value=${modelDraft}
+                placeholder=${T.newSession.modelPh}
+                onInput=${(e) => setModelDraft(e.target.value)}
+                onKeyDown=${(e) => { if (e.key === 'Enter') saveModel(); }} />
+              <span class="field-hint field-hint--wrap">${T.session.modelHint}</span>
+              ${modelErr ? html`<span class="field-err">${modelErr}</span>` : null}
+            </label>
+            <${Button} variant="secondary" label=${T.dialog.save} onClick=${saveModel} />
+          </dd></div>
           ${sess.agent_version ? html`<div><dt>${T.session.version}</dt><dd>${sess.agent_version}</dd></div>` : null}
           ${paneCaptureWarn(pane) ? html`<div><dt>${T.session.version}</dt><dd class="sc-warn">${T.session.cantRecognize}</dd></div>` : null}
           <div><dt>${T.session.sid}</dt><dd>${sess.sid}</dd></div>

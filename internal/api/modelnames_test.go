@@ -149,6 +149,89 @@ func TestRunModelGuarantee(t *testing.T) {
 	}
 }
 
+// v0.3.34: PATCH /sessions/{t} {model} — та же гарантия, что при создании:
+// разрешённое имя → 200 + session.model персистится; чужое → 400
+// MODEL_NOT_ALLOWED (прежнее значение сохраняется); пустое → сброс на
+// глобальный алиас; pin-сессия сверяется только с пин-сервером. PATCH только
+// модели не трогает связь с проектом (relay).
+func TestPatchSessionModelGuarantee(t *testing.T) {
+	ts, st, hub := testServer(t)
+	addFakeNode(t, hub, "n1", proto.ResSpawned, "%0")
+	createSrv(t, ts, "srv-a", []string{"qwen4-27b"})
+	createSrv(t, ts, "srv-b", nil)
+
+	spawn := func(name, pin string) string {
+		t.Helper()
+		body := map[string]any{"name": name, "dir": "/tmp/p"}
+		if pin != "" {
+			body["pin"] = pin
+		}
+		status, m := doJSON(t, "POST", ts.URL+"/api/v1/sessions/spawn", body)
+		if status != http.StatusCreated {
+			t.Fatalf("spawn %s: %d %v", name, status, m)
+		}
+		return m["sid"]
+	}
+	patchModel := func(sid, model string) (int, map[string]string) {
+		t.Helper()
+		return doJSON(t, "PATCH", ts.URL+"/api/v1/sessions/"+sid,
+			map[string]any{"model": model})
+	}
+
+	// a) Разрешённое имя → 200 + персист; relay не тронут.
+	sidA := spawn("m1", "")
+	if status, m := patchModel(sidA, "qwen4-27b"); status != http.StatusOK {
+		t.Fatalf("a: %d %v", status, m)
+	}
+	rec, err := st.GetSession(sidA)
+	if err != nil || rec.Model != "qwen4-27b" {
+		t.Fatalf("a: session.model = %q, %v", rec.Model, err)
+	}
+	_, raw := doRaw(t, "GET", ts.URL+"/api/v1/sessions/"+sidA+"/relay", nil)
+	var stt relayStatus
+	if err := json.Unmarshal(raw, &stt); err != nil {
+		t.Fatalf("a: GET relay: %v", err)
+	}
+	if stt.Linked {
+		t.Fatalf("a: PATCH модели не должен трогать relay: %+v", stt)
+	}
+
+	// b) Чужое имя → 400 MODEL_NOT_ALLOWED; прежнее значение сохраняется.
+	status, m := patchModel(sidA, "stale")
+	if status != http.StatusBadRequest || m["code"] != "MODEL_NOT_ALLOWED" {
+		t.Fatalf("b: %d %v", status, m)
+	}
+	rec, err = st.GetSession(sidA)
+	if err != nil || rec.Model != "qwen4-27b" {
+		t.Fatalf("b: модель не должна меняться: %q, %v", rec.Model, err)
+	}
+
+	// c) Пустое имя → 200 + сброс на глобальный алиас.
+	if status, m := patchModel(sidA, ""); status != http.StatusOK {
+		t.Fatalf("c: %d %v", status, m)
+	}
+	rec, err = st.GetSession(sidA)
+	if err != nil || rec.Model != "" {
+		t.Fatalf("c: session.model = %q, %v", rec.Model, err)
+	}
+
+	// d) Pin на srv-a (список): чужое имя отклоняется, разрешённое — ок.
+	sidB := spawn("m2", "srv-a")
+	if status, m := patchModel(sidB, "whatever"); status != http.StatusBadRequest ||
+		m["code"] != "MODEL_NOT_ALLOWED" {
+		t.Fatalf("d: %d %v", status, m)
+	}
+	if status, m := patchModel(sidB, "qwen4-27b"); status != http.StatusOK {
+		t.Fatalf("d: %d %v", status, m)
+	}
+
+	// e) Pin на srv-b («принимает любое имя») — чужое имя допустимо.
+	sidC := spawn("m3", "srv-b")
+	if status, m := patchModel(sidC, "whatever"); status != http.StatusOK {
+		t.Fatalf("e: %d %v", status, m)
+	}
+}
+
 // PATCH model_aliases меняет guarantee на лету: до патча (пустой список)
 // любое имя; после — чужое отклоняется; GET /servers/<name> отдаёт список.
 func TestServerPatchModelAliasesGuarantee(t *testing.T) {

@@ -12,6 +12,7 @@ export const T = {
   dialog: {
     close: 'Close',
     cancel: 'Cancel',
+    save: 'Save',
   },
 
   terminal: {
@@ -374,6 +375,8 @@ export const T = {
     node: 'Node',
     model: 'Model',
     modelDefault: 'default (global alias)',
+    modelHint: 'empty — global alias; applied at coder launch or restart',
+    modelSaved: 'Session model updated',
     sid: 'SID',
     version: 'Qwen Code',
     untested: 'version not verified',
