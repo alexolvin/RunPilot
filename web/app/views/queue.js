@@ -21,6 +21,12 @@ import { navigate } from '../router.js';
 const EXT_STATUS = { ACTIVE: 'stActive', KILLED: 'stKilled', GONE: 'stGone', IGNORED: 'stIgnored' };
 const EXT_TONE = { ACTIVE: 'var(--color-warning)', KILLED: 'var(--color-danger)', GONE: 'var(--color-text-muted)', IGNORED: 'var(--color-text-muted)' };
 
+// Владелец 2026-12-13 (v0.3.39): сессии внутри разделов — по названию
+// (по возрастанию): «В работе», «Очередь», «Требуют внимания», «Свободна».
+// Зеркалит «Сессии» (views/sessions.js): там сортировка появилась в v0.3.38,
+// здесь — позже (владелец: на «Очереди» порядок был некорректен).
+const byName = (a, b) => (a || '').localeCompare(b || '');
+
 // clearQueue — «Очистить очередь» (O5/J12): команда /clear-queue, затем
 // всплывающее сообщение с кнопкой «Отменить» (POST /queue/undo).
 function clearQueue() {
@@ -72,9 +78,11 @@ export function QueuePage() {
   const running = s.sessions.filter((x) => (x.state === 'RUNNING' || x.state === 'DISPATCHING') && !isPrompt(x) && x.server);
   const noSlot = s.sessions.filter((x) => (x.state === 'RUNNING' || x.state === 'DISPATCHING') && !isPrompt(x) && !x.server);
   const hold = s.sessions.filter((x) => x.state === 'HOLD' || isPrompt(x));
+  hold.sort((a, b) => byName(a.name, b.name));
   // Свободные — IDLE без удержания: удерживающая (held) сессия уже в
   // «Очередь», дублировать её в «Свободных» нельзя (сессия в двух статусах).
   const idleSessions = s.sessions.filter((x) => x.state === 'IDLE' && !x.held_since && x.kind !== 'API');
+  idleSessions.sort((a, b) => byName(a.name, b.name));
   const hasAny = s.servers.length > 0 || s.sessions.length > 0;
 
   if (!hasAny) {
@@ -84,7 +92,12 @@ export function QueuePage() {
     </div>`;
   }
 
+  // v0.3.39: «В работе» — по названию (по возрастанию). Потолок UI.queueWorkMax
+  // сохранён для управляемых строк; строки «нет слота» показаны всегда.
+  running.sort((a, b) => byName(a.name, b.name));
+  noSlot.sort((a, b) => byName(a.name, b.name));
   const shownRunning = running.slice(0, UI.queueWorkMax);
+  const workShown = [...shownRunning, ...noSlot].sort((a, b) => byName(a.name, b.name));
 
   // «Очередь» — снапшот (разовый GET). Показываем строки, чья live-сессия
   // ещё в QUEUED (команда для запуска) ИЛИ удерживается (held_request=true):
@@ -100,6 +113,9 @@ export function QueuePage() {
     // выдачей неявной аренды и снятием held_request).
     return x.state === 'QUEUED' || (x.state === 'IDLE' && !!x.held_since);
   });
+  // v0.3.39: «Очередь» — по названию (по возрастанию); порядок исполнения
+  // очереди хранит планировщик, в строках он не отображается.
+  queuedRows.sort((a, b) => byName(a.session, b.session));
 
   // Владелец 2026-12-08: «+» в топбаре на «Очереди» убран (неоднозначность) —
   // вместо него три кнопки в одну линию: «+ Сервер / + Сессия / + API-шлюз».
@@ -127,16 +143,17 @@ export function QueuePage() {
     </${Section}>
 
     <${Section} title=${T.queue.work} count=${running.length + noSlot.length}>
-      ${shownRunning.length || noSlot.length
+      ${workShown.length
         ? html`<div class="srow-list">
-            ${shownRunning.map((x) => SessionRow({ s: x, meta: s.meta, compact: true,
-              sub: [nodeSub(x), x.server].filter(Boolean).join(' > ') }))}
-            ${noSlot.map((x) => html`<div class="srow srow-noslot">
-              <div class="srow-main">
-                <span class="srow-name">${x.name}</span>
-                <span class="srow-why">${T.session.noSlot}</span>
-              </div>
-            </div>`)}
+            ${workShown.map((x) => (x.server
+              ? SessionRow({ s: x, meta: s.meta, compact: true,
+                sub: [nodeSub(x), x.server].filter(Boolean).join(' > ') })
+              : html`<div class="srow srow-noslot">
+                  <div class="srow-main">
+                    <span class="srow-name">${x.name}</span>
+                    <span class="srow-why">${T.session.noSlot}</span>
+                  </div>
+                </div>`))}
           </div>`
         : html`<${SectionEmpty} text=${T.queue.emptyWork} />`}
     </${Section}>
