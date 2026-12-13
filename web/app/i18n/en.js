@@ -349,6 +349,7 @@ export const T = {
     profile: 'Profile',
     create: 'Create session',
     creating: 'Creating…',
+    copyConn: 'Copy connection path to clipboard',
     nameTaken: 'Name already taken',
     noNodes: 'No connected nodes',
     ok: 'Session created',

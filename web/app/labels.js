@@ -56,8 +56,10 @@ export function fmtNum(n) {
 export function fmtPct(n) {
   return n === null || n === undefined ? T.units.none : `${round2(n)}${T.units.pct}`;
 }
+// fmtTokS — токены/с целым числом (владелец 2026-12-13, v0.3.38: сотые доли
+// на фреймах серверов убраны).
 export function fmtTokS(n) {
-  return n === null || n === undefined ? T.units.none : `${round2(n)} ${T.units.tokS}`;
+  return n === null || n === undefined ? T.units.none : `${Math.round(n)} ${T.units.tokS}`;
 }
 export function fmtW(n) {
   return n === null || n === undefined ? T.units.none : `${round2(n)} ${T.units.w}`;

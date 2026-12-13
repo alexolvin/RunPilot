@@ -17,6 +17,7 @@ import { Dialog } from './dialog.js';
 import { Button } from './button.js';
 import { Icon } from './icon-view.js';
 import { OptionsDropdown } from './options-dropdown.js';
+import { buildConnectCmd, copyConnectCmd } from '../connect-cmd.js';
 
 // baseName — последний компонент пути (без учёта символа /).
 function baseName(p) {
@@ -90,6 +91,9 @@ export function NewSessionDialog() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [ok, setOk] = useState('');
+  // v0.3.38: галочка «Сохранить путь подключения в буфер» — после создания
+  // скопировать команду «Подключиться снаружи» (та же, что вилка строки).
+  const [copyConn, setCopyConn] = useState(false);
   const dirRef = useRef(null);
   // v0.3.11 пункт 1: TMUX_SESSION_EXISTS → диалог «Сессия уже существует».
   // exists = {node, name} | null; ctxPane — выбранный контекст (pane_id).
@@ -154,17 +158,38 @@ export function NewSessionDialog() {
   // История каталогов узла («Выбрать каталог»): загрузка при смене узла.
   useEffect(() => { setDirHistory(host ? loadDirHistory(host) : []); }, [host]);
 
-  // Запомнить каталог из поля: пара «путь + текущее название сессии»
+  // Запомнить каталог из поля: пара «путь + название сессии»
   // (newest-first, без дублей, не старше W6.dirHistoryMax). Пишется только
-  // реально введённое (dirTyped).
+  // реально введённое (dirTyped) и только НОВОЕ: для уже сохранённой пары
+  // название авторитетно с создания/предыдущей записи — blur при выборе
+  // пути из списка не должен перезаписывать сохранённое название
+  // (владелец 2026-12-13: «сохранённое название подставляется, но
+  // перезаписывается механизмом по умолчанию»).
   const rememberDir = () => {
     if (!dirTyped || !host || !dir) return;
-    const next = upsertDirEntry(dirHistory, { dir, name: name || '' });
+    if (dirHistory.some((x) => x.dir === dir)) return;
+    const next = upsertDirEntry(dirHistory, { dir, name: nameTouched ? (name || '') : '' });
     setDirHistory(next);
     saveDirHistory(host, next);
   };
 
   const close = () => actions.closeDialog();
+
+  // v0.3.38: «Сохранить путь подключения в буфер» — команда та же, что у
+  // вилки строки: tmux-имя с сервера (поле tmux ответа spawn), сокет — из
+  // сокета узла (первый в списке — spawn-сокет; панель ещё не сообщена).
+  const copyCreatedConn = (d) => {
+    const node = (s.nodes || []).find((n) => n.node_id === d.node);
+    const cmd = buildConnectCmd({
+      host: node ? node.host : '',
+      os_user: node ? node.os_user : '',
+      connect_user: node ? node.connect_user : '',
+      tmux_bin: node ? node.tmux_bin : '',
+      socket: node && node.sockets && node.sockets.length ? node.sockets[0] : '',
+      session: d.tmux || d.name,
+    });
+    copyConnectCmd(cmd, d.name);
+  };
 
   const create = () => {
     if (busy || !dir) return;
@@ -178,6 +203,7 @@ export function NewSessionDialog() {
           const next = upsertDirEntry(dirHistory, { dir, name: r.data.name || name });
           setDirHistory(next);
           saveDirHistory(host, next);
+          if (copyConn) copyCreatedConn(r.data);
           setOk(T.newSession.ok + ': ' + r.data.name);
           setTimeout(() => { close(); actions.addToast({ kind: 'info', text: T.newSession.ok + ': ' + r.data.name }); }, W6.spawnOkDelayMs);
           return;
@@ -327,7 +353,12 @@ export function NewSessionDialog() {
         ${dirsOpen ? html`<ul class="dir-list">
           ${shownDirs.map((e) => html`<li key=${e.dir} class=${e.dir === dir ? 'is-active' : ''}
             title=${dirLabel(e)}
-            onClick=${() => { setDir(e.dir); setDirsOpen(false); }}>${dirLabel(e)}</li>`)}
+            onClick=${() => {
+              setDir(e.dir); setDirsOpen(false);
+              // v0.3.38: сохранённое название пары восстанавливается; без
+              // названия подхватывается автоимя папки (эффект по dir).
+              setName(e.name || ''); setNameTouched(!!e.name);
+            }}>${dirLabel(e)}</li>`)}
         </ul>` : null}` : null}
       <div class="field-hint">${T.newSession.dirHint}</div>
     </div>
@@ -350,6 +381,11 @@ export function NewSessionDialog() {
     ${endpointNames.length ? html`<div class="field">
       <label>${T.newSession.endpointLabel(endpointNames.join(', '))}</label>
     </div>` : null}
+    <label class="check-row">
+      <input type="checkbox" checked=${copyConn}
+        onChange=${(e) => setCopyConn(e.target.checked)} />
+      ${T.newSession.copyConn}
+    </label>
     ${err ? html`<p class="dialog-err">${err}</p>` : null}
     ${ok ? html`<p class="dialog-ok">${ok}</p>` : null}
   </${Dialog}>`;

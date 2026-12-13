@@ -243,8 +243,12 @@ func (s *Server) handleSpawn(w http.ResponseWriter, r *http.Request) {
 	s.log.Info("api: spawn: сессия создана", "sid", newSID, "name", req.Name,
 		"node", nodeID, "pane", rep.Detail)
 	w.WriteHeader(http.StatusCreated)
+	// tmux — имя tmux-сессии (sanitize от имени): вебу нужно для команды
+	// «Подключиться снаружи» сразу после создания (галочка «Сохранить путь
+	// подключения в буфер»), не дожидаясь скана узла.
 	json.NewEncoder(w).Encode(map[string]string{
 		"sid": newSID, "name": req.Name, "node": nodeID, "pane": rep.Detail,
+		"tmux": tmuxName,
 	})
 }
 

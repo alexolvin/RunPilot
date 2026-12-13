@@ -40,16 +40,23 @@ export function buildConnectCmd(opts) {
 // вилок в строках списков (владелец 2026-12-09).
 export function sessionConnectCmd(store, sess) {
   if (!store || !sess) return '';
-  const pane = (store.panes || {})[sess.sid];
-  if (!sess.host || !pane || !pane.tmux_session) return '';
+  const pane = (store.panes || {})[sess.sid] || {};
   const node = (store.nodes || []).find((n) => n.node_id === sess.node_id);
+  // v0.3.38: сразу после создания панель узла ещё не отчиталась о tmux-имени
+  // и сокете (придёт следующим сканом узла) — фолбэк на имя из записи сессии
+  // (spawn пишет его) и сокет узла (первый в списке = spawn-сокет; узлы без
+  // tmux_sockets своих панелей не видят вовсе). Снимок панели главнее.
+  const tmuxName = pane.tmux_session || sess.tmux_session || '';
+  if (!sess.host || !tmuxName) return '';
+  const socket = pane.socket ||
+    (node && node.sockets && node.sockets.length ? node.sockets[0] : '');
   return buildConnectCmd({
     host: sess.host,
     os_user: sess.os_user || '',
     connect_user: node ? node.connect_user : '',
     tmux_bin: node ? node.tmux_bin : '',
-    socket: pane.socket,
-    session: pane.tmux_session,
+    socket,
+    session: tmuxName,
   });
 }
 

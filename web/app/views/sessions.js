@@ -22,6 +22,10 @@ import { W6 } from '../constants.js';
 // списке не показывается (фильтр «Показать закрытые» убран, владелец 2026-12-08).
 const ORDER = ['HOLD', 'RUNNING', 'DISPATCHING', 'QUEUED', 'DETACHED', 'IDLE'];
 
+// Владелец 2026-12-13 (v0.3.38): сессии внутри разделов — по названию
+// (по возрастанию).
+const byName = (a, b) => (a || '').localeCompare(b || '');
+
 // Владелец 2026-12-09 (нарушение двустрочного правила на «Сессиях»): все
 // строки сессий — две строки (имя; узел > сервер/«причина»), справа только
 // статус-иконка; действия — на странице свойств сессии. Узел не дублирует
@@ -49,12 +53,12 @@ export function SessionsPage() {
   }
   const coderSessions = s.sessions.filter((x) => x.kind !== 'API');
   const groups = ORDER
-    .map((st) => ({ st, list: coderSessions.filter((x) => x.state === st) }))
+    .map((st) => ({ st, list: coderSessions.filter((x) => x.state === st).sort((a, b) => byName(a.name, b.name)) }))
     .filter((g) => g.list.length > 0);
   const unmanaged = s.unmanaged || [];
-  // v0.3.8: видимые vs скрытые.
-  const visible = unmanaged.filter((u) => !u.ignored);
-  const hidden = unmanaged.filter((u) => u.ignored);
+  // v0.3.8: видимые vs скрытые; v0.3.38: обе части — по названию панели.
+  const visible = unmanaged.filter((u) => !u.ignored).sort((a, b) => byName(a.session, b.session));
+  const hidden = unmanaged.filter((u) => u.ignored).sort((a, b) => byName(a.session, b.session));
 
   const doAdopt = () => {
     setBusy(true);
