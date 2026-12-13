@@ -10,13 +10,47 @@ package api
 import (
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"runpilot/internal/clock"
+	"runpilot/internal/config"
+	"runpilot/internal/model"
 	"runpilot/internal/proto"
+	"runpilot/internal/store"
+	"runpilot/profiles"
 )
+
+// testServerWithProfile — testServer + профиль qwen с env-шаблонами прода
+// (OPENAI_MODEL из {{.ModelAlias}}): для проверки трансляции модели сессии в
+// respawn-окружение (v0.3.35).
+func testServerWithProfile(t *testing.T) (*httptest.Server, *store.Store, *Hub) {
+	t.Helper()
+	dbDir := t.TempDir()
+	st, err := store.Open(filepath.Join(dbDir, "runpilot.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	cfg := config.Defaults()
+	clk := clock.NewReal()
+	hub := NewHub(clk)
+	srv := NewServer(cfg, st, hub, clk, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	srv.SetProfile(&profiles.Qwen{Env: map[string]string{
+		"OPENAI_BASE_URL": "{{.Gateway}}/s/{{.SID}}/v1",
+		"OPENAI_API_KEY":  "runpilot",
+		"OPENAI_MODEL":    "{{.ModelAlias}}",
+		"RUNPILOT_SID":    "{{.SID}}",
+	}})
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+	return ts, st, hub
+}
 
 // createSrv — POST /api/v1/servers: сервер с заданным списком ModelAliases
 // (nil = пустой список = «принимает любое имя»).
@@ -229,6 +263,116 @@ func TestPatchSessionModelGuarantee(t *testing.T) {
 	sidC := spawn("m3", "srv-b")
 	if status, m := patchModel(sidC, "whatever"); status != http.StatusOK {
 		t.Fatalf("e: %d %v", status, m)
+	}
+}
+
+// v0.3.35: PATCH /sessions/{t} {model} транслирует модель в IDE: IDLE-сессия
+// с панелью → 200 restart:"ok" и узел получает respawn со свежим OPENAI_MODEL
+// и resume-аргументом; занятая сессия → restart:"busy", модель персистится,
+// respawn НЕ отправлен; без панели → restart:"no-pane"; отказ гарантии → 400,
+// без сохранения и без respawn.
+func TestPatchSessionModelRestartsCoder(t *testing.T) {
+	ts, st, hub := testServerWithProfile(t)
+	createSrv(t, ts, "srv-a", []string{"qwen4-27b"})
+	createSrv(t, ts, "srv-b", nil)
+
+	patchModel := func(sid, name string) (int, map[string]string) {
+		t.Helper()
+		data, err := json.Marshal(map[string]any{"model": name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		status, raw := doRaw(t, "PATCH", ts.URL+"/api/v1/sessions/"+sid, data)
+		var m map[string]string
+		if err := json.Unmarshal(raw, &m); err != nil {
+			t.Fatalf("PATCH %s: разбор ответа %v (%s)", sid, err, raw)
+		}
+		return status, m
+	}
+
+	// a) IDLE + панель → restart:"ok"; respawn со свежим env и --resume.
+	idleConn := &respawnReplyConn{hub: hub}
+	hub.Register(&NodeInfo{Host: "big", HostIP: "127.0.0.1", Conn: idleConn})
+	if err := st.CreateSession(store.SessionRecord{
+		SID: "RM1", Name: "rm-idle", Host: "big", PaneID: "%0",
+		Profile: "qwen", Kind: "PANE", State: model.SessionIdle,
+		StateChangedAt: time.Now(), QwenSessionID: "aaaa-bbbb",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	status, m := patchModel("RM1", "qwen4-27b")
+	if status != http.StatusOK || m["restart"] != "ok" {
+		t.Fatalf("a: %d %v", status, m)
+	}
+	rec, err := st.GetSession("RM1")
+	if err != nil || rec.Model != "qwen4-27b" {
+		t.Fatalf("a: session.model = %q, %v", rec.Model, err)
+	}
+	msg, ok := idleConn.last()
+	if !ok || msg.Type != proto.KindRespawn {
+		t.Fatalf("a: узел не получил respawn: %+v", msg)
+	}
+	if msg.Env["OPENAI_MODEL"] != "qwen4-27b" {
+		t.Errorf("a: OPENAI_MODEL = %q, хочу qwen4-27b", msg.Env["OPENAI_MODEL"])
+	}
+	if msg.QwenSessionID != "aaaa-bbbb" {
+		t.Errorf("a: контекст не сохранён: QwenSessionID = %q", msg.QwenSessionID)
+	}
+
+	// b) Занятая сессия → restart:"busy"; модель персистится, respawn нет.
+	busyConn := &respawnReplyConn{hub: hub}
+	hub.Register(&NodeInfo{Host: "busy", HostIP: "127.0.0.1", Conn: busyConn})
+	if err := st.CreateSession(store.SessionRecord{
+		SID: "RM2", Name: "rm-busy", Host: "busy", PaneID: "%1",
+		Profile: "qwen", Kind: "PANE", State: model.SessionRunning,
+		StateChangedAt: time.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	status, m = patchModel("RM2", "qwen4-27b")
+	if status != http.StatusOK || m["restart"] != "busy" {
+		t.Fatalf("b: %d %v", status, m)
+	}
+	rec, err = st.GetSession("RM2")
+	if err != nil || rec.Model != "qwen4-27b" {
+		t.Fatalf("b: модель должна персиститься: %q, %v", rec.Model, err)
+	}
+	if _, sent := busyConn.last(); sent {
+		t.Error("b: занятая сессия не должна получать respawn")
+	}
+
+	// c) Нет панели → restart:"no-pane".
+	if err := st.CreateSession(store.SessionRecord{
+		SID: "RM3", Name: "rm-nopane", Profile: "qwen", Kind: "PANE",
+		State: model.SessionIdle, StateChangedAt: time.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	status, m = patchModel("RM3", "qwen4-27b")
+	if status != http.StatusOK || m["restart"] != "no-pane" {
+		t.Fatalf("c: %d %v", status, m)
+	}
+
+	// d) Отказ гарантии → 400; без сохранения и без respawn.
+	rejectConn := &respawnReplyConn{hub: hub}
+	hub.Register(&NodeInfo{Host: "rej", HostIP: "127.0.0.1", Conn: rejectConn})
+	if err := st.CreateSession(store.SessionRecord{
+		SID: "RM4", Name: "rm-reject", Host: "rej", PaneID: "%2",
+		Profile: "qwen", Kind: "PANE", State: model.SessionIdle,
+		StateChangedAt: time.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	status, m = patchModel("RM4", "stale")
+	if status != http.StatusBadRequest || m["code"] != "MODEL_NOT_ALLOWED" {
+		t.Fatalf("d: %d %v", status, m)
+	}
+	rec, err = st.GetSession("RM4")
+	if err != nil || rec.Model != "" {
+		t.Fatalf("d: модель не должна меняться: %q, %v", rec.Model, err)
+	}
+	if _, sent := rejectConn.last(); sent {
+		t.Error("d: отказанный патч не должен получать respawn")
 	}
 }
 

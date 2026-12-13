@@ -92,8 +92,9 @@ func formatTS(t time.Time) string {
 }
 
 // handleSessionPatch — PATCH /sessions/{t} {orch_url, relay_enabled, model}
-// (ТЗ Relay §15.4; v0.3.34 — модель сессии). Ошибки: ORCH_SITE_UNKNOWN (422),
-// ORCH_CHAT_IN_USE (409), MODEL_NOT_ALLOWED (400).
+// (ТЗ Relay §15.4; v0.3.34 — модель сессии; v0.3.35 — трансляция модели в
+// IDE). Ошибки: ORCH_SITE_UNKNOWN (422), ORCH_CHAT_IN_USE (409),
+// MODEL_NOT_ALLOWED (400).
 func (s *Server) handleSessionPatch(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		OrchURL      *string `json:"orch_url"`
@@ -113,23 +114,28 @@ func (s *Server) handleSessionPatch(w http.ResponseWriter, r *http.Request) {
 	// v0.3.34: модель сессии — та же гарантия, что при создании: pin-сессия
 	// сверяется с пин-сервером, иначе со всем пулом; пустое имя = сброс на
 	// глобальный алиас.
+	modelName := ""
+	modelPatched := false
 	if body.Model != nil {
 		pin := ""
 		if rec.ConstraintKind == model.ConstraintPin {
 			pin = rec.ConstraintServer
 		}
-		name := strings.TrimSpace(*body.Model)
-		if detail := s.checkSessionModel(name, pin); detail != "" {
+		modelName = strings.TrimSpace(*body.Model)
+		if detail := s.checkSessionModel(modelName, pin); detail != "" {
 			httpError(w, http.StatusBadRequest, "MODEL_NOT_ALLOWED", detail)
 			return
 		}
-		if err := s.store.SetSessionModel(sid, name); err != nil {
+		if err := s.store.SetSessionModel(sid, modelName); err != nil {
 			httpError(w, http.StatusInternalServerError, "STORE", err.Error())
 			return
 		}
+		modelPatched = true
 	}
-	if body.RelayEnabled == nil && body.OrchURL == nil {
-		writeJSON(w, s.relayStatusBy(sid))
+	// v0.3.35: PATCH только модели транслирует имя в IDE (applyModelToCoder);
+	// PATCH с relay-полями остаётся на relay-статусе (v0.3.34).
+	if modelPatched && body.RelayEnabled == nil && body.OrchURL == nil {
+		writeJSON(w, s.applyModelToCoder(r.Context(), sid, rec, modelName))
 		return
 	}
 	enabled := body.RelayEnabled == nil || *body.RelayEnabled
@@ -185,6 +191,40 @@ func (s *Server) handleSessionPatch(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, s.relayStatusBy(sid))
+}
+
+// applyModelToCoder — v0.3.35: трансляция сохранённой модели в IDE.
+// Управляемая IDLE-сессия с панелью перезапускает кодер (CmdRestartOpt
+// fresh=false: respawn со свежим env — OPENAI_MODEL из сохранённого имени,
+// контекст сохраняется --resume/--continue). Занятая сессия не прерывается:
+// модель уже сохранена, применится после завершения или перезапуска. Без
+// панели — при следующем запуске. Возвращает {model, restart, detail?, pane?}.
+func (s *Server) applyModelToCoder(ctx context.Context, sid string, rec store.SessionRecord, modelName string) map[string]any {
+	res := map[string]any{"model": modelName}
+	switch {
+	case rec.Host == "" || rec.PaneID == "":
+		res["restart"] = "no-pane"
+	case rec.State != model.SessionIdle:
+		res["restart"] = "busy"
+		res["detail"] = "сессия занята: модель применится после завершения или перезапуска"
+	default:
+		out, err := s.CmdRestartOpt(ctx, sid, false)
+		switch {
+		case err != nil:
+			res["restart"] = "error"
+			res["detail"] = err.Error()
+		case out.Code == "OK":
+			res["restart"] = "ok"
+			res["pane"] = out.Text
+		case out.Code == "NOT_IDLE":
+			res["restart"] = "busy"
+			res["detail"] = out.Text
+		default:
+			res["restart"] = "error"
+			res["detail"] = out.Code + ": " + out.Text
+		}
+	}
+	return res
 }
 
 // handleRelayGet — GET /sessions/{t}/relay (ТЗ Relay §15.4).

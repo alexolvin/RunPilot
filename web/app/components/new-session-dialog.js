@@ -15,6 +15,7 @@ import { T } from '../i18n/index.js';
 import { W6 } from '../constants.js';
 import { Dialog } from './dialog.js';
 import { Button } from './button.js';
+import { OptionsDropdown } from './options-dropdown.js';
 
 // baseName — последний компонент пути (без учёта символа /).
 function baseName(p) {
@@ -273,6 +274,12 @@ export function NewSessionDialog() {
     ? Array.from(new Set(poolNames))
     : (s.gateway && s.gateway.model_alias ? [s.gateway.model_alias] : []);
 
+  // v0.3.35: «Модель» — выбор из списка (sentinel «по умолчанию (глобальный
+  // алиас)» = ''), а не ручной ввод; легаси-значение добавляется в options.
+  const dlgModelOpts = [T.session.modelDefault].concat(endpointNames);
+  if (model && !dlgModelOpts.includes(model)) dlgModelOpts.push(model);
+  const dlgModelSelected = model || T.session.modelDefault;
+
   return html`<${Dialog} title=${T.newSession.title} onClose=${close}
     footer=${html`
       <${Button} variant="secondary" label=${T.nodes.enClose} onClick=${close} />
@@ -310,9 +317,9 @@ export function NewSessionDialog() {
     </div>
     <div class="field">
       <label>${T.newSession.model}</label>
-      <input value=${model} placeholder=${T.newSession.modelPh}
-        onInput=${(e) => setModel(e.target.value)} />
-      <div class="field-hint">${T.newSession.modelHint}</div>
+      <${OptionsDropdown} options=${dlgModelOpts} selected=${dlgModelSelected}
+        onSelect=${(o) => setModel(o === T.session.modelDefault ? '' : o)} />
+      <div class="field-hint">${T.newSession.modelApplyHint}</div>
     </div>
     ${endpointNames.length ? html`<div class="field">
       <label>${T.newSession.endpointLabel(endpointNames.join(', '))}</label>

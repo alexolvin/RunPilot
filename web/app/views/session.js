@@ -18,6 +18,7 @@ import { del, get, post, patch } from '../api.js';
 import { Badge } from '../components/badge.js';
 import { Button } from '../components/button.js';
 import { ServerDropdown } from '../components/server-dropdown.js';
+import { OptionsDropdown } from '../components/options-dropdown.js';
 import { EmptyState } from '../components/empty-state.js';
 import { Dialog } from '../components/dialog.js';
 import { buildConnectCmd } from '../connect-cmd.js';
@@ -210,12 +211,22 @@ export function SessionPage() {
     setModelErr('');
   }, [sid, s.loaded]);
 
+  // v0.3.35: ответ PATCH-модели несёт restart (ok/busy/no-pane/error) —
+  // кодер перезапущен с новой моделью, сессия занята, панели нет или ошибка
+  // узла; модель во всех случаях сохранена.
   const saveModel = () => {
     setModelErr('');
     patch(`/api/v1/sessions/${encodeURIComponent(sid)}`, { model: modelDraft.trim() })
       .then((r) => {
         if (r.ok) {
-          actions.addToast({ kind: 'info', text: T.session.modelSaved });
+          const d = r.data || {};
+          let kind = 'info';
+          let text = T.session.modelSaved;
+          if (d.restart === 'ok') text = T.session.modelSavedRestarted;
+          else if (d.restart === 'busy') text = T.session.modelBusy;
+          else if (d.restart === 'no-pane') text = T.session.modelNoPane;
+          else if (d.restart === 'error') { kind = 'error'; text = d.detail || d.code; }
+          actions.addToast({ kind, text });
           window.__runpilotResync();
         } else {
           const d = r.data || {};
@@ -253,6 +264,20 @@ export function SessionPage() {
   const tone = stateColorVar(sess.state);
   const why = sess.state === 'HOLD' ? whyText(s.meta, 'hold', sess.hold_reason) : '';
   const cmd = connectCmd(sess, pane, s.nodes);
+
+  // v0.3.35: список моделей — пин-сервер или объединение пула (dedup);
+  // пустой список = gateway-алиас выбираем и в совместимом режиме;
+  // легаси-модель сессии добавляется в options, чтобы не потерять
+  // отображение. Sentinel «по умолчанию (глобальный алиас)» = ''.
+  const srvs = s.servers || [];
+  let modelNames = sess.constraint_kind === 'pin'
+    ? ((srvs.find((x) => x.name === sess.constraint_server) || {}).model_aliases || [])
+    : srvs.reduce((a, x) => a.concat(x.model_aliases || []), []);
+  modelNames = Array.from(new Set(modelNames.filter(Boolean))).sort();
+  if (!modelNames.length && s.gateway && s.gateway.model_alias) modelNames = [s.gateway.model_alias];
+  const modelOpts = [T.session.modelDefault].concat(modelNames);
+  if (modelDraft && !modelOpts.includes(modelDraft)) modelOpts.push(modelDraft);
+  const modelSelected = modelDraft || T.session.modelDefault;
   const copyConnect = async () => {
     if (!cmd) return;
     try {
@@ -355,14 +380,12 @@ export function SessionPage() {
         <dl class="sc-dl">
           <div><dt>${T.session.node}</dt><dd>${sess.node_id || T.units.none}</dd></div>
           <div><dt>${T.session.model}</dt><dd>
-            <label class="field">
-              <input type="text" value=${modelDraft}
-                placeholder=${T.newSession.modelPh}
-                onInput=${(e) => setModelDraft(e.target.value)}
-                onKeyDown=${(e) => { if (e.key === 'Enter') saveModel(); }} />
-              <span class="field-hint field-hint--wrap">${T.session.modelHint}</span>
+            <div class="field">
+              <${OptionsDropdown} options=${modelOpts} selected=${modelSelected}
+                onSelect=${(o) => setModelDraft(o === T.session.modelDefault ? '' : o)} />
+              <span class="field-hint field-hint--wrap">${T.session.modelApplyHint}</span>
               ${modelErr ? html`<span class="field-err">${modelErr}</span>` : null}
-            </label>
+            </div>
             <${Button} variant="secondary" label=${T.dialog.save} onClick=${saveModel} />
           </dd></div>
           ${sess.agent_version ? html`<div><dt>${T.session.version}</dt><dd>${sess.agent_version}</dd></div>` : null}
