@@ -173,6 +173,17 @@ export function NewSessionDialog() {
     saveDirHistory(host, next);
   };
 
+  // v0.3.38: запись истории с задержкой — blur срабатывает на mousedown, и
+  // появившаяся кнопка «Выбрать каталог» сдвигает поля вниз МЕЖДУ mousedown
+  // и mouseup: первый клик после ввода пути «съедался» (тот же сценарий у
+  // «Создать сессию»). Отложенная запись доживает жест до re-render.
+  const blurT = useRef(null);
+  const scheduleRememberDir = () => {
+    if (blurT.current) clearTimeout(blurT.current);
+    blurT.current = setTimeout(rememberDir, W6.rememberDirDelayMs);
+  };
+  useEffect(() => () => { if (blurT.current) clearTimeout(blurT.current); }, []);
+
   const close = () => actions.closeDialog();
 
   // v0.3.38: «Сохранить путь подключения в буфер» — команда та же, что у
@@ -343,7 +354,7 @@ export function NewSessionDialog() {
       <label>${T.newSession.dir}</label>
       <input ref=${dirRef} value=${dir} placeholder=${T.newSession.dirPh} autocomplete="off"
         onInput=${(e) => { setDir(e.target.value); setDirTyped(true); }}
-        onBlur=${rememberDir} />
+        onBlur=${scheduleRememberDir} />
       ${shownDirs.length ? html`
         <button type="button" class="dir-dd" aria-expanded=${dirsOpen}
           onClick=${() => setDirsOpen(!dirsOpen)}>
