@@ -230,8 +230,8 @@ func Schema() []SettingField {
 			"Минимальная длина RUNPILOT_TOKEN.", ApplyNextTick),
 
 		// Профиль Qwen Code (раздел 4.4: для новых сессий и перезапусков).
-		stringField("profiles.qwen.model_alias", "", "Профиль Qwen", "Псевдоним модели",
-			"Псевдоним модели для новых сессий.", ApplyNewSession),
+		stringField("profiles.qwen.model_alias", "", "Профиль Qwen", "Псевдоним модели по умолчанию",
+			"Псевдоним модели по умолчанию для новых сессий.", ApplyNewSession),
 		stringField("profiles.qwen.command", "", "Профиль Qwen", "Путь к кодеру",
 			"Абсолютный путь к qwen (узел: PATH = каталог пути + сервисный). "+
 				"Пишет install.sh; пусто — command профиля.", ApplyNewSession),

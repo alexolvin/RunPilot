@@ -10,11 +10,12 @@
 import { html } from '../html.js';
 import { useState, useEffect, useRef } from 'preact/hooks';
 import { useStore, actions } from '../store.js';
-import { get, post, qs } from '../api.js';
+import { get, patch, post, qs } from '../api.js';
 import { T } from '../i18n/index.js';
 import { W6 } from '../constants.js';
 import { Dialog } from './dialog.js';
 import { Button } from './button.js';
+import { Icon } from './icon-view.js';
 import { OptionsDropdown } from './options-dropdown.js';
 
 // baseName — последний компонент пути (без учёта символа /).
@@ -78,6 +79,12 @@ export function NewSessionDialog() {
   const [dir, setDir] = useState('');
   // Схема имён моделей v2: имя модели сессии (пусто = глобальный алиас).
   const [model, setModel] = useState('');
+  // v0.3.36: публичные имена сервера (список гарантии) прямо в диалоге —
+  // выбор сервера, чей список правится, + добавление/удаление имён.
+  const [aliasSrv, setAliasSrv] = useState('');
+  const [aliasInput, setAliasInput] = useState('');
+  const [aliasBusy, setAliasBusy] = useState(false);
+  const [aliasErr, setAliasErr] = useState('');
   const [nameUsed, setNameUsed] = useState(false);
   const [dirHistory, setDirHistory] = useState([]);
   const [dirTyped, setDirTyped] = useState(false);
@@ -194,6 +201,42 @@ export function NewSessionDialog() {
       })
       .catch(() => setErr('network'))
       .finally(() => setBusy(false));
+  };
+
+  // v0.3.36: публичные имена сервера. Выбранный сервер — из state; если
+  // имени в сторе уже нет (ресинк/удаление), фолбэк на первый в списке.
+  const aliasServer = s.servers.find((x) => x.name === aliasSrv) || s.servers[0] || null;
+  const aliasNames = aliasServer ? aliasServer.model_aliases || [] : [];
+
+  // saveAliases — полная замена списка (PATCH-семантика: model_aliases != nil
+  // заменяет список целиком). Пустой список = «принимает любое имя» (схема
+  // имён моделей v2). Успех → тост + ресинк стора (dropdown «Модель» и
+  // строка «Эндпоинт» пересобираются из обновлённого стора).
+  const saveAliases = (next) => {
+    if (!aliasServer || aliasBusy) return;
+    setAliasBusy(true); setAliasErr('');
+    patch('/api/v1/servers/' + encodeURIComponent(aliasServer.name), { model_aliases: next })
+      .then((r) => {
+        if (r.ok) {
+          actions.addToast({ kind: 'info', text: T.newSession.aliasSaved });
+          window.__runpilotResync();
+        } else {
+          const d = r.data || {};
+          setAliasErr(d.detail || d.code || ('HTTP ' + r.status));
+        }
+      })
+      .catch(() => setAliasErr('network'))
+      .finally(() => setAliasBusy(false));
+  };
+
+  // addAlias — имя из поля: трим, без дублей (проверка на клиенте; сервер
+  // дополнительно нормализует trimNames).
+  const addAlias = () => {
+    const nm = aliasInput.trim();
+    if (!nm || aliasBusy || !aliasServer) return;
+    if (aliasNames.includes(nm)) { setAliasErr(T.newSession.aliasDup); return; }
+    setAliasInput('');
+    saveAliases(aliasNames.concat([nm]));
   };
 
   // Контексты существующей сессии: UNMANAGED-панели узла с этим именем
@@ -321,6 +364,35 @@ export function NewSessionDialog() {
         onSelect=${(o) => setModel(o === T.session.modelDefault ? '' : o)} />
       <div class="field-hint">${T.newSession.modelApplyHint}</div>
     </div>
+    ${aliasServer ? html`<div class="field">
+      <label>${T.newSession.aliasServer}</label>
+      <select value=${aliasServer.name} onChange=${(e) => { setAliasSrv(e.target.value); setAliasInput(''); setAliasErr(''); }}>
+        ${s.servers.map((x) => html`<option value=${x.name}>${x.name}</option>`)}
+      </select>
+    </div>` : null}
+    ${aliasServer ? html`<div class="field">
+      <label>${T.newSession.aliasList}</label>
+      ${aliasNames.length ? html`<div class="srow-list">
+        ${aliasNames.map((nm) => html`<div class="srow" key=${nm}>
+          <div class="srow-main"><span class="srow-name">${nm}</span></div>
+          <div class="srow-side">
+            <button type="button" class="btn btn--icon" aria-label=${T.newSession.aliasRemove(nm)}
+              disabled=${aliasBusy} onClick=${() => saveAliases(aliasNames.filter((x) => x !== nm))}>
+              <${Icon} name="x" />
+            </button>
+          </div>
+        </div>`)}
+      </div>` : html`<div class="field-hint">${T.newSession.aliasEmpty}</div>`}
+      <div class="api-create">
+        <input value=${aliasInput} placeholder=${T.newSession.aliasPh}
+          onInput=${(e) => setAliasInput(e.target.value)}
+          onKeyDown=${(e) => { if (e.key === 'Enter') addAlias(); }} />
+        <${Button} label=${T.newSession.aliasAdd} icon="plus"
+          disabled=${!aliasInput.trim() || aliasBusy} onClick=${addAlias} />
+      </div>
+      ${aliasErr ? html`<div class="field-err">${aliasErr}</div>` : null}
+      <div class="field-hint field-hint--wrap">${T.newSession.aliasHint}</div>
+    </div>` : null}
     ${endpointNames.length ? html`<div class="field">
       <label>${T.newSession.endpointLabel(endpointNames.join(', '))}</label>
     </div>` : null}
