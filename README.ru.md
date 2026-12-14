@@ -239,11 +239,16 @@ API координатора слушает `:8788` (bind — `coordinator.bind`
   payload}`, без поля `event:` (kind читается из JSON-тела); досылка —
   заголовок `Last-Event-ID`, при отставании клиента — событие `RESYNC`
   (клиент заново берёт `GET /api/v1/state`).
-- `GET /api/v1/notifications` (+ `POST …/{id}/read`, `POST …/read-all`) —
-  уведомления (виды: `PROMPT`, `QUEUE_WAIT`, `EXTERNAL_HOLD`, `CRIT`,
-  `SERVER_DOWN` и др. — канонический список `NotifyKinds`); строка:
-  `{id, key, severity, kind, sid, server, host, title, count, first_ts,
-  last_ts, read_at, resolved_at}`.
+- `GET /api/v1/notifications` (+ `?all=true`, `POST …/{id}/read`,
+  `POST …/read-all`) — центр уведомлений, выводимый из текущего состояния
+  (дедупликация по `key`, авто-закрытие при исчезновении условия); виды:
+  `server_down`, `server_quarantine`, `server_model`, `server_key`,
+  `server_drain`, `server_disabled`, `server_removing`, `session_hold`,
+  `prompt` (панель ждёт разрешения); важность `severity`: `CRIT`, `WARN`,
+  `INFO`. Строка: `{id, key, severity, kind, sid, server, host, title,
+  count, first_ts, last_ts, read_at, resolved_at}`. Верхнерегистровый
+  список видов (`PROMPT`, `QUEUE_WAIT`, `CRIT`…) — это `NotifyKinds` для
+  валидации конфигурации Telegram-алертов, не центр уведомлений.
 - `GET /api/v1/doctor`, `GET /api/v1/meta` — проверки и метаданные.
 
 ### Запись — единственный канал: команды
