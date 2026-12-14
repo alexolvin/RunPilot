@@ -1,0 +1,39 @@
+TZ-GW-001, пункт G3 (вариант (б)) — снятие модальности video с прод-серверов
+2026-12-14 (адреса и имена серверов — в частных записях владельца; здесь
+серверы A и B)
+
+== Контекст
+- Прод-серверы vLLM запущены с лимитом видео 0 на запрос
+  (--limit-mm-per-prompt): медиа-пробы video/many_video дают
+  HTTP 400 «At most 0 video(s) may be provided in one prompt».
+- Пока сервер объявляет ["image","video"], пересечение пула отдаёт внешнему
+  клиенту GET /v1/models modalities ["image","video"] — клиент, отправляющий
+  видео, получает 400 от vLLM уже после принятого запроса.
+
+== Решение
+Владелец 2026-12-14: вариант (б) — снять video из input_modalities прод-
+серверов через API (повторное сохранение существующей модальности, без проб).
+Вариант (а) (поднять vLLM-лимит видео) — в резерве.
+
+== Действие
+  PATCH /api/v1/servers/{A}  {"input_modalities":["image"]}  → HTTP 200
+  PATCH /api/v1/servers/{B}  {"input_modalities":["image"]}  → HTTP 200
+Гейт медиа-проб (mediaProbeAllowed): PASS-пробы нужны только для НОВЫХ
+модальностей; при снятии video новых нет (fresh == []) — пробы не нужны.
+Применение live без рестарта: handleServerPatch → store.UpsertServer →
+applyServerConfig → serverReg.AddOrUpdate + maybePushPoolConfig.
+Идемпотентное повторное сохранение проверено 2026-12-14: оба PATCH
+HTTP 200, InputModalities ["image"], ModelAliases не тронуты.
+
+== Верификация (живые зонды, 2026-12-14)
+GET /api/v1/servers/{name}: A — InputModalities ["image"];
+                            B — InputModalities ["image"]
+GET :8787/v1/models (внешний клиент; список моделей без ключа):
+{"object":"list","data":[{"id":"Qwen/Qwen4-35B-A3B (RP)","object":"model","created":1797243176,"owned_by":"runpilot","modalities":["image"]}]}
+
+== Остаток / резерв
+- Видео на НОВЫХ серверах по-прежнему блокируется гейтом New-модальностей:
+  при лимите vLLM 0 пробы video/many_video дают FAIL «At most 0 video(s)»,
+  PATCH с video → 400 MODALITY_NO_PASS.
+- Возврат video на прод-серверы — только после варианта (а) (поднять
+  --limit-mm-per-prompt для видео в vLLM) и PASS проб video/many_video.
