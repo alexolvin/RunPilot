@@ -515,6 +515,9 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/v1/servers/probe", s.handleServerProbe)
 	// W15: медиа-пробы (P-image/P-video/P-many-*) через шлюз (аренда пин-сервера).
 	mux.HandleFunc("POST /api/v1/servers/{name}/media-probe", s.handleMediaProbe)
+	// Фаза 1 объединения: управление моделью сервера скриптом vllm (узел).
+	mux.HandleFunc("GET /api/v1/servers/{name}/vllm", s.serverVllmStatus)
+	mux.HandleFunc("POST /api/v1/servers/{name}/vllm", s.serverVllmControl)
 	mux.HandleFunc("GET /api/v1/servers_flaps", s.handleServerFlaps)
 	mux.HandleFunc("GET /api/v1/servers/{name}", s.handleServerGet)
 	mux.HandleFunc("PATCH /api/v1/servers/{name}", s.handleServerPatch)

@@ -1,0 +1,125 @@
+package api
+
+// Управление моделью сервера скриптом vllm (фаза 1 объединения RunPilot и
+// скрипта vllm, владелец 2026-12-14): координатор сам скрипт не трогает —
+// команда KindVllmControl уходит узлу на машине сервера (узлы RunPilot стоят
+// на обеих GPU-серверах), узел исполняет фиксированные команды
+// /usr/local/bin/vllm (раздел 10 ТЗ — без оболочки; аргументы валидируются
+// на узле). Шлюз-прокси уже следит за сменой профиля через
+// state/internal_model — фаза 1 даёт только плоскость управления; сквозное
+// переключение из UI — фаза 4.
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+
+	"runpilot/internal/config"
+	"runpilot/internal/proto"
+)
+
+// serverVllmStatus — GET /api/v1/servers/{name}/vllm: профили config.yaml
+// узла, активный профиль, вывод скрипта status.
+func (s *Server) serverVllmStatus(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	c, err := s.store.GetServer(name)
+	if err != nil {
+		httpError(w, http.StatusNotFound, "NOT_FOUND", "нет сервера")
+		return
+	}
+	rep, err := s.dispatchVllm(r.Context(), c, "status", "", 0)
+	if err != nil {
+		httpError(w, http.StatusBadGateway, "NODE_UNREACHABLE", err.Error())
+		return
+	}
+	if rep.Result != proto.ResVllmOK {
+		httpError(w, http.StatusBadGateway, "VLLM_FAILED", rep.Detail)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{
+		"server":   name,
+		"profiles": rep.VllmProfiles,
+		"active":   rep.VllmActive,
+		"status":   rep.VllmStatus,
+	})
+}
+
+// serverVllmControl — POST /api/v1/servers/{name}/vllm: действие
+// {"action": "start"|"stop"|"autostop", "profile": "...", "minutes": N}.
+// start/stop — только без активных ходов (иначе оборвём сессию на середине
+// модели — 409 SERVER_BUSY); autostop разрешён всегда (запросы не трогает).
+func (s *Server) serverVllmControl(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	var body struct {
+		Action  string `json:"action"`
+		Profile string `json:"profile"`
+		Minutes int    `json:"minutes"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		httpError(w, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		return
+	}
+	switch body.Action {
+	case "start", "stop", "autostop":
+	default:
+		httpError(w, http.StatusBadRequest, "BAD_ACTION", "action=start|stop|autostop")
+		return
+	}
+	if body.Action == "start" && body.Profile == "" {
+		httpError(w, http.StatusBadRequest, "BAD_PROFILE",
+			"нужен профиль: {\"action\":\"start\",\"profile\":\"...\"}")
+		return
+	}
+	if body.Action == "autostop" &&
+		(body.Minutes < 0 || body.Minutes > vllmMaxAutostopMin) {
+		httpError(w, http.StatusBadRequest, "BAD_MINUTES",
+			"минуты autostop вне диапазона 0..1440")
+		return
+	}
+	c, err := s.store.GetServer(name)
+	if err != nil {
+		httpError(w, http.StatusNotFound, "NOT_FOUND", "нет сервера")
+		return
+	}
+	if body.Action != "autostop" && s.serverUsed(name) > 0 {
+		httpError(w, http.StatusConflict, "SERVER_BUSY",
+			"на сервере активные ходы: дождитесь завершения или снимите ходы")
+		return
+	}
+	rep, err := s.dispatchVllm(r.Context(), c, body.Action, body.Profile, body.Minutes)
+	if err != nil {
+		httpError(w, http.StatusBadGateway, "NODE_UNREACHABLE", err.Error())
+		return
+	}
+	if rep.Result != proto.ResVllmOK {
+		httpError(w, http.StatusBadGateway, "VLLM_FAILED", rep.Detail)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{
+		"server": name, "action": body.Action,
+		"result": rep.Result, "detail": rep.Detail,
+	})
+}
+
+// dispatchVllm — команда KindVllmControl узлу сервера. Разрешение узла —
+// gpuNodeFor (телеметрия GPU-сервера, иначе HostIP апстрима): узел стоит на
+// машине GPU-сервера — тот же источник, что и для ограничения мощности.
+// Таймаут: start/stop — перезагрузка модели (узел держит до 240 с),
+// status/autostop — быстрые.
+func (s *Server) dispatchVllm(ctx context.Context, c config.Server,
+	action, profile string, minutes int) (proto.Msg, error) {
+	nodeID, ok := s.gpuNodeFor(c)
+	if !ok {
+		return proto.Msg{}, fmt.Errorf("узел сервера %s не найден", c.Name)
+	}
+	m := proto.New(proto.KindVllmControl)
+	m.VllmAction, m.VllmProfile, m.VllmMinutes = action, profile, minutes
+	d := vllmTimeoutLong
+	if action == "status" || action == "autostop" {
+		d = vllmTimeoutShort
+	}
+	return s.dispatchToNodeTimeout(ctx, nodeID, m, d)
+}

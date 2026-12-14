@@ -94,6 +94,11 @@ type Reply struct {
 	// Home — домашний каталог пользователя узла (ответ list_dirs).
 	Home       string
 	TurnReport *proto.TurnReport
+	// vllm_control (фаза 1): ответ действия status — профили, активный
+	// профиль, вывод скрипта status.
+	VllmProfiles []string
+	VllmActive   string
+	VllmStatus   string
 }
 
 func (r Reply) msg() proto.Msg {
@@ -103,6 +108,9 @@ func (r Reply) msg() proto.Msg {
 	m.ProjectRoots = r.Roots
 	m.Home = r.Home
 	m.TurnReport = r.TurnReport
+	m.VllmProfiles = r.VllmProfiles
+	m.VllmActive = r.VllmActive
+	m.VllmStatus = r.VllmStatus
 	return m
 }
 

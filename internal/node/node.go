@@ -622,6 +622,8 @@ func (n *Node) Handle(ctx context.Context, m proto.Msg) (*Reply, error) {
 		return n.killCoderPane(ctx, m)
 	case proto.KindGPUPowerLimit:
 		return n.gpuPowerLimit(ctx, m)
+	case proto.KindVllmControl:
+		return n.vllmControl(ctx, m)
 	case proto.KindTurnReport:
 		return n.turnReport(ctx, m)
 	case proto.KindReadReportFile:

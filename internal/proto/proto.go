@@ -66,6 +66,11 @@ const (
 	// мощности GPU (Detail — текст ошибки nvidia-smi при отклонении).
 	ResGPUPowerSet    = "GPU_POWER_SET"
 	ResGPUPowerFailed = "GPU_POWER_FAILED"
+
+	// vllm_control (фаза 1): узел выполнил команду скрипта vllm / отклонил
+	// (Detail — текст ошибки скрипта при отклонении).
+	ResVllmOK     = "VLLM_OK"
+	ResVllmFailed = "VLLM_FAILED"
 )
 
 // TestSessionPrefixes — префиксы имён тестовых сессий (единый источник).
@@ -134,6 +139,12 @@ const (
 	// gpu_power_limit (v0.3.30): ограничение мощности GPU на машине сервера —
 	// nvidia-smi запускается узлом (карты живут не на координаторе).
 	KindGPUPowerLimit Kind = "gpu_power_limit"
+	// vllm_control (фаза 1 объединения RunPilot и скрипта vllm, владелец
+	// 2026-12-14): узел управляет моделью сервера скриптом
+	// /usr/local/bin/vllm (профили, старт/стоп, autostop, статус). Профиль
+	// узел валидирует по локальному config.yaml, минуты autostop — диапазоном:
+	// аргументы не берутся с координатора как есть (раздел 10 ТЗ).
+	KindVllmControl Kind = "vllm_control"
 
 	// Связь с оркестратором (ТЗ Relay, раздел 2). turn_report — разобранный
 	// последний ход; read_report_file — содержимое .md-файла сессии.
@@ -156,7 +167,7 @@ var AllKinds = map[Kind]bool{
 	KindKillProcess: true, KindListDirs: true, KindCheckSettings: true,
 	KindUpdate: true, KindUninstall: true,
 	KindConfig: true, KindExecRoots: true, KindAdopt: true,
-	KindKillCoderPane: true, KindGPUPowerLimit: true,
+	KindKillCoderPane: true, KindGPUPowerLimit: true, KindVllmControl: true,
 	KindTurnReport: true, KindReadReportFile: true, KindDialogAnswer: true,
 }
 
@@ -209,6 +220,17 @@ type Msg struct {
 	// gpu_power_limit (v0.3.30): ватты ограничения мощности; 0 — сброс
 	// к дефолтным лимитам карт (узел опрашивает их и применяет покарточно).
 	GPUPowerWatts int `json:"gpu_power_watts,omitempty"`
+
+	// vllm_control (фаза 1): действие (status/start/stop/autostop), профиль
+	// для start, минуты простоя autostop (0 — выключить). Ответ узла
+	// (status): VllmProfiles — профили config.yaml, VllmActive — активный,
+	// VllmStatus — вывод скрипта status.
+	VllmAction   string   `json:"vllm_action,omitempty"`
+	VllmProfile  string   `json:"vllm_profile,omitempty"`
+	VllmMinutes  int      `json:"vllm_minutes,omitempty"`
+	VllmProfiles []string `json:"vllm_profiles,omitempty"`
+	VllmActive   string   `json:"vllm_active,omitempty"`
+	VllmStatus   string   `json:"vllm_status,omitempty"`
 
 	// proxy_load (v0.3.0 этап 3 / v0.3.1): нагрузка прокси из /metrics.
 	// InFlight — vllm:num_requests_running; External — vllm:num_requests_waiting.

@@ -73,6 +73,16 @@ const (
 	// gpuPowerTimeout — таймаут команды nvidia-smi -pl (ограничение мощности GPU).
 	gpuPowerTimeout = 5 * time.Second
 
+	// vllmTimeoutShort / vllmTimeoutLong — таймауты команд vllm-управления
+	// (фаза 1 объединения): status/autostop — быстрые; start/stop —
+	// перезагрузка модели (docker compose up), узел держит до 240 с
+	// (internal/node/vllm.go) — координатор ждёт дольше узла.
+	vllmTimeoutShort = 40 * time.Second
+	vllmTimeoutLong  = 250 * time.Second
+	// vllmMaxAutostopMin — потолок минут autostop (сутки): зеркало узлового
+	// потолка (internal/node/consts.go), граница проверяется на API (400).
+	vllmMaxAutostopMin = 1440
+
 	// adoptOpTimeout — ожидание adopt (8.3 X1): таймаут выхода кодера на
 	// узле (20 с) + запас на respawn-pane и set-option.
 	adoptOpTimeout = 60 * time.Second

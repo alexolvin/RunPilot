@@ -1,0 +1,197 @@
+package node
+
+// Управление моделью сервера скриптом vllm (фаза 1 объединения RunPilot и
+// скрипта vllm, владелец 2026-12-14): координатор шлёт KindVllmControl, узел
+// исполняет фиксированные команды /usr/local/bin/vllm (раздел 10 ТЗ — без
+// оболочки): профиль start валидируется по локальному /opt/vllm/config.yaml,
+// минуты autostop — диапазоном, action — списком действий. Данные координатора
+// не попадают в аргументы как есть.
+//
+// Скрипт и конфиг живут на машине сервера (узлы RunPilot стоят на обеих
+// серверах и входят в группу docker — start/stop/status работают без sudo);
+// autostop требует root: повтор через sudo -n по прецеденту nvidia-smi
+// (gpu.go) — узкое sudoers-правило на машине с картами.
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+
+	"runpilot/internal/proto"
+)
+
+// Пути vllm-управления (переменные — подмена в тестах; таймауты и потолок
+// autostop — константы internal/node/consts.go, таблица R2).
+var (
+	vllmScript     = "/usr/local/bin/vllm"
+	vllmAutostop   = "/opt/club3090-local/vllm-autostop"
+	vllmConfigPath = "/opt/vllm/config.yaml"
+	vllmStateDir   = "/opt/vllm/state"
+)
+
+// vllmProfiles — имена профилей из config.yaml узла. Разбор через дерево
+// yaml.Node: конфиг сервера содержит дублирующийся ключ профиля (python-yaml
+// на сервере берёт последний — узел не должен на этом падать), обход узлов
+// собирает ключи без ошибки дублей; повторные имена отсеиваются (список для
+// UI — без дублей).
+func vllmProfiles() ([]string, error) {
+	data, err := os.ReadFile(vllmConfigPath)
+	if err != nil {
+		return nil, err
+	}
+	var doc yaml.Node
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return nil, err
+	}
+	root := &doc
+	if root.Kind == yaml.DocumentNode && len(root.Content) > 0 {
+		root = root.Content[0]
+	}
+	var names []string
+	seen := map[string]bool{}
+	for i := 0; i+1 < len(root.Content); i += yamlPairStep {
+		if root.Content[i].Value != "profiles" {
+			continue
+		}
+		prof := root.Content[i+1]
+		for j := 0; j+1 < len(prof.Content); j += yamlPairStep {
+			name := strings.TrimSpace(prof.Content[j].Value)
+			if name != "" && !seen[name] {
+				seen[name] = true
+				names = append(names, name)
+			}
+		}
+	}
+	sort.Strings(names)
+	return names, nil
+}
+
+// vllmActiveProfile — активный профиль узла (файл state/default, пишет
+// скрипт start); "" — файла нет (скрипт ещё не запускался).
+func vllmActiveProfile() string {
+	data, err := os.ReadFile(filepath.Join(vllmStateDir, "default"))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(data))
+}
+
+// vllmControl — команда координатора KindVllmControl (фаза 1): status —
+// профили+активный+вывод скрипта status; start/stop — переключение модели
+// (простой = перезагрузка модели); autostop — автовыключение машины при
+// простое (0 — выключить). Отказ — VLLM_FAILED с текстом в Detail.
+func (n *Node) vllmControl(ctx context.Context, m proto.Msg) (*Reply, error) {
+	rep, err := n.vllmAction(ctx, m)
+	if rep != nil {
+		rep.CmdID = m.CmdID
+	}
+	return rep, err
+}
+
+func (n *Node) vllmAction(ctx context.Context, m proto.Msg) (*Reply, error) {
+	switch m.VllmAction {
+	case "status":
+		return n.vllmStatus(ctx)
+	case "start":
+		return n.vllmStart(ctx, m.VllmProfile)
+	case "stop":
+		return n.vllmStop(ctx)
+	case "autostop":
+		return n.vllmAutostop(ctx, m.VllmMinutes)
+	default:
+		return &Reply{Result: proto.ResVllmFailed,
+			Detail: "неизвестное действие: " + m.VllmAction}, nil
+	}
+}
+
+// vllmStatus — профили и активный профиль из файлов узла + вывод скрипта
+// status (контейнер, gate, порт).
+func (n *Node) vllmStatus(ctx context.Context) (*Reply, error) {
+	cctx, cancel := context.WithTimeout(ctx, vllmTimeoutShort)
+	defer cancel()
+	profiles, err := vllmProfiles()
+	if err != nil {
+		return &Reply{Result: proto.ResVllmFailed, Detail: err.Error()}, nil
+	}
+	out, err := n.ex.Output(cctx, vllmScript, "status")
+	if err != nil {
+		return &Reply{Result: proto.ResVllmFailed,
+			Detail: execDetail(out, err)}, nil
+	}
+	return &Reply{Result: proto.ResVllmOK,
+		VllmProfiles: profiles,
+		VllmActive:   vllmActiveProfile(),
+		VllmStatus:   strings.TrimSpace(string(out))}, nil
+}
+
+// vllmStart — запустить профиль скрипта (профиль сверяется с config.yaml
+// узла: неизвестный — отказ, вызова скрипта нет).
+func (n *Node) vllmStart(ctx context.Context, profile string) (*Reply, error) {
+	profiles, err := vllmProfiles()
+	if err != nil {
+		return &Reply{Result: proto.ResVllmFailed, Detail: err.Error()}, nil
+	}
+	known := false
+	for _, p := range profiles {
+		if p == profile {
+			known = true
+			break
+		}
+	}
+	if !known {
+		return &Reply{Result: proto.ResVllmFailed,
+			Detail: "профиль не найден в config.yaml узла: " + profile}, nil
+	}
+	cctx, cancel := context.WithTimeout(ctx, vllmTimeoutLong)
+	defer cancel()
+	out, err := n.ex.Output(cctx, vllmScript, "start", profile)
+	if err != nil {
+		return &Reply{Result: proto.ResVllmFailed, Detail: execDetail(out, err)}, nil
+	}
+	return &Reply{Result: proto.ResVllmOK}, nil
+}
+
+// vllmStop — остановить vLLM и освободить порт скриптом stop.
+func (n *Node) vllmStop(ctx context.Context) (*Reply, error) {
+	cctx, cancel := context.WithTimeout(ctx, vllmTimeoutLong)
+	defer cancel()
+	out, err := n.ex.Output(cctx, vllmScript, "stop")
+	if err != nil {
+		return &Reply{Result: proto.ResVllmFailed, Detail: execDetail(out, err)}, nil
+	}
+	return &Reply{Result: proto.ResVllmOK}, nil
+}
+
+// vllmAutostop — автовыключение машины при простое (минуты; 0 — выключить).
+// Скрипт vllm-autostop сам вызывает sudo внутри: узел пробует прямой вызов,
+// при отказе повторяет через sudo -n (обе причины — в Detail при двойном
+// отказе, прецедент gpu.go).
+func (n *Node) vllmAutostop(ctx context.Context, minutes int) (*Reply, error) {
+	arg := "off"
+	if minutes != 0 {
+		if minutes < 0 || minutes > vllmMaxAutostopMin {
+			return &Reply{Result: proto.ResVllmFailed,
+				Detail: "минуты autostop вне диапазона 0.." +
+					strconv.Itoa(vllmMaxAutostopMin)}, nil
+		}
+		arg = strconv.Itoa(minutes)
+	}
+	cctx, cancel := context.WithTimeout(ctx, vllmTimeoutShort)
+	defer cancel()
+	out, err := n.ex.Output(cctx, vllmAutostop, arg)
+	if err == nil {
+		return &Reply{Result: proto.ResVllmOK}, nil
+	}
+	detail := execDetail(out, err)
+	sout, serr := n.ex.Output(cctx, "sudo", append([]string{"-n", vllmAutostop}, arg)...)
+	if serr == nil {
+		return &Reply{Result: proto.ResVllmOK}, nil
+	}
+	return &Reply{Result: proto.ResVllmFailed,
+		Detail: detail + "; sudo -n: " + execDetail(sout, serr)}, nil
+}

@@ -144,6 +144,20 @@ const (
 	captureFailMax = 3
 )
 
+// vllm (фаза 1 объединения RunPilot и скрипта vllm): таймауты команд
+// /usr/local/bin/vllm и потолок минут autostop. Пути скрипта/конфига —
+// переменные пакета (internal/node/vllm.go): подмена в тестах.
+const (
+	// vllmTimeoutShort — status/autostop: быстрые команды.
+	vllmTimeoutShort = 30 * time.Second
+	// vllmTimeoutLong — start/stop: перезагрузка модели (docker compose up).
+	vllmTimeoutLong = 240 * time.Second
+	// vllmMaxAutostopMin — потолок минут autostop (сутки).
+	vllmMaxAutostopMin = 1440
+	// yamlPairStep — шаг обхода дерева yaml.Node (пара ключ-значение).
+	yamlPairStep = 2
+)
+
 // proxy_load (v0.3.0 этап 3 / v0.3.1): узел читает у прокси /metrics и
 // access.log. proxyTailBytes — сколько байтов хвоста лога читаем за цикл;
 // proxyWindowDefaultSec — окно, если node.proxy_window_sec не задано;

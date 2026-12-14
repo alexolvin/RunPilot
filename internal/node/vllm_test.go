@@ -1,0 +1,299 @@
+package node
+
+// vllm_control (фаза 1 объединения RunPilot и скрипта vllm): узел исполняет
+// фиксированные команды /usr/local/bin/vllm. Пути подменяются переменными
+// пакета; конфиг — временный файл с ДУБЛИРУЮЩИМСЯ ключом профиля (особенность
+// прод-конфига: python-yaml берёт последний — узел не должен на этом падать).
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"runpilot/internal/proto"
+)
+
+// vllmConfigFixture — config.yaml с дублем ключа qwen4-35b (как на проде).
+const vllmConfigFixture = `defaults:
+  image: vllm/vllm-openai:v0.30.0
+  port: 8005
+profiles:
+  qwen4-35b:
+    model: /models/a
+  qwen4-35b-u:
+    model: /models/b
+  qwen4-35b:
+    model: /models/c
+`
+
+// vllmTestEnv — временные config.yaml + state/; переменные пакета
+// подменяются с восстановлением (t.Cleanup).
+func vllmTestEnv(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	cfg := filepath.Join(dir, "config.yaml")
+	if err := os.WriteFile(cfg, []byte(vllmConfigFixture), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	state := filepath.Join(dir, "state")
+	if err := os.MkdirAll(state, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	oldCfg, oldState := vllmConfigPath, vllmStateDir
+	vllmConfigPath, vllmStateDir = cfg, state
+	t.Cleanup(func() { vllmConfigPath, vllmStateDir = oldCfg, oldState })
+}
+
+// status — профили (сортировка, без дублей), активный профиль из state/default,
+// вывод скрипта status; CmdID проставляется в ответ.
+func TestNodeVllmStatus(t *testing.T) {
+	vllmTestEnv(t)
+	if err := os.WriteFile(filepath.Join(vllmStateDir, "default"),
+		[]byte("qwen4-35b\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ex := &fakeExec{}
+	ex.respond = func(name string, args ...string) (string, error) {
+		return "active model: model\nport 8005\n", nil
+	}
+	n := newTestNode(t, ex)
+	m := proto.New(proto.KindVllmControl)
+	m.CmdID, m.VllmAction = "v1", "status"
+	rep, err := n.Handle(context.Background(), m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.CmdID != "v1" {
+		t.Fatalf("CmdID = %q, хочу v1", rep.CmdID)
+	}
+	if rep.Result != proto.ResVllmOK {
+		t.Fatalf("result = %s, хочу VLLM_OK", rep.Result)
+	}
+	if got := strings.Join(rep.VllmProfiles, ","); got != "qwen4-35b,qwen4-35b-u" {
+		t.Fatalf("profiles = %q, хочу сортировку без дублей", got)
+	}
+	if rep.VllmActive != "qwen4-35b" {
+		t.Fatalf("active = %q, хочу qwen4-35b", rep.VllmActive)
+	}
+	if !strings.Contains(rep.VllmStatus, "8005") {
+		t.Fatalf("status = %q, хочу вывод скрипта", rep.VllmStatus)
+	}
+	if !ex.callContains("/usr/local/bin/vllm", "status") {
+		t.Fatalf("нет вызова vllm status: %+v", ex.calls)
+	}
+}
+
+// state/default нет (скрипт ещё не запускался) — active пустой, статус есть.
+func TestNodeVllmStatusNoState(t *testing.T) {
+	vllmTestEnv(t)
+	ex := &fakeExec{}
+	n := newTestNode(t, ex)
+	m := proto.New(proto.KindVllmControl)
+	m.CmdID, m.VllmAction = "v2", "status"
+	rep, err := n.Handle(context.Background(), m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Result != proto.ResVllmOK || rep.VllmActive != "" {
+		t.Fatalf("reply = %+v, хочу VLLM_OK + пустой active", rep)
+	}
+}
+
+// start неизвестного профиля — отказ БЕЗ вызова скрипта (защита от опечатки
+// в имени: скрипт не должен получать произвольное имя профиля).
+func TestNodeVllmStartUnknownProfile(t *testing.T) {
+	vllmTestEnv(t)
+	ex := &fakeExec{}
+	n := newTestNode(t, ex)
+	m := proto.New(proto.KindVllmControl)
+	m.CmdID, m.VllmAction, m.VllmProfile = "v3", "start", "nope"
+	rep, err := n.Handle(context.Background(), m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Result != proto.ResVllmFailed || !strings.Contains(rep.Detail, "профиль не найден") {
+		t.Fatalf("reply = %+v, хочу VLLM_FAILED + причину", rep)
+	}
+	if ex.callCount("/usr/local/bin/vllm") != 0 {
+		t.Fatalf("скрипт не должен вызываться: %+v", ex.calls)
+	}
+}
+
+// start известного профиля — вызов vllm start <профиль>, VLLM_OK.
+func TestNodeVllmStartOK(t *testing.T) {
+	vllmTestEnv(t)
+	ex := &fakeExec{}
+	n := newTestNode(t, ex)
+	m := proto.New(proto.KindVllmControl)
+	m.CmdID, m.VllmAction, m.VllmProfile = "v4", "start", "qwen4-35b-u"
+	rep, err := n.Handle(context.Background(), m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Result != proto.ResVllmOK {
+		t.Fatalf("result = %s, хочу VLLM_OK", rep.Result)
+	}
+	if !ex.callContains("/usr/local/bin/vllm", "start", "qwen4-35b-u") {
+		t.Fatalf("нет вызова vllm start qwen4-35b-u: %+v", ex.calls)
+	}
+}
+
+// Ошибка скрипта start — VLLM_FAILED с текстом в Detail.
+func TestNodeVllmStartFailed(t *testing.T) {
+	vllmTestEnv(t)
+	ex := &fakeExec{}
+	ex.respond = func(name string, args ...string) (string, error) {
+		return "", errors.New("docker compose up: exit 1")
+	}
+	n := newTestNode(t, ex)
+	m := proto.New(proto.KindVllmControl)
+	m.CmdID, m.VllmAction, m.VllmProfile = "v5", "start", "qwen4-35b"
+	rep, err := n.Handle(context.Background(), m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Result != proto.ResVllmFailed || !strings.Contains(rep.Detail, "exit 1") {
+		t.Fatalf("reply = %+v, хочу VLLM_FAILED + Detail", rep)
+	}
+}
+
+// stop — вызов vllm stop, VLLM_OK; ошибка — VLLM_FAILED.
+func TestNodeVllmStop(t *testing.T) {
+	vllmTestEnv(t)
+	ex := &fakeExec{}
+	n := newTestNode(t, ex)
+	m := proto.New(proto.KindVllmControl)
+	m.CmdID, m.VllmAction = "v6", "stop"
+	rep, err := n.Handle(context.Background(), m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Result != proto.ResVllmOK {
+		t.Fatalf("result = %s, хочу VLLM_OK", rep.Result)
+	}
+	if !ex.callContains("/usr/local/bin/vllm", "stop") {
+		t.Fatalf("нет вызова vllm stop: %+v", ex.calls)
+	}
+	ex2 := &fakeExec{}
+	ex2.respond = func(name string, args ...string) (string, error) {
+		return "", errors.New("no container")
+	}
+	n2 := newTestNode(t, ex2)
+	m.CmdID = "v7"
+	rep, err = n2.Handle(context.Background(), m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Result != proto.ResVllmFailed || !strings.Contains(rep.Detail, "no container") {
+		t.Fatalf("reply = %+v, хочу VLLM_FAILED + Detail", rep)
+	}
+}
+
+// autostop: минуты → аргумент скрипта; 0 → off; VLLM_OK.
+func TestNodeVllmAutostop(t *testing.T) {
+	ex := &fakeExec{}
+	n := newTestNode(t, ex)
+	m := proto.New(proto.KindVllmControl)
+	m.CmdID, m.VllmAction, m.VllmMinutes = "v8", "autostop", 30
+	rep, err := n.Handle(context.Background(), m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Result != proto.ResVllmOK {
+		t.Fatalf("result = %s, хочу VLLM_OK", rep.Result)
+	}
+	if !ex.callContains("vllm-autostop", "30") {
+		t.Fatalf("нет вызова vllm-autostop 30: %+v", ex.calls)
+	}
+	m.CmdID, m.VllmMinutes = "v9", 0
+	rep, err = n.Handle(context.Background(), m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Result != proto.ResVllmOK || !ex.callContains("vllm-autostop", "off") {
+		t.Fatalf("minutes=0: reply = %+v, вызов off не найден: %+v", rep, ex.calls)
+	}
+}
+
+// минуты вне диапазона 0..1440 — отказ без вызова скрипта.
+func TestNodeVllmAutostopOutOfRange(t *testing.T) {
+	ex := &fakeExec{}
+	n := newTestNode(t, ex)
+	for _, minutes := range []int{-1, 1441} {
+		m := proto.New(proto.KindVllmControl)
+		m.CmdID, m.VllmAction, m.VllmMinutes = "v10", "autostop", minutes
+		rep, err := n.Handle(context.Background(), m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rep.Result != proto.ResVllmFailed || !strings.Contains(rep.Detail, "диапазона") {
+			t.Fatalf("minutes=%d: reply = %+v, хочу VLLM_FAILED + диапазон", minutes, rep)
+		}
+	}
+	if ex.callCount("vllm-autostop") != 0 {
+		t.Fatalf("скрипт не должен вызываться: %+v", ex.calls)
+	}
+}
+
+// autostop требует root: при отказе прямого вызова — повтор через sudo -n
+// (прецедент gpu.go); sudo прошёл — VLLM_OK.
+func TestNodeVllmAutostopSudoFallback(t *testing.T) {
+	ex := &fakeExec{}
+	ex.respond = func(name string, args ...string) (string, error) {
+		if name == "sudo" {
+			return "", nil
+		}
+		return "", errors.New("permission denied")
+	}
+	n := newTestNode(t, ex)
+	m := proto.New(proto.KindVllmControl)
+	m.CmdID, m.VllmAction, m.VllmMinutes = "v11", "autostop", 15
+	rep, err := n.Handle(context.Background(), m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Result != proto.ResVllmOK {
+		t.Fatalf("result = %s, хочу VLLM_OK (через sudo)", rep.Result)
+	}
+	if !ex.callContains("sudo", "-n", "vllm-autostop", "15") {
+		t.Fatalf("нет вызова sudo -n vllm-autostop 15: %+v", ex.calls)
+	}
+}
+
+// Отказали оба вызова — Detail содержит причину каждого.
+func TestNodeVllmAutostopBothFailed(t *testing.T) {
+	ex := &fakeExec{}
+	ex.respond = func(name string, args ...string) (string, error) {
+		return "", errors.New("permission denied")
+	}
+	n := newTestNode(t, ex)
+	m := proto.New(proto.KindVllmControl)
+	m.CmdID, m.VllmAction, m.VllmMinutes = "v12", "autostop", 15
+	rep, err := n.Handle(context.Background(), m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Result != proto.ResVllmFailed ||
+		!strings.Contains(rep.Detail, "permission denied") ||
+		!strings.Contains(rep.Detail, "sudo -n") {
+		t.Fatalf("reply = %+v, хочу причины обоих вызовов", rep)
+	}
+}
+
+// Неизвестное действие — VLLM_FAILED с именем действия.
+func TestNodeVllmUnknownAction(t *testing.T) {
+	ex := &fakeExec{}
+	n := newTestNode(t, ex)
+	m := proto.New(proto.KindVllmControl)
+	m.CmdID, m.VllmAction = "v13", "reload"
+	rep, err := n.Handle(context.Background(), m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Result != proto.ResVllmFailed || !strings.Contains(rep.Detail, "reload") {
+		t.Fatalf("reply = %+v, хочу VLLM_FAILED + имя действия", rep)
+	}
+}
