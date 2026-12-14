@@ -338,7 +338,7 @@ export function SessionPage() {
   // v0.3.8 задача 2: перезапуск кодера (диалог: сохранить контекст / заново).
   const doRestart = (fresh) => {
     setRestartBusy(true);
-    post(`/api/v1/sessions/${encodeURIComponent(sid)}/restart-agent`, { fresh })
+    post(`/api/v1/sessions/${encodeURIComponent(sid)}/restart`, { fresh })
       .then((r) => {
         if (r.ok) {
           actions.addToast({ kind: 'info', text: T.session.restartDone });
