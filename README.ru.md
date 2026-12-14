@@ -200,9 +200,80 @@ profiles:
 
 Секции: **Сессии**, **Очередь**, **Серверы**, **Узлы**, **Журнал**,
 **Мониторинг**, **Уведомления**, **Настройки**. В карточке сессии — живой
-экран панели, статус, активная аренда и **инлайн-терминал** для прямого ввода.
+экран панели (чтение), статус, активная аренда и команда подключения к
+панели; интерактивный терминал в UI пока не реализован.
 UI раздаёт координатор и защищён операторским токеном; рассчитан на доступ из
 частной сети (например, через `tailscale serve`).
+
+## API-контракт для внешнего клиента
+
+API координатора слушает `:8788` (bind — `coordinator.bind`; доступ
+ограничен `coordinator.allow_cidrs`, например петля и CGNAT tailscale
+`100.64.0.0/10`). Аутентификация — заголовок
+`Authorization: Bearer $RUNPILOT_TOKEN` (операторский токен выдаётся
+внешне, эндпоинта выдачи/проверки токена нет); неверный или отсутствующий
+токен — `401`. Веб-UI (:8790) принимает тот же токен только на входе
+(`POST /web/login`), далее — cookie.
+
+### Чтение
+
+- `GET /api/v1/state` — полный срез: `mode`, `sessions[]`, `panes`,
+  `nodes`, `servers`, `gateway`, `unmanaged`, `active_leases`.
+  - `sessions[]` — `SID`, `Name`, `State` (`IDLE`, `RUNNING`, `QUEUED`,
+    `DISPATCHING`, `DETACHED`, `HOLD`, `GONE`), `StateChangedAt`,
+    `LastTurnEnd` (нулевое значение = хода ещё не было), `Model`,
+    `queue_position`, `server`, `rule`, `actions[]` (`{id, enabled, reason}`);
+  - `panes` — снимки панелей; состояние `PROMPT` = неотвеченный вопрос
+    агента (`ask_user_question`).
+- `GET /api/v1/sessions` (+ `?all=true`) — список сессий.
+- `GET /api/v1/sessions/{t}/peek?n=40` — хвост экрана панели агента,
+  `text/plain` (только чтение).
+- `GET /api/v1/sessions/{t}/why` — почему сессия в текущем состоянии.
+- `GET /api/v1/queue` — очередь;
+  `GET /api/v1/journal?kind=events|turns|audit&cursor=&limit=&format=csv`
+  — журнал по id-курору (`kind` по умолчанию `events`, `format=csv` —
+  выгрузка); ответ `{kind, rows[], next_cursor, page_size}`, `next_cursor`
+  `0` = страниц больше нет; строка события: `{id, ts, kind, sid, server,
+  payload}` (ход: `{id, ts, session, servers, outcome, dur_sec, requests}`);
+  `GET /api/v1/events` — SSE-поток событий: кадр `{kind, sid, server, ts,
+  payload}`, без поля `event:` (kind читается из JSON-тела); досылка —
+  заголовок `Last-Event-ID`, при отставании клиента — событие `RESYNC`
+  (клиент заново берёт `GET /api/v1/state`).
+- `GET /api/v1/notifications` (+ `POST …/{id}/read`, `POST …/read-all`) —
+  уведомления (виды: `PROMPT`, `QUEUE_WAIT`, `EXTERNAL_HOLD`, `CRIT`,
+  `SERVER_DOWN` и др. — канонический список `NotifyKinds`); строка:
+  `{id, key, severity, kind, sid, server, host, title, count, first_ts,
+  last_ts, read_at, resolved_at}`.
+- `GET /api/v1/doctor`, `GET /api/v1/meta` — проверки и метаданные.
+
+### Запись — единственный канал: команды
+
+`POST /api/v1/command`, тело `{"line": "/<команда> <аргументы…>"}`; ведущий
+слеш обязателен (без него `400 BAD_COMMAND`), неизвестная команда —
+`404 UNKNOWN_COMMAND`; ответ — `Outcome {code, text, details}`. Полный
+список команд и подсказки —
+`GET /api/v1/command/complete?line=…`; среди них `approve <t> <variant>` —
+ответ на вопрос агента, `hold`/`unhold`/`cancel`/`close` — управление
+сессией. Свободный многострочный текст сессиям через API не отправляется:
+аварийный канал — `tmux send-keys` на узле.
+
+```bash
+curl -H "Authorization: Bearer $RUNPILOT_TOKEN" http://<host>:8788/api/v1/state
+curl -H "Authorization: Bearer $RUNPILOT_TOKEN" \
+  "http://<host>:8788/api/v1/sessions/<sid>/peek?n=40"
+curl -X POST -H "Authorization: Bearer $RUNPILOT_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"line": "/approve <sid> <variant>"}' http://<host>:8788/api/v1/command
+```
+
+### Публичные имена модели
+
+`model_aliases` серверов — публичные имена модели для LLM-запросов;
+`GET /v1/models` шлюза отдаёт объединение списков пула. Имя вне списков на
+проходе шлюза не отклоняется: подменяется внутренней моделью сервера и даёт
+одноразовый WARN + событие `MODEL_MISMATCH` в журнале (на sid+сервер+имя).
+Сессия с пустым `Model` работает под глобальным алиасом
+(`gateway.model_alias`).
 
 ## Архитектура
 

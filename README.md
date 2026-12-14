@@ -13,7 +13,7 @@ running in tmux) across one or more machines, behind a single static Go binary.
 - One static binary (`CGO_ENABLED=0`), three roles: coordinator, node, client
 - Slot-based scheduling with leases, queueing and mid-flight migration
 - Transparent LLM gateway — coders just point `OPENAI_BASE_URL` at it
-- Live web UI: sessions, queue, servers, nodes, journal, monitoring, inline terminal
+- Live web UI: sessions, queue, servers, nodes, journal, monitoring, live pane screen
 - Operator modes: `NORMAL` / `PAUSED` / `EMERGENCY` / `SAFE_MODE`
 - Built-in monitoring (health, vLLM metrics, GPU) and fault quarantine
 - Telegram notifications, retention and backup
@@ -67,8 +67,9 @@ binary.
 - **Operator modes** — `NORMAL`, `PAUSED`, `EMERGENCY` (cancels all in-flight
   generation), `SAFE_MODE` (no new leases, in-flight continue).
 - **Web UI** — session list and cards, queue, servers, nodes, journal,
-  monitoring, notifications, settings; live pane screen and an inline terminal;
-  adopt existing unmanaged tmux panes; light/dark themes; token login.
+  monitoring, notifications, settings; live pane screen (read-only) and
+  attach commands; adopt existing unmanaged tmux panes; light/dark themes;
+  token login.
 - **Notifications** — Telegram alerts for faults, OOM, emergency, bind, DB and
   external-process events (coalesced, rate-limited).
 - **Data** — SQLite (WAL) storage, automatic retention, daily backup with
@@ -207,9 +208,13 @@ error or any `doctor` FAIL, `2` config schema/semantics violation.
 
 Sections: **Sessions**, **Queue**, **Servers**, **Nodes**, **Journal**,
 **Monitoring**, **Notifications**, **Settings**. Each session card shows a live
-pane screen, status, the active lease, and an **inline terminal** for direct
-input. The UI is served by the coordinator and protected by the operator token;
-it is meant to be reached over your private network (e.g. `tailscale serve`).
+pane screen (read-only), status, the active lease and a command to attach to
+the pane; an interactive terminal in the UI is not implemented yet. The UI is
+served by the coordinator and protected by the operator token; it is meant to
+be reached over your private network (e.g. `tailscale serve`). The HTTP API
+contract for external clients (state, peek, events, journal, notifications,
+commands) is documented in [README.ru.md](README.ru.md) — «API-контракт для
+внешнего клиента».
 
 ## Architecture
 
