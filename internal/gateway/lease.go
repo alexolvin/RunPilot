@@ -9,6 +9,7 @@ import (
 
 	"runpilot/internal/model"
 	"runpilot/internal/store"
+	"runpilot/internal/wol"
 )
 
 // leaseDecision — результат разрешения аренды для запроса.
@@ -372,9 +373,10 @@ func (g *Gateway) firstFreeSlot(server string, slots int) (int, error) {
 }
 
 // wakeSleeping — v0.3.0 B6: все подходящие серверы спят → попытка
-// пробуждения через wake_url (best-effort, таймаут 5 с). Монитор на
-// следующем health-пробе подтвердит UP и планировщик выдаст слот.
-// Без wake_url — просто лог (обход спящего сервера: запрос ждёт).
+// пробуждения (best-effort). Приоритет: wake_mac (WoL magic packet,
+// v0.3.44) → wake_url (HTTP POST, таймаут 5 с). Монитор на следующем
+// health-пробе подтвердит UP и планировщик выдаст слот.
+// Без обоих — просто лог (обход спящего сервера: запрос ждёт).
 func (g *Gateway) wakeSleeping(ctx context.Context, class model.QueueClass) {
 	for _, srv := range g.servers.All() {
 		if srv.State() != model.ServerSleeping {
@@ -383,7 +385,14 @@ func (g *Gateway) wakeSleeping(ctx context.Context, class model.QueueClass) {
 		if !srv.Accepts(class) {
 			continue
 		}
-		if srv.Cfg.WakeURL != "" {
+		switch {
+		case srv.Cfg.WakeMAC != "":
+			// WoL: magic packet с координатора (best-effort).
+			dst := wol.Dest(srv.Cfg.WakeDest)
+			err := g.wolSend(dst, srv.Cfg.WakeMAC)
+			g.log.Info("gateway: пробуждение спящего сервера (WoL)",
+				"server", srv.Cfg.Name, "mac", srv.Cfg.WakeMAC, "dest", dst, "err", err)
+		case srv.Cfg.WakeURL != "":
 			wctx, cancel := context.WithTimeout(ctx, wakeHTTPTimeoutSec*time.Second)
 			req, err := http.NewRequestWithContext(wctx, http.MethodPost, srv.Cfg.WakeURL, nil)
 			if err == nil {
@@ -395,8 +404,8 @@ func (g *Gateway) wakeSleeping(ctx context.Context, class model.QueueClass) {
 					"server", srv.Cfg.Name, "url", srv.Cfg.WakeURL, "err", err)
 			}
 			cancel()
-		} else {
-			g.log.Info("gateway: запрос ждёт спящий сервер (без wake_url, только удержание)",
+		default:
+			g.log.Info("gateway: запрос ждёт спящий сервер (без wake_mac/wake_url, только удержание)",
 				"server", srv.Cfg.Name, "class", class.String())
 		}
 	}

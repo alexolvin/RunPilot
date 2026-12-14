@@ -47,6 +47,9 @@ type Server struct {
 	prof  *profiles.Qwen
 	// notify — уведомление оператора (Э7: Telegram); по умолчанию в лог.
 	notify func(text string)
+	// wolSend — v0.3.44 WoL: отправка magic packet (тесты подменяют;
+	// nil — wol.Send).
+	wolSend func(dst, mac string) error
 	// version — версия координатора (GET /api/v1/meta, v2 раздел 15.1).
 	version string
 	// buildTimeUnix — commit timestamp координатора (vcs.time); несётся в
@@ -826,7 +829,7 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.checkAgentVersion(newSID, req.AgentVersion) // C6: версия без фикстур → WARN
-	s.recordSessionCreated(newSID, now) // SSE: вебо узнаёт о сессии без релоада
+	s.recordSessionCreated(newSID, now)           // SSE: вебо узнаёт о сессии без релоада
 	s.log.Info("api: runpilot run: сессия создана", "sid", newSID, "name", req.Name)
 	w.WriteHeader(http.StatusCreated)
 	json.NewEncoder(w).Encode(RunResponse{
@@ -1146,7 +1149,7 @@ func (s *Server) handleNodeWS(w http.ResponseWriter, r *http.Request) {
 		Host: host, OsUser: hello.OsUser, HostIP: hello.HostIP,
 		RUNPILOTVersion: hello.RUNPILOTVersion, TmuxVersion: hello.TmuxVersion,
 		TmuxBin: hello.TmuxBin,
-		OS: hello.OS, Sockets: hello.Sockets, TestDirs: hello.TestDirs, Conn: lc,
+		OS:      hello.OS, Sockets: hello.Sockets, TestDirs: hello.TestDirs, Conn: lc,
 	})
 	// Миграция старых сессий (os_user пуст) на идентичность узла host:os_user.
 	if err := s.store.MigrateSessionOsUser(host, hello.OsUser); err != nil {
@@ -1413,9 +1416,9 @@ func (s *Server) reconcilePanesWithStore(nodeID string, panes []proto.Pane) {
 // превращает его в уведомление CAPTURE_FAILED.
 func (s *Server) onPaneCaptureFailed(nodeID string, p proto.Pane) {
 	_ = s.store.EventRecord(model.Event{
-		TS:    s.clk.Now(),
-		Kind:  model.KindNotify,
-		SID:   p.SID,
+		TS:   s.clk.Now(),
+		Kind: model.KindNotify,
+		SID:  p.SID,
 		Payload: mustJSON(map[string]any{
 			"action": "capture_failed",
 			"node":   nodeID,

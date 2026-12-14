@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -17,6 +18,7 @@ import (
 	"runpilot/internal/model"
 	"runpilot/internal/proto"
 	"runpilot/internal/store"
+	"runpilot/internal/wol"
 )
 
 // serverReg — реестр серверов в работе (шлюз) для CRUD.
@@ -31,6 +33,13 @@ func (s *Server) SetServerReg(r serverReg) { s.serverReg = r }
 var serverNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 
 func validServerName(n string) bool { return serverNameRe.MatchString(n) }
+
+// validWakeMAC — v0.3.44 WoL: MAC-адрес для wake_mac (пустой допустим —
+// WoL выключен; непустой проходит разбор net.ParseMAC).
+func validWakeMAC(s string) bool {
+	_, err := net.ParseMAC(s)
+	return err == nil
+}
 
 // handleServerCreate — POST /api/v1/servers: создать сервер (мастер, 5.1).
 func (s *Server) handleServerCreate(w http.ResponseWriter, r *http.Request) {
@@ -49,6 +58,10 @@ func (s *Server) handleServerCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	if c.Slots <= 0 {
 		c.Slots = 1
+	}
+	if c.WakeMAC != "" && !validWakeMAC(c.WakeMAC) {
+		httpError(w, http.StatusBadRequest, "BAD_WAKE_MAC", "wake_mac: некорректный MAC-адрес")
+		return
 	}
 	if c.GpuPowerLimitWatts > 0 {
 		s.applyGpuPowerLimit(c)
@@ -108,6 +121,8 @@ func (s *Server) handleServerPatch(w http.ResponseWriter, r *http.Request) {
 		Accept             []string     `json:"accept"`
 		InputModalities    []string     `json:"input_modalities"`
 		ModelAliases       []string     `json:"model_aliases"`
+		WakeMAC            *string      `json:"wake_mac"`
+		WakeDest           *string      `json:"wake_dest"`
 		Upstreams          *patchUpstms `json:"upstreams"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
@@ -157,6 +172,18 @@ func (s *Server) handleServerPatch(w http.ResponseWriter, r *http.Request) {
 		// Схема имён моделей v2: список публичных имён сервера. Пустой
 		// список = «принимает любое имя» (совместимость).
 		cur.ModelAliases = trimNames(patch.ModelAliases)
+	}
+	if patch.WakeMAC != nil {
+		// v0.3.44 WoL: пустая строка — выключить WoL; непустая —
+		// валидируемый MAC-адрес.
+		if *patch.WakeMAC != "" && !validWakeMAC(*patch.WakeMAC) {
+			httpError(w, http.StatusBadRequest, "BAD_WAKE_MAC", "wake_mac: некорректный MAC-адрес")
+			return
+		}
+		cur.WakeMAC = *patch.WakeMAC
+	}
+	if patch.WakeDest != nil {
+		cur.WakeDest = *patch.WakeDest
 	}
 	if u := patch.Upstreams; u != nil && u.OpenAI != nil {
 		if u.OpenAI.URL != nil {
@@ -397,10 +424,14 @@ func (s *Server) handleServerOp(w http.ResponseWriter, r *http.Request) {
 
 // serverOpSleep — сон/пробуждение машины прокси (v0.3.0 этап 3, SLEEPING).
 // on=true (sleep): UP/DOWN → SLEEPING. on=false (wake): SLEEPING → UP.
+// v0.3.44: при пробуждении — WoL magic packet (если настроен wake_mac).
 func (s *Server) serverOpSleep(w http.ResponseWriter, name string, on bool) {
 	if s.mon == nil {
 		httpError(w, http.StatusServiceUnavailable, "NO_MONITOR", "монитор недоступен")
 		return
+	}
+	if !on {
+		s.wakeMachine(name)
 	}
 	st, ok := s.mon.Sleep(name, on)
 	if !ok {
@@ -409,6 +440,26 @@ func (s *Server) serverOpSleep(w http.ResponseWriter, name string, on bool) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{"server": name, "state": string(st)})
+}
+
+// wakeMachine — v0.3.44 WoL: magic packet для пробуждения машины
+// (best-effort: ошибка — в лог, на ответ не влияет). Конфиг — из БД
+// (свежий после PATCH/POST, в отличие от cfgBy монитора).
+func (s *Server) wakeMachine(name string) {
+	c, err := s.store.GetServer(name)
+	if err != nil || c.WakeMAC == "" {
+		return
+	}
+	dst := wol.Dest(c.WakeDest)
+	send := s.wolSend
+	if send == nil {
+		send = wol.Send
+	}
+	if err := send(dst, c.WakeMAC); err != nil {
+		s.log.Info("api: WoL-пакет не отправлен", "server", name, "mac", c.WakeMAC, "err", err)
+		return
+	}
+	s.log.Info("api: пробуждение машины (WoL)", "server", name, "mac", c.WakeMAC, "dest", dst)
 }
 
 // serverOpUnquarantine — снять карантин (раздел 7.1 С4/С5): сервер

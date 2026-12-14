@@ -3,6 +3,25 @@
 Формат: [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версии: semver (vMAJOR.MINOR.PATCH), источник — git-тег.
 
+## [v0.3.44] — 2026-12-14
+
+### Добавлено
+- Физическое пробуждение выключенной машины — Wake-on-LAN (фаза 2:
+  «пробуждение — WoL», решение владельца). Новый пакет internal/wol:
+  magic packet (UDP :9, 6×0xFF + 16 повторов MAC) отправляется с
+  координатора — единственной всегда включённой машины (выключенная
+  цель сама пакет не отправит, Tailscale-адресация не даёт L2-доступа
+  к её NIC). Конфиг сервера: wake_mac (MAC-адрес NIC, приоритет над
+  wake_url) и wake_dest (получатель: broadcast сегмента, unicast или
+  адрес, проброшенный роутером для машины на другом сегменте; пусто —
+  limited broadcast). Шлюз при всех подходящих серверах в SLEEPING
+  шлёт magic packet перед удержанием (best-effort, как wake_url);
+  кнопка «Пробудить» (POST /servers/{name}/wake) шлёт пакет перед
+  переходом SLEEPING→UP (конфиг читается из БД — свежий после
+  PATCH). PATCH /servers/{name} принимает wake_mac/wake_dest;
+  wake_mac валидируется (400 BAD_WAKE_MAC), пустая строка выключает
+  WoL. Хранилище не менялось: config.Server — JSON в столбце data.
+
 ## [v0.3.43] — 2026-12-14
 
 ### Добавлено

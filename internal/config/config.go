@@ -320,6 +320,14 @@ type Server struct {
 	// серверы, принимающие класс, в SLEEPING, шлюз шлёт POST сюда (best-effort,
 	// таймаут 5 с) перед удержанием. Пусто — без пробуждения (только удержание).
 	WakeURL string `yaml:"wake_url,omitempty"`
+	// WakeMAC — v0.3.44 WoL: MAC-адрес NIC машины прокси для пробуждения
+	// magic-пакетом (UDP :9; отправляет координатор — единственная всегда
+	// включённая машина). Приоритет над wake_url. Пусто — WoL выключен.
+	WakeMAC string `yaml:"wake_mac,omitempty"`
+	// WakeDest — адрес-получатель magic-пакета: broadcast сегмента (x.x.x.255),
+	// unicast или адрес, проброшенный роутером (машина на другом сегменте).
+	// Пусто — wol.Broadcast (limited broadcast 255.255.255.255).
+	WakeDest string `yaml:"wake_dest,omitempty"`
 	// GpuPowerLimitWatts — v0.3.12: ограничение мощности GPU (nvidia-smi -pl).
 	// 0 — без ограничения (default). Применяется координатором при сохранении.
 	GpuPowerLimitWatts int `yaml:"gpu_power_limit_watts,omitempty"`

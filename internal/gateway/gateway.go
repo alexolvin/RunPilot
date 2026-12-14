@@ -32,6 +32,7 @@ import (
 	"runpilot/internal/config"
 	"runpilot/internal/model"
 	"runpilot/internal/store"
+	"runpilot/internal/wol"
 )
 
 // errHoldTimeout — удержание истекло (gateway.hold_max_sec).
@@ -79,8 +80,8 @@ type Gateway struct {
 	// остановка отменяет все (CancelAll): vLLM прекращает генерацию.
 	ic            sync.Mutex
 	inflightCtx   map[int]context.CancelCauseFunc
-	inflightSID   map[int]string // id → sid (отмена запросов конкретной сессии при GONE)
-	inflightClose map[int]func() // id → close upstream conn (CancelSID закрывает синхронно)
+	inflightSID   map[int]string    // id → sid (отмена запросов конкретной сессии при GONE)
+	inflightClose map[int]func()    // id → close upstream conn (CancelSID закрывает синхронно)
 	inflightBody  map[int]io.Closer // id → response body (CancelSID закрывает пайп readLoop)
 	icSeq         int64
 
@@ -105,6 +106,9 @@ type Gateway struct {
 	// v0.3.0 B6: HTTP-клиент для wake_url (таймаут 5 с).
 	wakeHTTP *http.Client
 
+	// v0.3.44 WoL: отправка magic packet (тесты подменяют; nil — wol.Send).
+	wolSend func(dst, mac string) error
+
 	// Счётчик удерживаемых запросов по sid (п.2: два параллельных запроса
 	// одной сессии). При client_gone запись очереди удаляется, только когда
 	// обрывается последний удерживаемый запрос этой sid.
@@ -114,8 +118,8 @@ type Gateway struct {
 	// Каналы закрытия удержанного запроса по sid (v0.3.9, п.2.2): сторож
 	// закрывает HTTP-запрос кодера (503 + Retry-After), если выдача не
 	// удалась. Один активный удерживаемый запрос на sid.
-	hcMu       sync.Mutex
-	heldClose  map[string]chan struct{}
+	hcMu      sync.Mutex
+	heldClose map[string]chan struct{}
 
 	// Сумма тел в памяти шлюза (проксируемые + удержанные), байт (W15 этап 1).
 	// Превышение gateway.max_buffered_mb → 503 runpilot_gateway_busy.
@@ -131,7 +135,7 @@ type Gateway struct {
 
 	// Схема имён моделей v2: дедупликация одноразовых WARN о запросах с
 	// именем вне model_aliases сервера (ключ: sid+сервер+имя).
-	mnMu    sync.Mutex
+	mnMu     sync.Mutex
 	mnWarned map[string]bool
 }
 
@@ -184,28 +188,29 @@ func NewGateway(cfg *config.Config, st *store.Store, clk clock.Clock, log *slog.
 		return nil, err
 	}
 	g := &Gateway{
-		cfg:         cfg,
-		st:          st,
-		clk:         clk,
-		log:         log,
-		servers:     servers,
-		proxies:     map[string]*httputil.ReverseProxy{},
-		transports:  map[string]*http.Transport{},
-		waiters:     map[chan struct{}]struct{}{},
-		bySID:       map[string]int{},
-		byServer:    map[string]int{},
-		pendingGone: map[string]string{},
+		cfg:           cfg,
+		st:            st,
+		clk:           clk,
+		log:           log,
+		servers:       servers,
+		proxies:       map[string]*httputil.ReverseProxy{},
+		transports:    map[string]*http.Transport{},
+		waiters:       map[chan struct{}]struct{}{},
+		bySID:         map[string]int{},
+		byServer:      map[string]int{},
+		pendingGone:   map[string]string{},
 		inflightCtx:   map[int]context.CancelCauseFunc{},
 		inflightSID:   map[int]string{},
-		inflightClose: map[int]func() {},
+		inflightClose: map[int]func(){},
 		inflightBody:  map[int]io.Closer{},
-		lastEnd:     map[int64]time.Time{},
-		metrics:      NewMetrics(),
-		wakeHTTP:     &http.Client{Timeout: wakeHTTPTimeoutSec * time.Second},
-		heldCount:    map[string]int{},
-		heldClose:    map[string]chan struct{}{},
-		sticky:       map[string]stickyLeaseRec{},
-		stickyTimers: map[string]*time.Timer{},
+		lastEnd:       map[int64]time.Time{},
+		metrics:       NewMetrics(),
+		wakeHTTP:      &http.Client{Timeout: wakeHTTPTimeoutSec * time.Second},
+		wolSend:       wol.Send,
+		heldCount:     map[string]int{},
+		heldClose:     map[string]chan struct{}{},
+		sticky:        map[string]stickyLeaseRec{},
+		stickyTimers:  map[string]*time.Timer{},
 	}
 	return g, nil
 }
@@ -470,8 +475,8 @@ func (g *Gateway) writeGatewayBusy(w http.ResponseWriter) {
 // правило 7): stream, max_tokens, число tools и число messages.
 func (g *Gateway) logRequestParams(sid string, body []byte) {
 	var req struct {
-		Stream    bool `json:"stream"`
-		MaxTokens int  `json:"max_tokens"`
+		Stream    bool  `json:"stream"`
+		MaxTokens int   `json:"max_tokens"`
 		Tools     []any `json:"tools"`
 		Messages  []any `json:"messages"`
 	}
@@ -552,7 +557,7 @@ func (g *Gateway) CancelAll() {
 	}
 	g.inflightCtx = map[int]context.CancelCauseFunc{}
 	g.inflightSID = map[int]string{}
-	g.inflightClose = map[int]func() {}
+	g.inflightClose = map[int]func(){}
 	g.inflightBody = map[int]io.Closer{}
 	g.ic.Unlock()
 	for _, c := range cancels {
