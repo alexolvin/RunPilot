@@ -273,6 +273,32 @@ curl -X POST -H "Authorization: Bearer $RUNPILOT_TOKEN" \
   -d '{"line": "/approve <sid> <variant>"}' http://<host>:8788/api/v1/command
 ```
 
+### Живой пример: цикл моста (peek → approve)
+
+Привязан к реальной сессии BotBoss-B (SID `ET0R3JZ4T2`): на момент
+документирования контракта она находилась в `PROMPT` — `Pane.state ===
+"PROMPT"` в `/state` (2026-12-14 02:52 UTC) и уведомление вида `prompt`.
+Вариант для `approve` берётся из карточки вопроса в хвосте peek на момент
+ответа: значения меняются от вопроса к вопросу, фиксируется форма.
+
+```bash
+# хвост экрана (n=40): отчёт мосту + карточка AskUserQuestion
+curl -s -H "Authorization: Bearer $RUNPILOT_TOKEN" \
+  "http://<host>:8788/api/v1/sessions/ET0R3JZ4T2/peek?n=40"
+
+# ответ токеном варианта из карточки:
+curl -X POST -H "Authorization: Bearer $RUNPILOT_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"line": "/approve ET0R3JZ4T2 <variant из peek>"}' \
+  http://<host>:8788/api/v1/command
+```
+
+`peek` отдаёт `text/plain` — хвост экрана панели; карточка вопроса в хвосте —
+блок `AskUserQuestion` (вопрос и пронумерованные варианты). После успешного
+`approve` (`Outcome.code = "OK"`) `Pane.state` покидает `PROMPT`. Снимок на
+момент коммита этой секции: вопрос BotBoss-B уже отвечен и сессия в `RUNNING`
+— пример формы цикла, а не текущее состояние.
+
 ### Публичные имена модели
 
 `model_aliases` серверов — публичные имена модели для LLM-запросов;
