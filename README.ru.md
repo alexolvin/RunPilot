@@ -335,6 +335,80 @@ capture/peek; ответы — `approve` или текст в tmux), выкат�
 Сессия с пустым `Model` работает под глобальным алиасом
 (`gateway.model_alias`).
 
+## Шлюз :8787
+
+Шлюз координатора (`coordinator.gateway_port`, bind — `coordinator.bind`) —
+прозрачный OpenAI-прокси; два пути: API-клиенты (безсессионные) и путь
+сессий. Ключи и модели: имя запроса вне `model_aliases` сервера не
+отклоняется — подменяется внутренней моделью апстрима (см. «Публичные имена
+модели» выше и `MODEL_MISMATCH` в журнале).
+
+### API-клиенты (без сессии)
+
+Аутентификация — `Authorization: Bearer <ключ>` API-клиента; ключ выдаётся
+один раз (создание/перевыпуск в API-клиентах координатора), в БД хранится
+только хэш.
+
+- `POST /v1/chat/completions` — один запрос = один ход псевдо-сессии
+  `api:<name>`; тело проксируется с подменой модели внутренней моделью
+  арендованного сервера; `stream: true` — только у клиентов с
+  `allow_stream` (иначе `400 stream_not_enabled`); ожидание слота — до
+  `max_hold_sec` клиента, потом `503` + `Retry-After`; липкая аренда
+  `sticky_idle_sec` (если в очереди ждёт кодер — снимается немедленно);
+  имя модели вне `allowed_models` клиента — `400 model_not_found` со
+  списком допустимых.
+- `GET /v1/models` и `GET /v1/models/{id}` — список моделей: без ключа —
+  объединение `model_aliases` пула (если пул без имён — глобальный алиас);
+  с ключом — `allowed_models` клиента (пусто = то же объединение);
+  недействительный ключ — `401 invalid_api_key`. У каждой модели поле
+  `modalities` — пересечение `input_modalities` серверов пула (клиенты
+  сверяют поддержку image/video до первого запроса).
+
+### Путь сессий
+
+`/s/<sid>/v1/…` — `OPENAI_BASE_URL` кодера. Sid обязан существовать и не
+быть `GONE` (иначе `404`); IP источника обязан равняться `host_ip` сессии
+(иначе `403`). Генерирующие пути (`v1/chat/completions`, `v1/completions`,
+`v1/responses`) участвуют в арендах; прочие пути — passthrough на сервер
+аренды (без аренды — UP-сервер с наибольшим `priority`), без удержания.
+
+### Аренды, приоритеты, отказы
+
+- Серверы в порядке `priority` (по убыванию); выдача аренды учитывает
+  `servers[].accept` (класс очереди; `BATCH` принимают все серверы) и слот
+  — первый непокрытый действующими арендами.
+- Удержание: кодер — до `gateway.hold_max_sec`, API-клиент — до
+  `max_hold_sec`; по истечении `503 runpilot_no_slot` + `Retry-After`.
+- Ёмкость: `gateway.max_inflight` → `503 runpilot_no_slot`; тело
+  `gateway.max_body_mb` → `413`; сумма тел в памяти
+  `gateway.max_buffered_mb` → `503 runpilot_gateway_busy`.
+- Режимы: `EMERGENCY` → `503 runpilot_emergency` (идущая генерация
+  отменяется); `SAFE_MODE` → новые аренды `503 runpilot_safe_mode`, идущие
+  с арендой обслуживаются.
+- Апстрим — vLLM/vllm-gate узла (`servers[].upstreams.openai.url`, порт из
+  конфигурации сервера, в примере — `8004`); ключ апстрима — `key_env`;
+  отказ `502/503/504` до первого байта — одноразовая миграция на другой
+  сервер пула.
+
+### Зондирование шлюза внешним клиентом
+
+```bash
+# список моделей и модальности (ключ не обязателен):
+curl -s http://<host>:8787/v1/models
+# запрос ключом API-клиента (формат OpenAI):
+curl -s -H "Authorization: Bearer <ключ api-клиента>" \
+  -H 'Content-Type: application/json' \
+  -d '{"model": "<имя из /v1/models>", "messages": [{"role": "user", "content": "..."}]}' \
+  http://<host>:8787/v1/chat/completions
+```
+
+Ожидаемая форма: `200` — chat completion OpenAI (`choices[]`, `usage`);
+ошибки — OpenAI-формат `{"error": {"message", "type", "code"}}`:
+`401 invalid_api_key`, `400 stream_not_enabled` / `model_not_found`,
+`404 model_not_found` (неизвестный `/v1/models/{id}`), `413
+body_too_large`, `503` с кодами `runpilot_no_slot` / `runpilot_emergency` /
+`runpilot_safe_mode` / `runpilot_gateway_busy` и заголовком `Retry-After`.
+
 ## Архитектура
 
 RunPilot — один Go-модуль со строгим набором пакетов:
