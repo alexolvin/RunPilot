@@ -21,10 +21,13 @@ import (
 	"runpilot/internal/wol"
 )
 
-// serverReg — реестр серверов в работе (шлюз) для CRUD.
+// serverReg — реестр серверов в работе (шлюз) для CRUD + фаза 4 (switch:
+// состояние и готовность для drain-then-switch).
 type serverReg interface {
 	AddOrUpdate(c config.Server) error
 	Remove(name string)
+	StateOf(name string) model.ServerState
+	HealthOK(name string, ctx context.Context) bool
 }
 
 // SetServerReg — реестр серверов (шлюз); ставится из serve.go.

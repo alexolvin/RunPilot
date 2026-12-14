@@ -222,6 +222,18 @@ func (s *Servers) StateOf(name string) model.ServerState {
 	return model.ServerDown
 }
 
+// HealthOK — внеочередная проверка /health по имени (API-фаза 4: наблюдение
+// готовности гейта после переключения модели, internal/api watchSwitchReady).
+func (s *Servers) HealthOK(name string, ctx context.Context) bool {
+	s.mu.Lock()
+	srv, ok := s.byName[name]
+	s.mu.Unlock()
+	if !ok {
+		return false
+	}
+	return srv.HealthOK(ctx)
+}
+
 // Accepts — сервер принимает ли класс очереди (servers[].accept).
 // BATCH (API-клиенты) принимается всеми серверами по умолчанию.
 func (s *Server) Accepts(c model.QueueClass) bool {

@@ -629,6 +629,9 @@ export const T = {
     vllmLoadErr: 'Failed to load status',
     vllmRefresh: 'Refresh',
     vllmEmpty: 'No profiles on the node',
+    // Merge phase 4: end-to-end profile switch (drain-then-switch).
+    vllmSwitch: 'Switch',
+    vllmSwitchHint: 'server out of rotation: model reloading, drain lifts once it is ready',
   },
 
   // Nodes screen (11.7) + connect/delete (W6, 14/5.3).

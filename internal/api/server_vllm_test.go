@@ -5,13 +5,16 @@ package api
 // (start/stop при активных ходах — 409 SERVER_BUSY, autostop разрешён).
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -26,10 +29,12 @@ import (
 )
 
 // fakeVllmNode — узел на WS: пишет команды vllm_control в got, отвечает
-// VLLM_OK с профилями (паттерн dialFakeGPUNode).
+// VLLM_OK с профилями (паттерн dialFakeGPUNode). fail — ответить
+// VLLM_FAILED (фаза 4: тест восстановления drain при отказе узла).
 type fakeVllmNode struct {
 	conn *websocket.Conn
 	got  chan proto.Msg
+	fail bool
 }
 
 func dialFakeVllmNode(t *testing.T, ts *httptest.Server) *fakeVllmNode {
@@ -58,6 +63,10 @@ func dialFakeVllmNode(t *testing.T, ts *httptest.Server) *fakeVllmNode {
 			f.got <- m
 			reply := proto.New(proto.KindReply)
 			reply.CmdID, reply.Result = m.CmdID, proto.ResVllmOK
+			if f.fail {
+				reply.Result = proto.ResVllmFailed
+				reply.Detail = "команда отклонена узлом"
+			}
 			reply.VllmProfiles = []string{"p1", "p2"}
 			reply.VllmActive = "p1"
 			reply.VllmStatus = "active model: model"
@@ -164,6 +173,7 @@ func TestServerVllmControlBadRequests(t *testing.T) {
 	}{
 		{"/api/v1/servers/srv-vl/vllm", map[string]any{"action": "reload"}, "BAD_ACTION"},
 		{"/api/v1/servers/srv-vl/vllm", map[string]any{"action": "start"}, "BAD_PROFILE"},
+		{"/api/v1/servers/srv-vl/vllm", map[string]any{"action": "switch"}, "BAD_PROFILE"},
 		{"/api/v1/servers/srv-vl/vllm", map[string]any{"action": "autostop", "minutes": 1441}, "BAD_MINUTES"},
 		{"/api/v1/servers/srv-vl/vllm", map[string]any{"action": "autostop", "minutes": -1}, "BAD_MINUTES"},
 		{"/api/v1/servers/srv-ghost/vllm", map[string]any{"action": "stop"}, "NOT_FOUND"},
@@ -224,10 +234,172 @@ func TestServerVllmControlBusyGuard(t *testing.T) {
 	if code != http.StatusConflict || m["code"] != "SERVER_BUSY" {
 		t.Fatalf("stop при активных ходах: %d %v, хочу 409 SERVER_BUSY", code, m)
 	}
+	// Фаза 4: switch при активных ходах — тот же guard (drain не выставлен:
+	// отказ до диспатча).
+	code, m = doJSON(t, http.MethodPost, ts.URL+"/api/v1/servers/srv-vl/vllm",
+		map[string]any{"action": "switch", "profile": "p1"})
+	if code != http.StatusConflict || m["code"] != "SERVER_BUSY" {
+		t.Fatalf("switch при активных ходах: %d %v, хочу 409 SERVER_BUSY", code, m)
+	}
 	code, _ = doJSON(t, http.MethodPost, ts.URL+"/api/v1/servers/srv-vl/vllm",
 		map[string]any{"action": "autostop", "minutes": 30})
 	if code != http.StatusBadGateway {
 		t.Fatalf("autostop при активных ходах: %d, хочу 502 (guard не сработал, узла нет)", code)
+	}
+}
+
+// doJSONFull — POST JSON; статус и полное тело (map[string]any): doJSON
+// достаёт только code/detail/sid, а switch-тестам нужно поле drained.
+func doJSONFull(t *testing.T, method, url string, body any) (int, map[string]any) {
+	t.Helper()
+	data, _ := json.Marshal(body)
+	resp, err := http.NewRequest(method, url, bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := http.DefaultClient.Do(resp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Body.Close()
+	raw, _ := io.ReadAll(out.Body)
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		t.Fatalf("тело не JSON: %v", err)
+	}
+	return out.StatusCode, m
+}
+
+// apiFakeVllmReg — serverReg для тестов switch (фаза 4): состояние
+// реестра и готовность гейта. health — atomic: читается горупиной
+// watchSwitchReady параллельно с тестом.
+type apiFakeVllmReg struct {
+	state  model.ServerState
+	health atomic.Bool
+}
+
+func (f *apiFakeVllmReg) AddOrUpdate(config.Server) error  { return nil }
+func (f *apiFakeVllmReg) Remove(string)                    {}
+func (f *apiFakeVllmReg) StateOf(string) model.ServerState { return f.state }
+func (f *apiFakeVllmReg) HealthOK(string, context.Context) bool {
+	return f.health.Load()
+}
+
+// vllmSwitchEnv — координатор + узел на WS + сервер в БД с телеметрией GPU
+// и journal drain'ов (serverReg + serverDrain подставлены). Темпы
+// наблюдения готовности — константы (5 с): тесты ждут реальный тик.
+func vllmSwitchEnv(t *testing.T) (*httptest.Server, *fakeVllmNode, *apiFakeVllmReg, chan bool) {
+	t.Helper()
+	dbDir := t.TempDir()
+	st, err := store.Open(filepath.Join(dbDir, "runpilot.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	clk := clock.NewReal()
+	hub := NewHub(clk)
+	srv := NewServer(config.Defaults(), st, hub, clk,
+		slog.New(slog.NewTextHandler(io.Discard, nil)))
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+	hub.SetGPU("srv-vl", "h1", []proto.GPUCard{{Index: 0, PowerW: 10}})
+	f := dialFakeVllmNode(t, ts)
+	if err := st.UpsertServer(config.Server{
+		Name:      "srv-vl",
+		Slots:     3,
+		Upstreams: config.Upstreams{OpenAI: config.UpstreamOpenAI{URL: "http://10.9.9.9:8004"}},
+	}, clk.Now()); err != nil {
+		t.Fatal(err)
+	}
+	reg := &apiFakeVllmReg{state: model.ServerUp}
+	srv.SetServerReg(reg)
+	drainCh := make(chan bool, 8)
+	srv.SetServerDrain(func(_ string, on bool) error {
+		drainCh <- on
+		return nil
+	})
+	return ts, f, reg, drainCh
+}
+
+// Фаза 4: switch — drain on до диспатча, узлу уходит start с профилем,
+// после готовности гейта (health) drain снят watchSwitchReady.
+func TestServerVllmSwitchDrainThenSwitch(t *testing.T) {
+	ts, f, reg, drainCh := vllmSwitchEnv(t)
+	code, m := doJSONFull(t, http.MethodPost, ts.URL+"/api/v1/servers/srv-vl/vllm",
+		map[string]any{"action": "switch", "profile": "p2"})
+	if code != http.StatusOK {
+		t.Fatalf("POST vllm switch = %d %v, хочу 200", code, m)
+	}
+	if m["drained"] != true || m["action"] != "switch" {
+		t.Fatalf("ответ = %v, хочу action=switch drained=true", m)
+	}
+	if got := f.wait(t); got.VllmAction != "start" || got.VllmProfile != "p2" {
+		t.Fatalf("узлу = %+v, хочу start/p2", got)
+	}
+	select {
+	case on := <-drainCh:
+		if !on {
+			t.Fatal("первый журнал drain = false, хочу true (drain до диспатча)")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("drain on не выставлен")
+	}
+	reg.health.Store(true)
+	select {
+	case on := <-drainCh:
+		if on {
+			t.Fatal("второй журнал drain = true, хочу false (drain снят после готовности)")
+		}
+	case <-time.After(2 * vllmSwitchPollInterval + time.Second):
+		t.Fatal("drain не снят после готовности гейта")
+	}
+}
+
+// Фаза 4: отказ узла при switch — 502 VLLM_FAILED и восстановленный drain
+// (сервер возвращается в выдачу: модель не перезагружалась).
+func TestServerVllmSwitchNodeFailRestoresDrain(t *testing.T) {
+	ts, f, _, drainCh := vllmSwitchEnv(t)
+	f.fail = true
+	code, m := doJSON(t, http.MethodPost, ts.URL+"/api/v1/servers/srv-vl/vllm",
+		map[string]any{"action": "switch", "profile": "p2"})
+	if code != http.StatusBadGateway || m["code"] != "VLLM_FAILED" {
+		t.Fatalf("switch при отказе узла: %d %v, хочу 502 VLLM_FAILED", code, m)
+	}
+	var journal []bool
+	deadline := time.Now().Add(2 * time.Second)
+	for len(journal) < 2 && time.Now().Before(deadline) {
+		select {
+		case on := <-drainCh:
+			journal = append(journal, on)
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+	if len(journal) != 2 || journal[0] != true || journal[1] != false {
+		t.Fatalf("журнал drain = %v, хочу [true false] (выставлен и восстановлен)", journal)
+	}
+}
+
+// Фаза 4: сервер уже в DRAINING (оператор) — switch не трогает его drain:
+// ни drain on, ни последующий drain off (наблюдение готовности не запускается).
+func TestServerVllmSwitchAlreadyDraining(t *testing.T) {
+	ts, f, reg, drainCh := vllmSwitchEnv(t)
+	reg.state = model.ServerDraining
+	reg.health.Store(true)
+	code, m := doJSONFull(t, http.MethodPost, ts.URL+"/api/v1/servers/srv-vl/vllm",
+		map[string]any{"action": "switch", "profile": "p2"})
+	if code != http.StatusOK {
+		t.Fatalf("POST vllm switch = %d %v, хочу 200", code, m)
+	}
+	if m["drained"] != false {
+		t.Fatalf("drained = %v, хочу false (чужой drain не снимается)", m["drained"])
+	}
+	if got := f.wait(t); got.VllmAction != "start" {
+		t.Fatalf("узлу = %+v, хочу start", got)
+	}
+	select {
+	case on := <-drainCh:
+		t.Fatalf("журнал drain = %v, хочу пусто (drain оператора не тронут)", on)
+	case <-time.After(300 * time.Millisecond):
 	}
 }
 

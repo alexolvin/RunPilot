@@ -83,6 +83,14 @@ const (
 	// потолка (internal/node/consts.go), граница проверяется на API (400).
 	vllmMaxAutostopMin = 1440
 
+	// Темпы наблюдения готовности после switch (фаза 4): `vllm start`
+	// отдаёт управление до загрузки модели (compose up -d detached), drain
+	// снимается только когда /health гейта healthy; по таймауту сервер
+	// остаётся в DRAINING (drain снимает оператор вручную).
+	vllmSwitchPollInterval = 5 * time.Second
+	vllmSwitchWatchTimeout = 10 * time.Minute
+	vllmSwitchProbeTimeout = 5 * time.Second
+
 	// adoptOpTimeout — ожидание adopt (8.3 X1): таймаут выхода кодера на
 	// узле (20 с) + запас на respawn-pane и set-option.
 	adoptOpTimeout = 60 * time.Second

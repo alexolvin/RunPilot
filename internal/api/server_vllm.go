@@ -5,19 +5,23 @@ package api
 // команда KindVllmControl уходит узлу на машине сервера (узлы RunPilot стоят
 // на обеих GPU-серверах), узел исполняет фиксированные команды
 // /usr/local/bin/vllm (раздел 10 ТЗ — без оболочки; аргументы валидируются
-// на узле). Шлюз-прокси уже следит за сменой профиля через
-// state/internal_model — фаза 1 даёт только плоскость управления; сквозное
-// переключение из UI — фаза 4.
+// на узле). Фаза 4 (владелец 2026-12-14, «начинай фазы 3-4»): действие
+// switch — сквозное переключение профиля из UI: сервер выводится из выдачи
+// (DRAINING), узлу уходит start, drain снимается только после готовности
+// гейта (/health healthy), иначе сервер вернулся бы в выдачу с 502.
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"time"
 
 	"runpilot/internal/config"
+	"runpilot/internal/model"
 	"runpilot/internal/proto"
 )
+
 
 // serverVllmStatus — GET /api/v1/servers/{name}/vllm: профили config.yaml
 // узла, активный профиль, вывод скрипта status, состояние watchdog autostop
@@ -50,9 +54,11 @@ func (s *Server) serverVllmStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 // serverVllmControl — POST /api/v1/servers/{name}/vllm: действие
-// {"action": "start"|"stop"|"autostop", "profile": "...", "minutes": N}.
-// start/stop — только без активных ходов (иначе оборвём сессию на середине
-// модели — 409 SERVER_BUSY); autostop разрешён всегда (запросы не трогает).
+// {"action": "start"|"stop"|"autostop"|"switch", "profile": "...", "minutes": N}.
+// start/stop/switch — только без активных ходов (иначе оборвём сессию на
+// середине модели — 409 SERVER_BUSY); autostop разрешён всегда (запросы не
+// трогает). switch (фаза 4) — drain-then-switch: сервер в DRAINING на время
+// перезагрузки модели, drain снимается после готовности гейта.
 func (s *Server) serverVllmControl(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	var body struct {
@@ -65,14 +71,14 @@ func (s *Server) serverVllmControl(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch body.Action {
-	case "start", "stop", "autostop":
+	case "start", "stop", "autostop", "switch":
 	default:
-		httpError(w, http.StatusBadRequest, "BAD_ACTION", "action=start|stop|autostop")
+		httpError(w, http.StatusBadRequest, "BAD_ACTION", "action=start|stop|autostop|switch")
 		return
 	}
-	if body.Action == "start" && body.Profile == "" {
+	if (body.Action == "start" || body.Action == "switch") && body.Profile == "" {
 		httpError(w, http.StatusBadRequest, "BAD_PROFILE",
-			"нужен профиль: {\"action\":\"start\",\"profile\":\"...\"}")
+			"нужен профиль: {\"action\":\"start|switch\",\"profile\":\"...\"}")
 		return
 	}
 	if body.Action == "autostop" &&
@@ -91,20 +97,88 @@ func (s *Server) serverVllmControl(w http.ResponseWriter, r *http.Request) {
 			"на сервере активные ходы: дождитесь завершения или снимите ходы")
 		return
 	}
-	rep, err := s.dispatchVllm(r.Context(), c, body.Action, body.Profile, body.Minutes)
+	// Фаза 4: switch — drain-then-switch. Сервер выводится из выдачи
+	// (DRAINING); drain снимает watchSwitchReady после готовности гейта.
+	// Если оператор уже вывел сервер — его drain не трогаем: переключение
+	// его не снимает (иначе сняли бы чужой операторский drain).
+	nodeAction := body.Action
+	drained := false
+	if body.Action == "switch" {
+		nodeAction = "start" // узел понимает start/stop/autostop/status
+		if s.serverReg != nil && s.serverReg.StateOf(name) != model.ServerDraining &&
+			s.serverDrain != nil {
+			if err := s.serverDrain(name, true); err != nil {
+				httpError(w, http.StatusInternalServerError, "DRAIN_FAILED", err.Error())
+				return
+			}
+			drained = true
+		}
+	}
+	rep, err := s.dispatchVllm(r.Context(), c, nodeAction, body.Profile, body.Minutes)
 	if err != nil {
+		s.restoreDrain(name, drained, "ошибка узла")
 		httpError(w, http.StatusBadGateway, "NODE_UNREACHABLE", err.Error())
 		return
 	}
 	if rep.Result != proto.ResVllmOK {
+		s.restoreDrain(name, drained, "отказ узла")
 		httpError(w, http.StatusBadGateway, "VLLM_FAILED", rep.Detail)
 		return
+	}
+	if drained {
+		go s.watchSwitchReady(name)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{
 		"server": name, "action": body.Action,
 		"result": rep.Result, "detail": rep.Detail,
+		"drained": drained,
 	})
+}
+
+// restoreDrain — снять drain, выставленный switch'ем, при отказе узла:
+// модель не перезагружалась, сервер возвращается в выдачу. Ошибки снимания
+// логируются, а не проглатываются (сервер останется в DRAINING — оператор
+// снимет drain вручную).
+func (s *Server) restoreDrain(name string, drained bool, cause string) {
+	if !drained {
+		return
+	}
+	if err := s.serverDrain(name, false); err != nil {
+		s.log.Warn("api: vllm switch: drain не снят после отказа",
+			"server", name, "cause", cause, "err", err)
+	}
+}
+
+// watchSwitchReady — дождаться готовности гейта и снять drain после
+// успешного switch: `vllm start` отдаёт управление до загрузки модели
+// (docker compose up -d detached), снять drain сразу — значит вернуть
+// сервер с 502 в выдачу. Опрос /health до healthy либо таймаута; по
+// таймауту сервер остаётся в DRAINING (модель могла не подняться — drain
+// снимает оператор вручную).
+func (s *Server) watchSwitchReady(name string) {
+	deadline := time.Now().Add(vllmSwitchWatchTimeout)
+	tick := time.NewTicker(vllmSwitchPollInterval)
+	defer tick.Stop()
+	for range tick.C {
+		ctx, cancel := context.WithTimeout(context.Background(), vllmSwitchProbeTimeout)
+		ok := s.serverReg != nil && s.serverReg.HealthOK(name, ctx)
+		cancel()
+		if ok {
+			if err := s.serverDrain(name, false); err != nil {
+				s.log.Warn("api: vllm switch: drain не снят после готовности",
+					"server", name, "err", err)
+			} else {
+				s.log.Info("api: vllm switch: модель готова, drain снят", "server", name)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			s.log.Warn("api: vllm switch: модель не готова за таймаут, сервер оставлен в DRAINING",
+				"server", name)
+			return
+		}
+	}
 }
 
 // dispatchVllm — команда KindVllmControl узлу сервера. Разрешение узла —

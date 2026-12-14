@@ -86,7 +86,7 @@ function ServerDetail({ name }) {
           ? server.model_aliases.join(', ')
           : T.servers.aliasesAny} />
     </div>
-    <${VllmSection} name=${name} />
+    <${VllmSection} name=${name} state=${server.state} />
     <${Section} title=${sparkTitle}>
       ${hist.length
         ? html`<div class="spark-block">
@@ -123,7 +123,10 @@ function ServerDetail({ name }) {
 // профиль, вывод скрипта status); действия — POST того же маршрута.
 // start/stop guard'ятся API (409 SERVER_BUSY при активных ходах),
 // autostop разрешён всегда; ошибка действия — тост с причиной API.
-function VllmSection({ name }) {
+// Фаза 4: профиль, отличный от активного, запускает switch (drain-then-
+// switch на стороне API); пока сервер в DRAINING — кнопки запуска
+// заблокированы и показана подсказка (идёт перезагрузка модели).
+function VllmSection({ name, state }) {
   const [st, setSt] = useState(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState('');
@@ -177,6 +180,14 @@ function VllmSection({ name }) {
   const minutesNum = Number(minutes);
   const minutesOk = minutes !== '' && Number.isInteger(minutesNum)
     && minutesNum >= 0 && minutesNum <= VLLM.autostopMaxMin;
+  // Фаза 4: switch — выбранный профиль не равен активному и активный есть
+  // (запуск остановленного сервера остаётся start). DRAINING — сервер выведен
+  // из выдачи (switch или оператор): запуск заблокирован до возврата в UP.
+  const active = (st && st.active) || '';
+  const switching = profile !== '' && active !== '' && profile !== active;
+  const draining = state === 'DRAINING';
+  const primaryLabel = switching ? T.servers.vllmSwitch : T.servers.vllmStart;
+  const primaryBusy = switching ? 'switch' : 'start';
 
   const refreshBtn = html`<${Button} variant="secondary" label=${T.servers.vllmRefresh}
     onClick=${load} />`;
@@ -224,9 +235,13 @@ function VllmSection({ name }) {
           </dd></div>
         </dl>
         <div class="detail-actions">
-          <${Button} variant="primary" label=${T.servers.vllmStart}
-            loading=${busy === 'start'} disabled=${busy !== '' || profile === ''}
-            onClick=${() => act('start', { action: 'start', profile }, T.servers.vllmStart)} />
+          <${Button} variant="primary" label=${primaryLabel}
+            loading=${busy === primaryBusy}
+            disabled=${busy !== '' || profile === '' || draining}
+            title=${draining ? T.servers.vllmSwitchHint : ''}
+            onClick=${() => act(primaryBusy,
+              switching ? { action: 'switch', profile } : { action: 'start', profile },
+              primaryLabel)} />
           <${Button} variant="secondary" label=${T.servers.vllmStop}
             loading=${busy === 'stop'} disabled=${busy !== ''}
             onClick=${() => act('stop', { action: 'stop' }, T.servers.vllmStop)} />
@@ -235,6 +250,9 @@ function VllmSection({ name }) {
             title=${minutesOk ? '' : T.servers.vllmMinutesErr}
             onClick=${() => act('autostop', { action: 'autostop', minutes: minutesNum }, T.servers.vllmAutostop)} />
         </div>
+        ${draining
+          ? html`<div class="field-err field-hint">${T.servers.vllmSwitchHint}</div>`
+          : null}
         ${st.status ? html`<pre class="code-block">${st.status}</pre>` : null}
       </div>`}
   </${Section}>`;
