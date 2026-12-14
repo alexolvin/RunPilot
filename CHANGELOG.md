@@ -3,6 +3,21 @@
 Формат: [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версии: semver (vMAJOR.MINOR.PATCH), источник — git-тег.
 
+## [Unreleased]
+
+### Изменено
+- Прод-пул: с серверов пула снята входная модальность video
+  (input_modalities ["image","video"] → ["image"]); применение
+  2026-12-14 (владелец, TZ-GW-001 G3, вариант (б)). Причина: vLLM-лимит
+  видео 0 на запрос (--limit-mm-per-prompt), видео-пробы FAIL «At most
+  0 video(s)»; декларация video вводила внешних клиентов и кодеров в
+  заблуждение (шлюз отдавал modalities ["image","video"]). Зонд
+  GET /v1/models после правки: modalities ["image"], один id;
+  пер-сессии system-settings.json кодеров следуют пулу (video:false).
+  Имена прод-серверов — в локальном evidence и частных записях
+  (публикационный стандарт §1.3); sanitized-запись:
+  docs/evidence/tz-gw-001-video-removal-2026-12-14/prod-sanitized.txt.
+
 ## [v0.3.40] — 2026-12-14
 
 ### Исправлено
