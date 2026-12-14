@@ -29,33 +29,33 @@ const (
 	ResApproveNoEffect = "APPROVE_NO_EFFECT"
 
 	// proto 2: сессии, обновление, каталоги (разделы 13.2/13.5/14.2 ТЗ, v2).
-	ResSpawned      = "SPAWNED"
-	ResNameInUse    = "NAME_IN_USE"
-	ResTmuxSessionExists = "TMUX_SESSION_EXISTS"
-	ResAgentNotFound = "AGENT_NOT_FOUND"
-	ResRespawned    = "RESPAWNED"
-	ResDirForbidden   = "DIR_FORBIDDEN"
-	ResDirNotFound    = "DIR_NOT_FOUND"
+	ResSpawned               = "SPAWNED"
+	ResNameInUse             = "NAME_IN_USE"
+	ResTmuxSessionExists     = "TMUX_SESSION_EXISTS"
+	ResAgentNotFound         = "AGENT_NOT_FOUND"
+	ResRespawned             = "RESPAWNED"
+	ResDirForbidden          = "DIR_FORBIDDEN"
+	ResDirNotFound           = "DIR_NOT_FOUND"
 	ResTestDirsNotConfigured = "TEST_DIRS_NOT_CONFIGURED"
 	ResDirRequired           = "DIR_REQUIRED"
-	ResPrecheckFailed = "PRECHECK_FAILED" // W13 этап 7: предпроверка (409)
-	ResKilled         = "KILLED"
-	ResProcessChanged = "PROCESS_CHANGED"
-	ResProcessGone    = "PROCESS_GONE"
-	ResUpdated        = "UPDATED"
-	ResUpdateFailed = "NODE_UPDATE_FAILED"
+	ResPrecheckFailed        = "PRECHECK_FAILED" // W13 этап 7: предпроверка (409)
+	ResKilled                = "KILLED"
+	ResProcessChanged        = "PROCESS_CHANGED"
+	ResProcessGone           = "PROCESS_GONE"
+	ResUpdated               = "UPDATED"
+	ResUpdateFailed          = "NODE_UPDATE_FAILED"
 	// W12 (ТЗ 14): защита self-update. Noop — целевая версия = текущей (узел
 	// ничего не делает и не перезапускается). Refused — откат без downgrade=true
 	// или версия скачанного бинарника ≠ ожидаемой.
 	ResUpdateNoop    = "UPDATE_NOOP"
 	ResUpdateRefused = "UPDATE_REFUSED"
 	ResUninstalled   = "UNINSTALLED"
-	ResAgentExit    = "AGENT_EXIT"
+	ResAgentExit     = "AGENT_EXIT"
 
 	// adopt (8.3 X1): «Перезапустить под runpilot» — панель принята в управление.
-	ResAdopted  = "ADOPTED"
-	ResNotIdle  = "NOT_IDLE"
-	ResManaged  = "MANAGED"
+	ResAdopted = "ADOPTED"
+	ResNotIdle = "NOT_IDLE"
+	ResManaged = "MANAGED"
 
 	// read_report_file (ТЗ Relay §6.2): файл вне каталога / не .md / сверх лимита.
 	ResPathForbidden = "PATH_FORBIDDEN"
@@ -112,27 +112,27 @@ const (
 	KindExecRootDead Kind = "exec_root_dead"
 
 	// Координатор → узел.
-	KindDispatch    Kind = "dispatch"
-	KindSendKeys    Kind = "send_keys"
-	KindCapture     Kind = "capture"
-	KindPaste       Kind = "paste"
-	KindApprove     Kind = "approve"
-	KindCompress    Kind = "compress"
-	KindSetStatus   Kind = "set_status"
-	KindSetSummary  Kind = "set_summary"
-	KindDrain       Kind = "drain"
-	KindSpawn       Kind = "spawn"
-	KindRespawn     Kind = "respawn"
-	KindKillSession Kind = "kill_session"
-	KindReleasePane Kind = "release_pane"
-	KindKillProcess Kind = "kill_process"
-	KindListDirs    Kind = "list_dirs"
+	KindDispatch      Kind = "dispatch"
+	KindSendKeys      Kind = "send_keys"
+	KindCapture       Kind = "capture"
+	KindPaste         Kind = "paste"
+	KindApprove       Kind = "approve"
+	KindCompress      Kind = "compress"
+	KindSetStatus     Kind = "set_status"
+	KindSetSummary    Kind = "set_summary"
+	KindDrain         Kind = "drain"
+	KindSpawn         Kind = "spawn"
+	KindRespawn       Kind = "respawn"
+	KindKillSession   Kind = "kill_session"
+	KindReleasePane   Kind = "release_pane"
+	KindKillProcess   Kind = "kill_process"
+	KindListDirs      Kind = "list_dirs"
 	KindCheckSettings Kind = "check_settings" // doctor: проверка ~/.qwen/settings.json узла
-	KindUpdate      Kind = "update"
-	KindUninstall   Kind = "uninstall"
-	KindConfig      Kind = "config"
-	KindExecRoots   Kind = "exec_roots" // EXEC-корни (PID+время старта+sid) узлу
-	KindAdopt       Kind = "adopt"
+	KindUpdate        Kind = "update"
+	KindUninstall     Kind = "uninstall"
+	KindConfig        Kind = "config"
+	KindExecRoots     Kind = "exec_roots" // EXEC-корни (PID+время старта+sid) узлу
+	KindAdopt         Kind = "adopt"
 	// kill_coder_pane (v0.3.8): «Завершить» — убить кодера UNMANAGED-панели
 	// (каталог удалён): узел находит PID кодера в дереве панели и шлёт TERM.
 	KindKillCoderPane Kind = "kill_coder_pane"
@@ -160,7 +160,7 @@ var AllKinds = map[Kind]bool{
 	KindReply: true, KindAgentExit: true, KindNodeHealth: true, KindDirs: true,
 	KindUpdateStatus: true, KindExternal: true, KindUnmanaged: true, KindProxyLoad: true,
 	KindExecRootDead: true,
-	KindDispatch: true, KindSendKeys: true, KindCapture: true,
+	KindDispatch:     true, KindSendKeys: true, KindCapture: true,
 	KindPaste: true, KindApprove: true, KindCompress: true,
 	KindSetStatus: true, KindSetSummary: true, KindDrain: true,
 	KindSpawn: true, KindRespawn: true, KindKillSession: true, KindReleasePane: true,
@@ -178,22 +178,22 @@ type Msg struct {
 	Proto int  `json:"proto"`
 
 	// hello
-	Host        string   `json:"host,omitempty"`
-	HostIP      string   `json:"host_ip,omitempty"`
+	Host   string `json:"host,omitempty"`
+	HostIP string `json:"host_ip,omitempty"`
 	// OsUser — пользователь ОС узла (user.Current). Идентичность узла =
 	// host:os_user — два узла с одним host и разными os_user сосуществуют.
-	OsUser        string   `json:"os_user,omitempty"`
-	RUNPILOTVersion  string   `json:"runpilot_version,omitempty"`
-	TmuxVersion string   `json:"tmux_version,omitempty"`
+	OsUser          string `json:"os_user,omitempty"`
+	RUNPILOTVersion string `json:"runpilot_version,omitempty"`
+	TmuxVersion     string `json:"tmux_version,omitempty"`
 	// TmuxBin — путь к tmux-бинарнику узла (node.tmux_bin, v0.3.2). Веб строит
 	// команду «Подключиться снаружи» (ssh + tmux attach) с этим бинарником.
-	TmuxBin string   `json:"tmux_bin,omitempty"`
-	OS          string   `json:"os,omitempty"`
-	Sockets     []string `json:"sockets,omitempty"`
-	Features    []string `json:"features,omitempty"` // proto 2: spawn/paste/pty/update/external/agent_run
+	TmuxBin  string   `json:"tmux_bin,omitempty"`
+	OS       string   `json:"os,omitempty"`
+	Sockets  []string `json:"sockets,omitempty"`
+	Features []string `json:"features,omitempty"` // proto 2: spawn/paste/pty/update/external/agent_run
 	// TestDirs — разрешённые каталоги тестовых сессий (node.tests.allowed_dirs)
 	// для проверки координатором (до диспатча).
-	TestDirs    []string `json:"test_dirs,omitempty"`
+	TestDirs []string `json:"test_dirs,omitempty"`
 
 	// panes
 	Panes []Pane `json:"panes,omitempty"`
@@ -231,6 +231,11 @@ type Msg struct {
 	VllmProfiles []string `json:"vllm_profiles,omitempty"`
 	VllmActive   string   `json:"vllm_active,omitempty"`
 	VllmStatus   string   `json:"vllm_status,omitempty"`
+	// Фаза 2: дисплей autostop — VllmAutostopMinutes (минуты из флага
+	// /run/vllm-autostop/enabled; 0 — выключен), VllmAutostopService —
+	// состояние vllm-autostop.service (active/inactive/failed/unknown).
+	VllmAutostopMinutes int    `json:"vllm_autostop_minutes,omitempty"`
+	VllmAutostopService string `json:"vllm_autostop_service,omitempty"`
 
 	// proxy_load (v0.3.0 этап 3 / v0.3.1): нагрузка прокси из /metrics.
 	// InFlight — vllm:num_requests_running; External — vllm:num_requests_waiting.
@@ -302,25 +307,25 @@ type Msg struct {
 
 	// kill_process (6.7/8.2): цель сигнала. KProcUID/KProcExe — сверка
 	// идентичности процесса узлом (UID+cmdline+start_time, иначе PROCESS_CHANGED).
-	PID        int    `json:"pid,omitempty"`
-	StartTime  int64  `json:"start_time,omitempty"`
-	Signal     string `json:"signal,omitempty"`
-	KProcUID   int    `json:"kproc_uid,omitempty"`
-	KProcExe   string `json:"kproc_exe,omitempty"`
+	PID       int    `json:"pid,omitempty"`
+	StartTime int64  `json:"start_time,omitempty"`
+	Signal    string `json:"signal,omitempty"`
+	KProcUID  int    `json:"kproc_uid,omitempty"`
+	KProcExe  string `json:"kproc_exe,omitempty"`
 
 	// capture (proto 2): просить ANSI-снимок.
 	Ansi bool `json:"ansi,omitempty"`
 
 	// update / uninstall / config (14.2/5.3/14.4).
-	Version      string   `json:"version,omitempty"`
-	URL          string   `json:"url,omitempty"`
-	SHA256       string   `json:"sha256,omitempty"`
+	Version string `json:"version,omitempty"`
+	URL     string `json:"url,omitempty"`
+	SHA256  string `json:"sha256,omitempty"`
 	// BuildTime — commit timestamp (vcs.time, unix-сек) бинарника, который
 	// ставит координатор. Узел сверяет со своим: target < current → откат,
 	// допускается только при Downgrade=true. 0 — неизвестен (e2e без git).
 	BuildTime int64 `json:"build_time,omitempty"`
 	// Downgrade — явное разрешение отката на более старую версию (W12, ТЗ 14).
-	Downgrade bool `json:"downgrade,omitempty"`
+	Downgrade    bool     `json:"downgrade,omitempty"`
 	ProjectRoots []string `json:"project_roots,omitempty"`
 	// config (W9 доп-3c): эндпоинт qwen code — узел приводит
 	// ~/.qwen/settings.json в порядок (selectedType=openai, нет
@@ -434,10 +439,10 @@ type UnmanagedPane struct {
 
 // TurnReport — разобранный последний ход (ТЗ Relay §2/§6). Узел → координатор.
 type TurnReport struct {
-	Source   string        `json:"source"` // recording | terminal
-	Found    bool          `json:"found"`
-	Report   string        `json:"report,omitempty"`
-	Files    []ReportFile  `json:"files,omitempty"`
+	Source   string          `json:"source"` // recording | terminal
+	Found    bool            `json:"found"`
+	Report   string          `json:"report,omitempty"`
+	Files    []ReportFile    `json:"files,omitempty"`
 	Question *ReportQuestion `json:"question,omitempty"`
 }
 
@@ -454,9 +459,9 @@ type ReportQuestion struct {
 
 // ReportQuestionItem — один вопрос.
 type ReportQuestionItem struct {
-	Question    string           `json:"question"`
-	Options     []ReportOption   `json:"options,omitempty"`
-	MultiSelect bool             `json:"multi_select,omitempty"`
+	Question    string         `json:"question"`
+	Options     []ReportOption `json:"options,omitempty"`
+	MultiSelect bool           `json:"multi_select,omitempty"`
 }
 
 // ReportOption — вариант ответа.

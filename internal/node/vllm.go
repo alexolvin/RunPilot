@@ -32,6 +32,11 @@ var (
 	vllmAutostop   = "/opt/club3090-local/vllm-autostop"
 	vllmConfigPath = "/opt/vllm/config.yaml"
 	vllmStateDir   = "/opt/vllm/state"
+	// Фаза 2: дисплей watchdog autostop — флаг минут и имя юнита (читаются
+	// без root: флаг пишет root, но права на чтение у всех; systemctl
+	// is-active root не требует).
+	vllmAutostopFlag    = "/run/vllm-autostop/enabled"
+	vllmAutostopService = "vllm-autostop.service"
 )
 
 // vllmProfiles — имена профилей из config.yaml узла. Разбор через дерево
@@ -123,10 +128,33 @@ func (n *Node) vllmStatus(ctx context.Context) (*Reply, error) {
 		return &Reply{Result: proto.ResVllmFailed,
 			Detail: execDetail(out, err)}, nil
 	}
+	minutes, service := n.vllmAutostopState(cctx)
 	return &Reply{Result: proto.ResVllmOK,
-		VllmProfiles: profiles,
-		VllmActive:   vllmActiveProfile(),
-		VllmStatus:   strings.TrimSpace(string(out))}, nil
+		VllmProfiles:        profiles,
+		VllmActive:          vllmActiveProfile(),
+		VllmStatus:          strings.TrimSpace(string(out)),
+		VllmAutostopMinutes: minutes,
+		VllmAutostopService: service}, nil
+}
+
+// vllmAutostopState — состояние watchdog autostop для дисплея (фаза 2):
+// минуты из флага /run/vllm-autostop/enabled (скрипт пишет минуты при
+// arm'е; флага нет либо «0»/мусор — выключен) и systemctl is-active юнита.
+// exec-ошибка systemctl не считается отказом: статус-скрипта уже получен,
+// дисплей обязан ответить даже без юнита.
+func (n *Node) vllmAutostopState(cctx context.Context) (int, string) {
+	minutes := 0
+	if data, err := os.ReadFile(vllmAutostopFlag); err == nil {
+		if v, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil && v > 0 {
+			minutes = v
+		}
+	}
+	out, _ := n.ex.Output(cctx, "systemctl", "is-active", vllmAutostopService)
+	service := strings.TrimSpace(string(out))
+	if service == "" {
+		service = "unknown"
+	}
+	return minutes, service
 }
 
 // vllmStart — запустить профиль скрипта (профиль сверяется с config.yaml

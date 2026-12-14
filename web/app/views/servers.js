@@ -166,6 +166,14 @@ function VllmSection({ name }) {
   };
 
   const profiles = (st && st.profiles) || [];
+  // Фаза 2: дисплей watchdog autostop — минуты из флага узла и состояние
+  // юнита; несовпадение минут и юнита — предупреждение (watchdog не disarm
+  // либо юнит мёртв).
+  const autostopMin = (st && st.autostop_minutes) || 0;
+  const autostopSvc = (st && st.autostop_service) || '';
+  const autostopWarn = autostopMin > 0
+    ? autostopSvc !== 'active'
+    : autostopSvc === 'active';
   const minutesNum = Number(minutes);
   const minutesOk = minutes !== '' && Number.isInteger(minutesNum)
     && minutesNum >= 0 && minutesNum <= VLLM.autostopMaxMin;
@@ -196,6 +204,16 @@ function VllmSection({ name }) {
           <div><dt>${T.servers.vllmActive}</dt><dd>
             <${Badge} tone=${st.active ? 'var(--color-success)' : 'var(--color-text-muted)'}
               label=${st.active || T.units.none} />
+          </dd></div>
+          <div><dt>${T.servers.vllmAutostopState}</dt><dd>
+            ${autostopMin > 0
+              ? html`<${Badge} tone="var(--color-success)"
+                  label=${autostopMin + ' ' + T.servers.vllmUnitMin} />`
+              : html`<${Badge} tone="var(--color-text-muted)"
+                  label=${T.servers.vllmAutostopOff} />`}
+            ${autostopWarn
+              ? html`<div class="field-err">${T.servers.vllmAutostopWarn}</div>`
+              : null}
           </dd></div>
           <div><dt>${T.servers.vllmMinutes}</dt><dd>
             <input type="number" min="0" max=${VLLM.autostopMaxMin} value=${minutes}

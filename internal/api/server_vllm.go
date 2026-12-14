@@ -20,7 +20,8 @@ import (
 )
 
 // serverVllmStatus — GET /api/v1/servers/{name}/vllm: профили config.yaml
-// узла, активный профиль, вывод скрипта status.
+// узла, активный профиль, вывод скрипта status, состояние watchdog autostop
+// (минуты из флага + vllm-autostop.service — дисплей фазы 2).
 func (s *Server) serverVllmStatus(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	c, err := s.store.GetServer(name)
@@ -39,10 +40,12 @@ func (s *Server) serverVllmStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{
-		"server":   name,
-		"profiles": rep.VllmProfiles,
-		"active":   rep.VllmActive,
-		"status":   rep.VllmStatus,
+		"server":           name,
+		"profiles":         rep.VllmProfiles,
+		"active":           rep.VllmActive,
+		"status":           rep.VllmStatus,
+		"autostop_minutes": rep.VllmAutostopMinutes,
+		"autostop_service": rep.VllmAutostopService,
 	})
 }
 

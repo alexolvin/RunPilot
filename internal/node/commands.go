@@ -85,20 +85,23 @@ func NewCommandRunner(ex Execer, re detect.Regexps, p Profile, resumeWait time.D
 // существует с v2 — старые узлы просто не заполняют его, omitempty),
 // TurnReport — разобранный ход (ТЗ Relay, turn_report).
 type Reply struct {
-	CmdID      string
-	Result     string
-	Detail     string
-	Cols       int
-	Rows       int
-	Roots      []string
+	CmdID  string
+	Result string
+	Detail string
+	Cols   int
+	Rows   int
+	Roots  []string
 	// Home — домашний каталог пользователя узла (ответ list_dirs).
 	Home       string
 	TurnReport *proto.TurnReport
 	// vllm_control (фаза 1): ответ действия status — профили, активный
-	// профиль, вывод скрипта status.
-	VllmProfiles []string
-	VllmActive   string
-	VllmStatus   string
+	// профиль, вывод скрипта status; фаза 2 — дисплей watchdog autostop
+	// (минуты из флага + состояние юнита).
+	VllmProfiles        []string
+	VllmActive          string
+	VllmStatus          string
+	VllmAutostopMinutes int
+	VllmAutostopService string
 }
 
 func (r Reply) msg() proto.Msg {
@@ -111,6 +114,8 @@ func (r Reply) msg() proto.Msg {
 	m.VllmProfiles = r.VllmProfiles
 	m.VllmActive = r.VllmActive
 	m.VllmStatus = r.VllmStatus
+	m.VllmAutostopMinutes = r.VllmAutostopMinutes
+	m.VllmAutostopService = r.VllmAutostopService
 	return m
 }
 

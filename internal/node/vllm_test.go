@@ -102,6 +102,67 @@ func TestNodeVllmStatusNoState(t *testing.T) {
 	}
 }
 
+// Фаза 2: дисплей autostop в status — минуты из флага (30 → 30; флага нет →
+// 0), сервис — из systemctl is-active; exec-ошибка systemctl не отказ
+// (service = unknown), статус-скрипта при этом остаётся.
+func TestNodeVllmStatusAutostopDisplay(t *testing.T) {
+	vllmTestEnv(t)
+	flag := filepath.Join(t.TempDir(), "enabled")
+	oldFlag := vllmAutostopFlag
+	vllmAutostopFlag = flag
+	t.Cleanup(func() { vllmAutostopFlag = oldFlag })
+	if err := os.WriteFile(flag, []byte("30\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ex := &fakeExec{}
+	ex.respond = func(name string, args ...string) (string, error) {
+		if name == "systemctl" {
+			return "active\n", nil
+		}
+		return "active model: model\n", nil
+	}
+	n := newTestNode(t, ex)
+	m := proto.New(proto.KindVllmControl)
+	m.CmdID, m.VllmAction = "v14", "status"
+	rep, err := n.Handle(context.Background(), m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.VllmAutostopMinutes != 30 || rep.VllmAutostopService != "active" {
+		t.Fatalf("дисплей = %d/%q, хочу 30/active", rep.VllmAutostopMinutes, rep.VllmAutostopService)
+	}
+	if !ex.callContains("systemctl", "is-active", vllmAutostopService) {
+		t.Fatalf("нет вызова systemctl is-active: %+v", ex.calls)
+	}
+	// Флага нет — минуты 0 (выключен), сервис по-прежнему возвращается.
+	if err := os.Remove(flag); err != nil {
+		t.Fatal(err)
+	}
+	rep, err = n.Handle(context.Background(), m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.VllmAutostopMinutes != 0 || rep.VllmAutostopService != "active" {
+		t.Fatalf("без флага: дисплей = %d/%q, хочу 0/active", rep.VllmAutostopMinutes, rep.VllmAutostopService)
+	}
+	// systemctl не отвечает — unknown, а не отказ; статус остаётся.
+	ex2 := &fakeExec{}
+	ex2.respond = func(name string, args ...string) (string, error) {
+		if name == "systemctl" {
+			return "", errors.New("systemctl: not found")
+		}
+		return "active model: model\n", nil
+	}
+	n2 := newTestNode(t, ex2)
+	rep, err = n2.Handle(context.Background(), m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Result != proto.ResVllmOK || rep.VllmAutostopService != "unknown" {
+		t.Fatalf("без юнита: reply = %+v, хочу VLLM_OK + unknown", rep)
+	}
+}
+
 // start неизвестного профиля — отказ БЕЗ вызова скрипта (защита от опечатки
 // в имени: скрипт не должен получать произвольное имя профиля).
 func TestNodeVllmStartUnknownProfile(t *testing.T) {

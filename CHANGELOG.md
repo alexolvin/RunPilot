@@ -3,6 +3,18 @@
 Формат: [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версии: semver (vMAJOR.MINOR.PATCH), источник — git-тег.
 
+## [v0.3.43] — 2026-12-14
+
+### Добавлено
+- Фаза 2 объединения: дисплей watchdog autostop. Статус-команда узла
+  теперь читает флаг /run/vllm-autostop/enabled (минуты, пишет root-скрипт
+  при arm'е; чтение без root) и systemctl is-active vllm-autostop.service;
+  exec-ошибка systemctl не отказ — дисплей «unknown». API GET
+  /servers/{name}/vllm отдаёт autostop_minutes и autostop_service; в
+  секции «Модель сервера» — строка «Watchdog автостоп»: бейдж минут
+  (зелёный при arm'е) либо «выключен», при расхождении минут и юнита —
+  предупреждение (watchdog не disarm либо юнит не активен).
+
 ## [v0.3.42] — 2026-12-14
 
 ### Добавлено

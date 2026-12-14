@@ -61,6 +61,9 @@ func dialFakeVllmNode(t *testing.T, ts *httptest.Server) *fakeVllmNode {
 			reply.VllmProfiles = []string{"p1", "p2"}
 			reply.VllmActive = "p1"
 			reply.VllmStatus = "active model: model"
+			// Фаза 2: дисплей autostop (минуты + сервис) — в каждом ответе.
+			reply.VllmAutostopMinutes = 30
+			reply.VllmAutostopService = "active"
 			if err := conn.WriteJSON(reply); err != nil {
 				return
 			}
@@ -117,6 +120,22 @@ func TestServerVllmStatusRoutedToNode(t *testing.T) {
 	}
 	if out["status"] != "active model: model" {
 		t.Errorf("status = %v", out["status"])
+	}
+}
+
+// Фаза 2: GET-ответ содержит дисплей autostop (минуты + сервис узла).
+func TestServerVllmStatusAutostopDisplay(t *testing.T) {
+	ts, f := createVllmServer(t)
+	var out map[string]any
+	getJSON(t, ts.URL+"/api/v1/servers/srv-vl/vllm", &out)
+	if m := f.wait(t); m.VllmAction != "status" {
+		t.Fatalf("действие узлу = %q, хочу status", m.VllmAction)
+	}
+	if out["autostop_minutes"] != float64(30) {
+		t.Errorf("autostop_minutes = %v, хочу 30", out["autostop_minutes"])
+	}
+	if out["autostop_service"] != "active" {
+		t.Errorf("autostop_service = %v, хочу active", out["autostop_service"])
 	}
 }
 
@@ -180,9 +199,11 @@ func TestServerVllmControlBusyGuard(t *testing.T) {
 			Name: "srv-vl", Priority: 1, Slots: 3,
 			State: model.ServerUp, OccupiesSlot: true,
 		}}},
-		Panes:         &apiFakePanes{},
-		Dispatch:      func(context.Context, model.PaneKey, proto.Msg) (proto.Msg, error) { return proto.Msg{}, errors.New("dispatch отключён в тесте") },
-		ResumeText:    "continue",
+		Panes: &apiFakePanes{},
+		Dispatch: func(context.Context, model.PaneKey, proto.Msg) (proto.Msg, error) {
+			return proto.Msg{}, errors.New("dispatch отключён в тесте")
+		},
+		ResumeText:      "continue",
 		NoAsyncDispatch: true,
 	})
 	srv.SetScheduler(sch)
