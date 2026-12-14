@@ -223,8 +223,10 @@ API координатора слушает `:8788` (bind — `coordinator.bind`
     `DISPATCHING`, `DETACHED`, `HOLD`, `GONE`), `StateChangedAt`,
     `LastTurnEnd` (нулевое значение = хода ещё не было), `Model`,
     `queue_position`, `server`, `rule`, `actions[]` (`{id, enabled, reason}`);
-  - `panes` — снимки панелей; состояние `PROMPT` = неотвеченный вопрос
-    агента (`ask_user_question`).
+  - `panes` — снимки панелей: `{Pane: {pane_id, sid, state, hash,
+    stable_since, input_empty, agent_version, tmux_session, socket},
+    Host, ReceivedAt}`; `Pane.state === "PROMPT"` = неотвеченный вопрос
+    агента (`ask_user_question`);
 - `GET /api/v1/sessions` (+ `?all=true`) — список сессий.
 - `GET /api/v1/sessions/{t}/peek?n=40` — хвост экрана панели агента,
   `text/plain` (только чтение).
