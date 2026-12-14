@@ -6,10 +6,11 @@ import { useState, useEffect, useRef } from 'preact/hooks';
 import { useStore, actions } from '../store.js';
 import { get, post, patch, del } from '../api.js';
 import { T } from '../i18n/index.js';
-import { HTTP, W6 } from '../constants.js';
+import { HTTP, W6, VLLM } from '../constants.js';
 import { stateColorVar } from '../state-style.js';
 import { serverStateLabel, fmtPct, fmtTokS, fmtW } from '../labels.js';
 import { ServerCard } from '../components/server-card.js';
+import { OptionsDropdown } from '../components/options-dropdown.js';
 import { Sparkline } from '../components/sparkline.js';
 import { EmptyState } from '../components/empty-state.js';
 import { Stat } from '../components/stat.js';
@@ -85,6 +86,7 @@ function ServerDetail({ name }) {
           ? server.model_aliases.join(', ')
           : T.servers.aliasesAny} />
     </div>
+    <${VllmSection} name=${name} />
     <${Section} title=${sparkTitle}>
       ${hist.length
         ? html`<div class="spark-block">
@@ -114,6 +116,110 @@ function ServerDetail({ name }) {
     ${del ? html`<${ServerDelete} name=${name} used=${server.running} onClose=${() => setDel(false)} />` : null}
     ${edit ? html`<${ServerWizard} server=${server} onClose=${() => setEdit(false)} />` : null}
   </div>`;
+}
+
+// --- Фаза 1 объединения: управление моделью сервера скриптом vllm ---
+// Статус — GET /servers/<name>/vllm (профили config.yaml узла, активный
+// профиль, вывод скрипта status); действия — POST того же маршрута.
+// start/stop guard'ятся API (409 SERVER_BUSY при активных ходах),
+// autostop разрешён всегда; ошибка действия — тост с причиной API.
+function VllmSection({ name }) {
+  const [st, setSt] = useState(null);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState('');
+  const [profile, setProfile] = useState('');
+  const [minutes, setMinutes] = useState('0');
+
+  const load = () => {
+    get('/api/v1/servers/' + encodeURIComponent(name) + '/vllm')
+      .then((r) => {
+        if (r.ok && r.data) {
+          setSt(r.data);
+          setErr('');
+          // Выбор профиля: оставляем текущий, пока он в списке; иначе
+          // активный; иначе первый (список отсортирован узлом).
+          const list = r.data.profiles || [];
+          setProfile((prev) => (list.indexOf(prev) >= 0 ? prev
+            : (list.indexOf(r.data.active) >= 0 ? r.data.active : (list[0] || ''))));
+        } else {
+          setErr((r.data && r.data.detail) || (r.data && r.data.code) || ('HTTP ' + r.status));
+        }
+      })
+      .catch(() => setErr('network'));
+  };
+  useEffect(() => { load(); }, [name]);
+
+  const act = (action, body, label) => {
+    setBusy(action);
+    post('/api/v1/servers/' + encodeURIComponent(name) + '/vllm', body)
+      .then((r) => {
+        if (r.ok) {
+          actions.addToast({ kind: 'info', text: label + ': ' + name });
+          load();
+          return;
+        }
+        actions.addToast({ kind: 'error',
+          text: (r.data && r.data.detail) || (r.data && r.data.code) || ('HTTP ' + r.status) });
+      })
+      .catch(() => actions.addToast({ kind: 'error', text: 'network' }))
+      .finally(() => setBusy(''));
+  };
+
+  const profiles = (st && st.profiles) || [];
+  const minutesNum = Number(minutes);
+  const minutesOk = minutes !== '' && Number.isInteger(minutesNum)
+    && minutesNum >= 0 && minutesNum <= VLLM.autostopMaxMin;
+
+  const refreshBtn = html`<${Button} variant="secondary" label=${T.servers.vllmRefresh}
+    onClick=${load} />`;
+  if (st === null) {
+    return html`<${Section} title=${T.servers.vllmTitle}>
+      ${err === ''
+        ? html`<div class="skeleton" style=${{ height: '120px' }}></div>`
+        : html`<div class="field-row">
+            <${SectionEmpty} text=${T.servers.vllmLoadErr + ': ' + err} />
+            ${refreshBtn}
+          </div>`}
+    </${Section}>`;
+  }
+  return html`<${Section} title=${T.servers.vllmTitle}>
+    ${profiles.length === 0
+      ? html`<div class="field-row">
+          <${SectionEmpty} text=${T.servers.vllmEmpty} />
+          ${refreshBtn}
+        </div>`
+      : html`<div>
+        <dl class="sc-dl">
+          <div><dt>${T.servers.vllmProfile}</dt><dd>
+            <${OptionsDropdown} options=${profiles} selected=${profile} onSelect=${setProfile} />
+          </dd></div>
+          <div><dt>${T.servers.vllmActive}</dt><dd>
+            <${Badge} tone=${st.active ? 'var(--color-success)' : 'var(--color-text-muted)'}
+              label=${st.active || T.units.none} />
+          </dd></div>
+          <div><dt>${T.servers.vllmMinutes}</dt><dd>
+            <input type="number" min="0" max=${VLLM.autostopMaxMin} value=${minutes}
+              onInput=${(e) => setMinutes(e.target.value)} />
+            ${minutesOk
+              ? html`<div class="field-err field-hint">${T.servers.vllmMinutesHint}</div>`
+              : html`<div class="field-err">${T.servers.vllmMinutesErr}</div>`}
+          </dd></div>
+        </dl>
+        <div class="detail-actions">
+          <${Button} variant="primary" label=${T.servers.vllmStart}
+            loading=${busy === 'start'} disabled=${busy !== '' || profile === ''}
+            onClick=${() => act('start', { action: 'start', profile }, T.servers.vllmStart)} />
+          <${Button} variant="secondary" label=${T.servers.vllmStop}
+            loading=${busy === 'stop'} disabled=${busy !== ''}
+            onClick=${() => act('stop', { action: 'stop' }, T.servers.vllmStop)} />
+          <${Button} variant="secondary" label=${T.servers.vllmAutostop}
+            loading=${busy === 'autostop'} disabled=${busy !== '' || !minutesOk}
+            title=${minutesOk ? '' : T.servers.vllmMinutesErr}
+            onClick=${() => act('autostop', { action: 'autostop', minutes: minutesNum }, T.servers.vllmAutostop)} />
+        </div>
+        ${st.status ? html`<pre class="code-block">${st.status}</pre>` : null}
+      </div>`}
+  </${Section}>`;
 }
 
 // --- Дренаж: вывести сервер из выдачи (идущие ходы доделываются) ---

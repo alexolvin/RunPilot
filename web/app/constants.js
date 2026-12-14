@@ -113,3 +113,10 @@ export const CHART = {
   minPoints: 2,
   mid: 0.5,
 };
+
+// Управление моделью сервера скриптом vllm (фаза 1 объединения): потолок
+// минут простоя autostop — зеркало узлового и API-потока (internal/node и
+// internal/api); граница проверяется и на форме (0 — выключить).
+export const VLLM = {
+  autostopMaxMin: 1440,
+};

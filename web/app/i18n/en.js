@@ -612,6 +612,19 @@ export const T = {
     proxyNone: 'No tenants',
     gateLog: 'Gateway log (last 50)',
     gateLogEmpty: 'No events',
+    // Merge phase 1: server model control via the vllm script.
+    vllmTitle: 'Server model',
+    vllmProfile: 'Profile',
+    vllmActive: 'Active',
+    vllmStart: 'Start',
+    vllmStop: 'Stop',
+    vllmAutostop: 'Autostop',
+    vllmMinutes: 'Idle minutes',
+    vllmMinutesHint: '0 disables',
+    vllmMinutesErr: 'range 0..1440',
+    vllmLoadErr: 'Failed to load status',
+    vllmRefresh: 'Refresh',
+    vllmEmpty: 'No profiles on the node',
   },
 
   // Nodes screen (11.7) + connect/delete (W6, 14/5.3).

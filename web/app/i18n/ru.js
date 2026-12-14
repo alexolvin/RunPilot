@@ -613,6 +613,19 @@ export const T = {
     proxyNone: 'Абонентов нет',
     gateLog: 'Лог шлюза (последние 50)',
     gateLogEmpty: 'Событий нет',
+    // Фаза 1 объединения: управление моделью сервера скриптом vllm.
+    vllmTitle: 'Модель сервера',
+    vllmProfile: 'Профиль',
+    vllmActive: 'Активный',
+    vllmStart: 'Запустить',
+    vllmStop: 'Остановить',
+    vllmAutostop: 'Автостоп',
+    vllmMinutes: 'Минуты простоя',
+    vllmMinutesHint: '0 — выключить',
+    vllmMinutesErr: 'диапазон 0..1440',
+    vllmLoadErr: 'Не удалось получить статус',
+    vllmRefresh: 'Обновить',
+    vllmEmpty: 'Профилей на узле нет',
   },
 
   // Экран узлов (11.7) + подключение/удаление (W6, 14/5.3).
