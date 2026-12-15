@@ -92,7 +92,9 @@ export function NewSessionDialog() {
   const [err, setErr] = useState('');
   const [ok, setOk] = useState('');
   // v0.3.38: галочка «Сохранить путь подключения в буфер» — после создания
-  // скопировать команду «Подключиться снаружи» (та же, что вилка строки).
+  // скопировать команду «Подключиться снаружи» (та же, что вилка строки);
+  // v0.3.51: перенесена в футер диалога, рядом с «Создать сессию»
+  // (владелец 2026-12-15).
   const [copyConn, setCopyConn] = useState(false);
   const dirRef = useRef(null);
   // v0.3.11 пункт 1: TMUX_SESSION_EXISTS → диалог «Сессия уже существует».
@@ -320,7 +322,7 @@ export function NewSessionDialog() {
     ? dirHistory.filter((e) => e.dir.startsWith(dir))
     : dirHistory;
 
-  // Схема имён моделей v2: эндпоинт показывает объединение публичных имён
+  // Схема имён моделей v2: список моделей — объединение публичных имён
   // серверов пула; у пула без именованных серверов — глобальный алиас.
   const poolNames = s.servers.reduce((acc, x) => acc.concat(x.model_aliases || []), []);
   const endpointNames = poolNames.length
@@ -336,6 +338,11 @@ export function NewSessionDialog() {
   return html`<${Dialog} title=${T.newSession.title} onClose=${close}
     footer=${html`
       <${Button} variant="secondary" label=${T.nodes.enClose} onClick=${close} />
+      <label class="check-row">
+        <input type="checkbox" checked=${copyConn}
+          onChange=${(e) => setCopyConn(e.target.checked)} />
+        ${T.newSession.copyConn}
+      </label>
       <${Button} variant="primary" label=${busy ? T.newSession.creating : T.newSession.create}
         loading=${busy} disabled=${!dir} onClick=${create} />`}>
     <div class="field">
@@ -371,7 +378,6 @@ export function NewSessionDialog() {
               setName(e.name || ''); setNameTouched(!!e.name);
             }}>${dirLabel(e)}</li>`)}
         </ul>` : null}` : null}
-      <div class="field-hint">${T.newSession.dirHint}</div>
     </div>
     <div class="field">
       <label>${T.newSession.model}</label>
@@ -387,16 +393,7 @@ export function NewSessionDialog() {
         placeholder=${T.newSession.modelAddPh} autofocus
         onInput=${(e) => setModelAddInput(e.target.value)}
         onKeyDown=${(e) => { if (e.key === 'Enter') addModel(); }} />` : null}
-      <div class="field-hint">${T.newSession.modelApplyHint}</div>
     </div>
-    ${endpointNames.length ? html`<div class="field">
-      <label>${T.newSession.endpointLabel(endpointNames.join(', '))}</label>
-    </div>` : null}
-    <label class="check-row">
-      <input type="checkbox" checked=${copyConn}
-        onChange=${(e) => setCopyConn(e.target.checked)} />
-      ${T.newSession.copyConn}
-    </label>
     ${err ? html`<p class="dialog-err">${err}</p>` : null}
     ${ok ? html`<p class="dialog-ok">${ok}</p>` : null}
   </${Dialog}>`;
