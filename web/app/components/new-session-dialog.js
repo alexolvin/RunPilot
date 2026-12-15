@@ -91,11 +91,6 @@ export function NewSessionDialog() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [ok, setOk] = useState('');
-  // v0.3.38: галочка «Сохранить путь подключения в буфер» — после создания
-  // скопировать команду «Подключиться снаружи» (та же, что вилка строки);
-  // v0.3.51: перенесена в футер диалога, рядом с «Создать сессию»
-  // (владелец 2026-12-15).
-  const [copyConn, setCopyConn] = useState(false);
   const dirRef = useRef(null);
   // v0.3.11 пункт 1: TMUX_SESSION_EXISTS → диалог «Сессия уже существует».
   // exists = {node, name} | null; ctxPane — выбранный контекст (pane_id).
@@ -188,9 +183,11 @@ export function NewSessionDialog() {
 
   const close = () => actions.closeDialog();
 
-  // v0.3.38: «Сохранить путь подключения в буфер» — команда та же, что у
-  // вилки строки: tmux-имя с сервера (поле tmux ответа spawn), сокет — из
-  // сокета узла (первый в списке — spawn-сокет; панель ещё не сообщена).
+  // v0.3.38: копирование пути подключения — команда та же, что у вилки
+  // строки: tmux-имя с сервера (поле tmux ответа spawn), сокет — из сокета
+  // узла (первый в списке — spawn-сокет; панель ещё не сообщена).
+  // v0.3.52: галочка объединена с кнопкой создания — копия всегда
+  // (владелец 2026-12-15).
   const copyCreatedConn = (d) => {
     const node = (s.nodes || []).find((n) => n.node_id === d.node);
     const cmd = buildConnectCmd({
@@ -216,7 +213,7 @@ export function NewSessionDialog() {
           const next = upsertDirEntry(dirHistory, { dir, name: r.data.name || name });
           setDirHistory(next);
           saveDirHistory(host, next);
-          if (copyConn) copyCreatedConn(r.data);
+          copyCreatedConn(r.data);
           setOk(T.newSession.ok + ': ' + r.data.name);
           setTimeout(() => { close(); actions.addToast({ kind: 'info', text: T.newSession.ok + ': ' + r.data.name }); }, W6.spawnOkDelayMs);
           return;
@@ -338,12 +335,7 @@ export function NewSessionDialog() {
   return html`<${Dialog} title=${T.newSession.title} onClose=${close}
     footer=${html`
       <${Button} variant="secondary" label=${T.nodes.enClose} onClick=${close} />
-      <label class="check-row">
-        <input type="checkbox" checked=${copyConn}
-          onChange=${(e) => setCopyConn(e.target.checked)} />
-        ${T.newSession.copyConn}
-      </label>
-      <${Button} variant="primary" label=${busy ? T.newSession.creating : T.newSession.create}
+      <${Button} variant="primary" grow label=${busy ? T.newSession.creating : T.newSession.createAndCopy}
         loading=${busy} disabled=${!dir} onClick=${create} />`}>
     <div class="field">
       <label>${T.newSession.name}</label>
