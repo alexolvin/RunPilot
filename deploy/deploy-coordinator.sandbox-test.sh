@@ -14,6 +14,10 @@
 # Запуск:  bash deploy/deploy-coordinator.sandbox-test.sh
 # Требование: go, git, sha256sum.
 
+# Идиом песочных тестов репозитория (vllm-install, upgrade-node): счётчики
+# ok/bad через «A && B || C» — ложное срабатывание SC2015.
+# shellcheck disable=SC2015
+
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -120,6 +124,22 @@ if [ -f "$DIST_BIN" ]; then
     && ok "dist version = координатор version" \
     || bad "dist version != координатор version"
 fi
+
+echo "== D. COORD_BIN по умолчанию — резолвится в \$HOME (регресс тильды) =="
+# env -i БЕЗ COORD_BIN: цель по дефолту должна лечь в $HOME/.local/bin/runpilot
+# (регресс: литеральный «~» в кавычках не раскрывается — cp падал бы).
+D_TARGET="$SB/.local/bin/runpilot"
+out_d="$(env -i PATH="$PATH" HOME="$SB" TMPDIR="$SB" \
+  COORD_SERVICE=fake RESTART_CMD='true' IS_ACTIVE_CMD='true' \
+  bash "$SCRIPT" "$SB/repo/cleanbin" 2>&1)"
+rc=$?
+[ "$rc" -eq 0 ] && ok "скрипт: PASS с дефолтным COORD_BIN (exit 0)" \
+  || bad "скрипт exit=$rc (ожидался 0): $(printf '%s' "$out_d" | tail -n3 | tr '\n' ' ')"
+[ "$(sha "$D_TARGET" 2>/dev/null)" = "$(sha "$SB/repo/cleanbin")" ] \
+  && ok "цель \$HOME/.local/bin/runpilot = cleanbin (дефолт резолвится в HOME)" \
+  || bad "цель по дефолту не создана / sha не совпал"
+printf '%s\n' "$out_d" | grep -q 'ИТОГ: PASS' \
+  && ok "печать «ИТОГ: PASS»" || bad "нет печати «ИТОГ: PASS»"
 
 echo
 printf 'ИТОГ sandbox: PASS=%d FAIL=%d\n' "$PASS" "$FAIL"

@@ -93,12 +93,16 @@ deploy-coordinator.sh <NEW_BIN>
 
 | env | значение по умолчанию |
 |-----|----------------------|
-| `COORD_BIN` | `~/.local/bin/runpilot` |
+| `COORD_BIN` | `$HOME/.local/bin/runpilot` |
 | `COORD_SERVICE` | `runpilot` |
 | `RESTART_CMD` / `IS_ACTIVE_CMD` | [test-hook] подмена systemctl (песочница) |
 
-- Тест: `bash deploy/deploy-coordinator.sandbox-test.sh` — 7/7 (отказ при
-  `vcs.modified=true`, PASS при `false`).
+- Тест: `bash deploy/deploy-coordinator.sandbox-test.sh` — 13/13 (отказ при
+  `vcs.modified=true`; PASS при `false` с атомарной заменой; `dist_dir` =
+  бинарник координатора; дефолтный `COORD_BIN` резолвится в `$HOME` —
+  регресс литеральной тильды).
+- `shellcheck deploy/deploy-coordinator.sh deploy/deploy-coordinator.sandbox-test.sh` —
+  0 замечаний.
 
 ## `upgrade-node.sh` — обновить бинарник УЗЛА с координатора
 

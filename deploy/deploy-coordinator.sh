@@ -29,7 +29,9 @@
 set -u
 
 NEW_BIN="${1:-}"
-COORD_BIN="${COORD_BIN:-~/.local/bin/runpilot}"
+# Тильда в значении по умолчанию НЕ раскрывается (COORD_BIN далее используется
+# в кавычках) — поэтому $HOME; иначе cp/mv пишут в буквальный каталог «~».
+COORD_BIN="${COORD_BIN:-$HOME/.local/bin/runpilot}"
 COORD_SERVICE="${COORD_SERVICE:-runpilot}"
 # DIST_DIR — каталог дистрибутива узла (coordinator.dist_dir): после выката
 # координатора обновляется на его бинарник (W12: иначе self-update узлов
@@ -106,6 +108,10 @@ printf 'vcs.modified: %s\n' "${VCS_MOD:-unknown}"
 
 # --- 2/5 бэкап ---
 COORD_DIR="$(dirname "$COORD_BIN")"
+# mkdir -p ДО [-f "$COORD_BIN"]: на чистой машине каталога ещё нет — иначе
+# cp в шаг 3/5 падал бы с «No such file or directory» вместо честной причины.
+mkdir -p "$COORD_DIR" 2>/dev/null \
+  || fail "не удалось создать каталог $COORD_DIR — проверьте HOME/права"
 BACKUP=""
 if [ -f "$COORD_BIN" ]; then
   BACKUP="${COORD_DIR}/runpilot.bak-$(date -u +%Y%m%dT%H%M%SZ)"
