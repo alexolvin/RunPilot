@@ -3,6 +3,21 @@
 Формат: [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версии: semver (vMAJOR.MINOR.PATCH), источник — git-тег.
 
+## [v0.3.48] — 2026-12-15
+
+### Исправлено
+- Makefile, цель `node-upgrade-line`: `COORD_BIN ?= ~/.local/bin/runpilot` —
+  литеральная тильда в кавычках рецепта не раскрывалась
+  (`sha256sum: '~/.local/bin/runpilot': No such file or directory`, цель
+  падала и строки не печатала). Тот же класс бага, что и дефолт `COORD_BIN`
+  в `deploy-coordinator.sh` (v0.3.47): исправление — `$(HOME)`.
+- Проверено: `make node-upgrade-line` печатает самодостаточную строку
+  (sha256 установленного бинарника координатора + адрес координатора из
+  `tailscale ip -4`); по ней выполнен rollout узлов v0.3.45 — три узла
+  (3p14-aaa:user pull-режим; vzu5-big admin/botagent push-режим LOCAL_BIN):
+  ИТОГ PASS на каждом, бэкапы прежних бинарников, переподключение ≤30 с;
+  логи — `docs/evidence/v0.3.45/node-rollout-*.log`.
+
 ## [v0.3.47] — 2026-12-15
 
 ### Исправлено

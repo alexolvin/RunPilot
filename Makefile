@@ -37,7 +37,9 @@ build:
 # при любом отклонении (не 64 / не hex) — FAIL, строка не печатается.
 # Координатор на coord (перенос srv-a→coord): адресация по Tailscale IP
 # (правило 1) — хост координатора берётся из `tailscale ip -4` (фолбэк hostname).
-COORD_BIN       ?= ~/.local/bin/runpilot
+# Тильда в кавычках рецепта не раскрывается (тот же класс бага, что и в
+# deploy-coordinator.sh v0.3.47) — поэтому $(HOME).
+COORD_BIN       ?= $(HOME)/.local/bin/runpilot
 COORD_HOST      ?= $(shell tailscale ip -4 2>/dev/null || hostname)
 UPGRADE_NODE_SH ?= $(abspath deploy/upgrade-node.sh)
 
