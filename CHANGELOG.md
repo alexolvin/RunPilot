@@ -3,6 +3,17 @@
 Формат: [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версии: semver (vMAJOR.MINOR.PATCH), источник — git-тег.
 
+## [v0.3.50] — 2026-12-15
+
+### Добавлено
+- WoL-завязка в сценарий управления vllm (предложение D, решение владельца
+  2026-12-15): start/switch на выключенном сервере — magic packet через
+  `wakeMachine` + опрос состояния машины до UP (`vllmWakeBootTimeout`,
+  `vllmWakePollInterval`), затем команда узлу; DOWN без `wake_mac` — 502
+  NODE_UNREACHABLE с пояснением (вместо молчаливого no-op); машина не
+  вернулась за таймаут — 504 WAKE_TIMEOUT. Тесты: пробуждение + диспатч
+  после UP, отказ без wake_mac, таймаут.
+
 ## [v0.3.49] — 2026-12-15
 
 ### Добавлено

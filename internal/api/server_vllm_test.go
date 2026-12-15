@@ -278,15 +278,25 @@ func doJSONFull(t *testing.T, method, url string, body any) (int, map[string]any
 
 // apiFakeVllmReg — serverReg для тестов switch (фаза 4): состояние
 // реестра и готовность гейта. health — atomic: читается горупиной
-// watchSwitchReady параллельно с тестом.
+// watchSwitchReady параллельно с тестом. Предложение D: polls — счётчик
+// вызовов StateOf (тест проверяет, что цикл ожидания состояния прошёл),
+// flipAfter — с (flipAfter+1)-го вызова возвращать ServerUp (симуляция
+// пробуждения машины).
 type apiFakeVllmReg struct {
-	state  model.ServerState
-	health atomic.Bool
+	state     model.ServerState
+	health    atomic.Bool
+	polls     atomic.Int64
+	flipAfter int
 }
 
-func (f *apiFakeVllmReg) AddOrUpdate(config.Server) error  { return nil }
-func (f *apiFakeVllmReg) Remove(string)                    {}
-func (f *apiFakeVllmReg) StateOf(string) model.ServerState { return f.state }
+func (f *apiFakeVllmReg) AddOrUpdate(config.Server) error { return nil }
+func (f *apiFakeVllmReg) Remove(string)                   {}
+func (f *apiFakeVllmReg) StateOf(string) model.ServerState {
+	if n := f.polls.Add(1); f.flipAfter > 0 && n > int64(f.flipAfter) {
+		return model.ServerUp
+	}
+	return f.state
+}
 func (f *apiFakeVllmReg) HealthOK(string, context.Context) bool {
 	return f.health.Load()
 }
@@ -294,7 +304,8 @@ func (f *apiFakeVllmReg) HealthOK(string, context.Context) bool {
 // vllmSwitchEnv — координатор + узел на WS + сервер в БД с телеметрией GPU
 // и journal drain'ов (serverReg + serverDrain подставлены). Темпы
 // наблюдения готовности — константы (5 с): тесты ждут реальный тик.
-func vllmSwitchEnv(t *testing.T) (*httptest.Server, *fakeVllmNode, *apiFakeVllmReg, chan bool) {
+// Пятый возврат — *Server: тесты предложения D подменяют wolSend.
+func vllmSwitchEnv(t *testing.T) (*httptest.Server, *fakeVllmNode, *apiFakeVllmReg, chan bool, *Server) {
 	t.Helper()
 	dbDir := t.TempDir()
 	st, err := store.Open(filepath.Join(dbDir, "runpilot.db"))
@@ -324,13 +335,13 @@ func vllmSwitchEnv(t *testing.T) (*httptest.Server, *fakeVllmNode, *apiFakeVllmR
 		drainCh <- on
 		return nil
 	})
-	return ts, f, reg, drainCh
+	return ts, f, reg, drainCh, srv
 }
 
 // Фаза 4: switch — drain on до диспатча, узлу уходит start с профилем,
 // после готовности гейта (health) drain снят watchSwitchReady.
 func TestServerVllmSwitchDrainThenSwitch(t *testing.T) {
-	ts, f, reg, drainCh := vllmSwitchEnv(t)
+	ts, f, reg, drainCh, _ := vllmSwitchEnv(t)
 	code, m := doJSONFull(t, http.MethodPost, ts.URL+"/api/v1/servers/srv-vl/vllm",
 		map[string]any{"action": "switch", "profile": "p2"})
 	if code != http.StatusOK {
@@ -356,7 +367,7 @@ func TestServerVllmSwitchDrainThenSwitch(t *testing.T) {
 		if on {
 			t.Fatal("второй журнал drain = true, хочу false (drain снят после готовности)")
 		}
-	case <-time.After(2 * vllmSwitchPollInterval + time.Second):
+	case <-time.After(2*vllmSwitchPollInterval + time.Second):
 		t.Fatal("drain не снят после готовности гейта")
 	}
 }
@@ -364,7 +375,7 @@ func TestServerVllmSwitchDrainThenSwitch(t *testing.T) {
 // Фаза 4: отказ узла при switch — 502 VLLM_FAILED и восстановленный drain
 // (сервер возвращается в выдачу: модель не перезагружалась).
 func TestServerVllmSwitchNodeFailRestoresDrain(t *testing.T) {
-	ts, f, _, drainCh := vllmSwitchEnv(t)
+	ts, f, _, drainCh, _ := vllmSwitchEnv(t)
 	f.fail = true
 	code, m := doJSON(t, http.MethodPost, ts.URL+"/api/v1/servers/srv-vl/vllm",
 		map[string]any{"action": "switch", "profile": "p2"})
@@ -388,7 +399,7 @@ func TestServerVllmSwitchNodeFailRestoresDrain(t *testing.T) {
 // Фаза 4: сервер уже в DRAINING (оператор) — switch не трогает его drain:
 // ни drain on, ни последующий drain off (наблюдение готовности не запускается).
 func TestServerVllmSwitchAlreadyDraining(t *testing.T) {
-	ts, f, reg, drainCh := vllmSwitchEnv(t)
+	ts, f, reg, drainCh, _ := vllmSwitchEnv(t)
 	reg.state = model.ServerDraining
 	reg.health.Store(true)
 	code, m := doJSONFull(t, http.MethodPost, ts.URL+"/api/v1/servers/srv-vl/vllm",
@@ -406,6 +417,85 @@ func TestServerVllmSwitchAlreadyDraining(t *testing.T) {
 	case on := <-drainCh:
 		t.Fatalf("журнал drain = %v, хочу пусто (drain оператора не тронут)", on)
 	case <-time.After(300 * time.Millisecond):
+	}
+}
+
+// wakeEnv — окружение предложения D: быстрый темп пробуждения (vllmWake* —
+// переменные именно для этого) и wake_mac на сервере (PATCH из БД).
+func wakeEnv(t *testing.T) (*httptest.Server, *fakeVllmNode, *apiFakeVllmReg, *Server) {
+	t.Helper()
+	ts, f, reg, _, srv := vllmSwitchEnv(t)
+	oldB, oldP := vllmWakeBootTimeout, vllmWakePollInterval
+	vllmWakeBootTimeout, vllmWakePollInterval = 5*time.Second, 10*time.Millisecond
+	t.Cleanup(func() { vllmWakeBootTimeout, vllmWakePollInterval = oldB, oldP })
+	if code, _ := doJSONFull(t, http.MethodPatch, ts.URL+"/api/v1/servers/srv-vl",
+		map[string]any{"wake_mac": "d4:5d:64:57:15:10"}); code != http.StatusOK {
+		t.Fatalf("PATCH wake_mac = %d, хочу 200", code)
+	}
+	return ts, f, reg, srv
+}
+
+// Предложение D: start на выключенной машине — WoL-пакет + ожидание UP,
+// затем диспатч: узел получает start с профилем.
+func TestServerVllmStartWakesDownMachine(t *testing.T) {
+	ts, f, reg, srv := wakeEnv(t)
+	var wakeMAC string
+	srv.wolSend = func(_, mac string) error { wakeMAC = mac; return nil }
+	reg.state = model.ServerDown
+	reg.flipAfter = 3 // 4-й вызов StateOf — машина поднялась
+	code, m := doJSONFull(t, http.MethodPost, ts.URL+"/api/v1/servers/srv-vl/vllm",
+		map[string]any{"action": "start", "profile": "p2"})
+	if code != http.StatusOK {
+		t.Fatalf("POST vllm start = %d %v, хочу 200 (после пробуждения)", code, m)
+	}
+	if wakeMAC != "d4:5d:64:57:15:10" {
+		t.Fatalf("WoL-пакет = %q, хочу MAC сервера", wakeMAC)
+	}
+	if got := f.wait(t); got.VllmAction != "start" || got.VllmProfile != "p2" {
+		t.Fatalf("узлу = %+v, хочу start/p2", got)
+	}
+	if n := reg.polls.Load(); n < 3 {
+		t.Fatalf("polls = %d, хочу ≥3 (ожидание UP до диспатча)", n)
+	}
+}
+
+// Предложение D: DOWN без wake_mac — пробуждение невозможно (сценарий 3p14):
+// 502 с пояснением, WoL и диспатч не отправлены.
+func TestServerVllmStartDownNoWakeMAC(t *testing.T) {
+	ts, _, reg, _, srv := vllmSwitchEnv(t)
+	var woke bool
+	srv.wolSend = func(_, _ string) error { woke = true; return nil }
+	reg.state = model.ServerDown
+	code, m := doJSONFull(t, http.MethodPost, ts.URL+"/api/v1/servers/srv-vl/vllm",
+		map[string]any{"action": "start", "profile": "p2"})
+	if code != http.StatusBadGateway || m["code"] != "NODE_UNREACHABLE" {
+		t.Fatalf("start без wake_mac: %d %v, хочу 502 NODE_UNREACHABLE", code, m)
+	}
+	if woke {
+		t.Fatal("wolSend вызван без wake_mac")
+	}
+	if n := reg.polls.Load(); n != 1 {
+		t.Fatalf("polls = %d, хочу 1 (только проверка состояния, без ожидания)", n)
+	}
+}
+
+// Предложение D: машина не вернулась за таймаут — 504 WAKE_TIMEOUT, узел
+// ничего не получил (машина ещё выключена — узел не подключён).
+func TestServerVllmStartWakeTimeout(t *testing.T) {
+	ts, _, reg, srv := wakeEnv(t)
+	var wakeCalls atomic.Int64
+	srv.wolSend = func(_, _ string) error { wakeCalls.Add(1); return nil }
+	reg.state = model.ServerDown // flipAfter = 0 — машина так и не поднялась
+	code, m := doJSONFull(t, http.MethodPost, ts.URL+"/api/v1/servers/srv-vl/vllm",
+		map[string]any{"action": "start", "profile": "p2"})
+	if code != http.StatusGatewayTimeout || m["code"] != "WAKE_TIMEOUT" {
+		t.Fatalf("таймаут пробуждения: %d %v, хочу 504 WAKE_TIMEOUT", code, m)
+	}
+	if n := wakeCalls.Load(); n != 1 {
+		t.Fatalf("wolSend = %d раз, хочу 1", n)
+	}
+	if n := reg.polls.Load(); n < 2 {
+		t.Fatalf("polls = %d, хочу ≥2 (ожидали до таймаута)", n)
 	}
 }
 

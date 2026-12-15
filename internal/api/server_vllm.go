@@ -98,6 +98,24 @@ func (s *Server) serverVllmControl(w http.ResponseWriter, r *http.Request) {
 			"на сервере активные ходы: дождитесь завершения или снимите ходы")
 		return
 	}
+	// Предложение D: start/switch на выключенной машине — сначала пробуждение:
+	// WoL-пакет, затем опрос состояния машины до UP (загрузка + подключение
+	// узла). Без WakeMAC пробуждение невозможно — отказ с пояснением вместо
+	// молчаливого no-op wakeMachine. По таймауту — 504: команда не уходит
+	// узлу (узла всё равно нет — диспатч упёрся бы в NODE_UNREACHABLE).
+	if (body.Action == "start" || body.Action == "switch") && s.serverReg != nil &&
+		s.serverReg.StateOf(name) == model.ServerDown {
+		if c.WakeMAC == "" {
+			httpError(w, http.StatusBadGateway, "NODE_UNREACHABLE",
+				"машина выключена, а wake_mac не задан: пробуди вручную или patch wake_mac")
+			return
+		}
+		if !s.waitMachineUp(name, r.Context()) {
+			httpError(w, http.StatusGatewayTimeout, "WAKE_TIMEOUT",
+				"машина не вернулась по WoL за отведённое время")
+			return
+		}
+	}
 	// Фаза 4: switch — drain-then-switch. Сервер выводится из выдачи
 	// (DRAINING); drain снимает watchSwitchReady после готовности гейта.
 	// Если оператор уже вывел сервер — его drain не трогаем: переключение
@@ -148,6 +166,32 @@ func (s *Server) restoreDrain(name string, drained bool, cause string) {
 	if err := s.serverDrain(name, false); err != nil {
 		s.log.Warn("api: vllm switch: drain не снят после отказа",
 			"server", name, "cause", cause, "err", err)
+	}
+}
+
+// waitMachineUp — предложение D: WoL-пакет выключенной машине и опрос
+// состояния машины до UP (загрузка + подключение узла). false — по таймауту
+// (vllmWakeBootTimeout) или отключению клиента. Темп — vllmWakePollInterval.
+// Срабатывает только для start/switch на DOWN — вызывающий проверил состояние.
+func (s *Server) waitMachineUp(name string, ctx context.Context) bool {
+	s.wakeMachine(name)
+	deadline := time.Now().Add(vllmWakeBootTimeout)
+	tick := time.NewTicker(vllmWakePollInterval)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-tick.C:
+			if s.serverReg.StateOf(name) != model.ServerDown {
+				s.log.Info("api: vllm: машина проснулась, продолжаю команду", "server", name)
+				return true
+			}
+			if time.Now().After(deadline) {
+				s.log.Warn("api: vllm: машина не проснулась за таймаут", "server", name)
+				return false
+			}
+		}
 	}
 }
 
