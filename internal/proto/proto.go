@@ -236,6 +236,10 @@ type Msg struct {
 	// состояние vllm-autostop.service (active/inactive/failed/unknown).
 	VllmAutostopMinutes int    `json:"vllm_autostop_minutes,omitempty"`
 	VllmAutostopService string `json:"vllm_autostop_service,omitempty"`
+	// Предложение C: телеметрия autostop — VllmLastRequestTs — unix-время
+	// последнего POST (инференса) в access.log гейта узла (0 — нет данных);
+	// обратный отсчёт до выключения UI считает по минутам простоя.
+	VllmLastRequestTs int64 `json:"vllm_last_request_ts,omitempty"`
 
 	// proxy_load (v0.3.0 этап 3 / v0.3.1): нагрузка прокси из /metrics.
 	// InFlight — vllm:num_requests_running; External — vllm:num_requests_waiting.

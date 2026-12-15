@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"runpilot/internal/proto"
 )
@@ -356,5 +357,63 @@ func TestNodeVllmUnknownAction(t *testing.T) {
 	}
 	if rep.Result != proto.ResVllmFailed || !strings.Contains(rep.Detail, "reload") {
 		t.Fatalf("reply = %+v, хочу VLLM_FAILED + имя действия", rep)
+	}
+}
+
+// Предложение C: время последнего запроса — последний POST из access.log
+// (последующие GET-пробы не мешают); POST'ов нет или журнала нет — 0, статус
+// при этом остаётся VLLM_OK.
+func TestNodeVllmLastRequest(t *testing.T) {
+	vllmTestEnv(t)
+	log := filepath.Join(t.TempDir(), "access.log")
+	oldLog := vllmGateLog
+	vllmGateLog = log
+	t.Cleanup(func() { vllmGateLog = oldLog })
+	content := strings.Join([]string{
+		"2026-12-15T08:15:50 100.95.195.40 model=moxmate POST /v1/chat/completions 200",
+		"2026-12-15T08:16:20 100.95.195.40 model=- GET /metrics 200",
+		"2026-12-15T08:17:05 100.95.195.40 model=moxmate POST /v1/chat/completions 200",
+		"2026-12-15T08:17:30 100.95.195.40 model=- GET /v1/models 200",
+		"",
+	}, "\n")
+	if err := os.WriteFile(log, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	want := time.Date(2026, 12, 15, 8, 17, 5, 0, time.Local).Unix()
+	ex := &fakeExec{}
+	ex.respond = func(name string, args ...string) (string, error) {
+		return "active model: model\n", nil
+	}
+	n := newTestNode(t, ex)
+	m := proto.New(proto.KindVllmControl)
+	m.CmdID, m.VllmAction = "v15", "status"
+	rep, err := n.Handle(context.Background(), m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.VllmLastRequestTs != want {
+		t.Fatalf("last_request_ts = %d, хочу %d (последний POST, не GET-пробы)",
+			rep.VllmLastRequestTs, want)
+	}
+	// POST'ов нет (только GET) — 0.
+	if err := os.WriteFile(log,
+		[]byte("2026-12-15T08:16:20 100.95.195.40 model=- GET /metrics 200\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rep, err = n.Handle(context.Background(), m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.VllmLastRequestTs != 0 {
+		t.Fatalf("без POST: last_request_ts = %d, хочу 0", rep.VllmLastRequestTs)
+	}
+	// Журнала нет — 0, статус при этом остаётся VLLM_OK.
+	vllmGateLog = filepath.Join(t.TempDir(), "absent.log")
+	rep, err = n.Handle(context.Background(), m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Result != proto.ResVllmOK || rep.VllmLastRequestTs != 0 {
+		t.Fatalf("без журнала: reply = %+v, хочу VLLM_OK + 0", rep)
 	}
 }

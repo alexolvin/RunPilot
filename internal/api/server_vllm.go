@@ -50,6 +50,7 @@ func (s *Server) serverVllmStatus(w http.ResponseWriter, r *http.Request) {
 		"status":           rep.VllmStatus,
 		"autostop_minutes": rep.VllmAutostopMinutes,
 		"autostop_service": rep.VllmAutostopService,
+		"last_request_ts":  rep.VllmLastRequestTs,
 	})
 }
 

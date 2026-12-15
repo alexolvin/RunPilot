@@ -73,6 +73,8 @@ func dialFakeVllmNode(t *testing.T, ts *httptest.Server) *fakeVllmNode {
 			// Фаза 2: дисплей autostop (минуты + сервис) — в каждом ответе.
 			reply.VllmAutostopMinutes = 30
 			reply.VllmAutostopService = "active"
+			// Предложение C: телеметрия — unix-время последнего запроса.
+			reply.VllmLastRequestTs = 1765786550
 			if err := conn.WriteJSON(reply); err != nil {
 				return
 			}
@@ -145,6 +147,10 @@ func TestServerVllmStatusAutostopDisplay(t *testing.T) {
 	}
 	if out["autostop_service"] != "active" {
 		t.Errorf("autostop_service = %v, хочу active", out["autostop_service"])
+	}
+	// Предложение C: телеметрия последнего запроса — unix-время в ответе.
+	if out["last_request_ts"] != float64(1765786550) {
+		t.Errorf("last_request_ts = %v, хочу 1765786550", out["last_request_ts"])
 	}
 }
 

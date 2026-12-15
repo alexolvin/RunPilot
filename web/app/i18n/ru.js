@@ -624,6 +624,10 @@ export const T = {
     vllmAutostopOff: 'выключен',
     vllmUnitMin: 'мин',
     vllmAutostopWarn: 'минуты и юнит расходятся: watchdog не disarm или юнит не активен',
+    // Предложение C: телеметрия autostop — последний запрос и отсчёт.
+    vllmLastRequest: 'Последний запрос',
+    vllmShutdownIn: (n) => 'выключение ≈ через ' + n + ' мин',
+    vllmShutdownSoon: 'выключение вот-вот',
     vllmMinutes: 'Минуты простоя',
     vllmMinutesHint: '0 — выключить',
     vllmMinutesErr: 'диапазон 0..1440',

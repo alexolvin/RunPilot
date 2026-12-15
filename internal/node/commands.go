@@ -96,12 +96,14 @@ type Reply struct {
 	TurnReport *proto.TurnReport
 	// vllm_control (фаза 1): ответ действия status — профили, активный
 	// профиль, вывод скрипта status; фаза 2 — дисплей watchdog autostop
-	// (минуты из флага + состояние юнита).
+	// (минуты из флага + состояние юнита); предложение C — unix-время
+	// последнего запроса гейта (0 — нет данных).
 	VllmProfiles        []string
 	VllmActive          string
 	VllmStatus          string
 	VllmAutostopMinutes int
 	VllmAutostopService string
+	VllmLastRequestTs   int64
 }
 
 func (r Reply) msg() proto.Msg {
@@ -116,6 +118,7 @@ func (r Reply) msg() proto.Msg {
 	m.VllmStatus = r.VllmStatus
 	m.VllmAutostopMinutes = r.VllmAutostopMinutes
 	m.VllmAutostopService = r.VllmAutostopService
+	m.VllmLastRequestTs = r.VllmLastRequestTs
 	return m
 }
 

@@ -156,6 +156,14 @@ const (
 	vllmMaxAutostopMin = 1440
 	// yamlPairStep — шаг обхода дерева yaml.Node (пара ключ-значение).
 	yamlPairStep = 2
+	// Предложение C: телеметрия autostop — хвост access.log гейта, который
+	// читаем (лог не читается целиком); раскладка строки журнала:
+	// {ISO} {ip} model={алиас|-} {METHOD} {путь} {статус}; время — локальное
+	// без смещения (гейт: datetime.now().isoformat).
+	vllmGateLogTail   = 64 * 1024
+	vllmLogFieldsMin  = 4
+	vllmLogMethodIdx  = 3
+	vllmLogTimeLayout = "2006-01-02T15:04:05"
 )
 
 // proxy_load (v0.3.0 этап 3 / v0.3.1): узел читает у прокси /metrics и

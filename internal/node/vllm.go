@@ -19,6 +19,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -37,6 +38,9 @@ var (
 	// is-active root не требует).
 	vllmAutostopFlag    = "/run/vllm-autostop/enabled"
 	vllmAutostopService = "vllm-autostop.service"
+	// Предложение C: журнал гейта узла — источник времени последнего
+	// запроса (access.log пишет гейт на той же машине).
+	vllmGateLog = "/var/log/vllm-gate/access.log"
 )
 
 // vllmProfiles — имена профилей из config.yaml узла. Разбор через дерево
@@ -134,7 +138,35 @@ func (n *Node) vllmStatus(ctx context.Context) (*Reply, error) {
 		VllmActive:          vllmActiveProfile(),
 		VllmStatus:          strings.TrimSpace(string(out)),
 		VllmAutostopMinutes: minutes,
-		VllmAutostopService: service}, nil
+		VllmAutostopService: service,
+		VllmLastRequestTs:   vllmLastRequest()}, nil
+}
+
+// vllmLastRequest — unix-время последнего POST в access.log гейта узла
+// (предложение C): читается хвост файла (64 KiB), строки обходятся с конца,
+// берётся последний POST — инференс (пробы RunPilot — GET, таймер autostop не
+// продлевают и в телеметрии не считаются). Время в журнале — локальное без
+// смещения (гейт: datetime.now().isoformat); парсится в локальной зоне узла
+// (гейт и узел — одна машина) → epoch: координатор и браузер считают
+// от него независимо от своих часовых поясов. 0 — журнала нет или POST'ов нет.
+func vllmLastRequest() int64 {
+	data, err := readTail(vllmGateLog, vllmGateLogTail)
+	if err != nil {
+		return 0
+	}
+	lines := strings.Split(string(data), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		fields := strings.Fields(lines[i])
+		if len(fields) < vllmLogFieldsMin || fields[vllmLogMethodIdx] != "POST" {
+			continue
+		}
+		ts, err := time.ParseInLocation(vllmLogTimeLayout, fields[0], time.Local)
+		if err != nil {
+			return 0
+		}
+		return ts.Unix()
+	}
+	return 0
 }
 
 // vllmAutostopState — состояние watchdog autostop для дисплея (фаза 2):

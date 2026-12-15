@@ -177,6 +177,15 @@ function VllmSection({ name, state }) {
   const autostopWarn = autostopMin > 0
     ? autostopSvc !== 'active'
     : autostopSvc === 'active';
+  // Предложение C: телеметрия autostop — unix-время последнего POST из
+  // access.log гейта узла + обратный отсчёт до выключения по минутам
+  // простоя. Значения — снимок на момент загрузки статуса (тика нет).
+  const lastReqTs = (st && st.last_request_ts) || 0;
+  const lastReq = lastReqTs > 0 ? new Date(lastReqTs * VLLM.msPerSec) : null;
+  const shutdownMin = lastReq && autostopMin > 0
+    ? Math.ceil((autostopMin * VLLM.secPerMin
+      - (Date.now() / VLLM.msPerSec - lastReqTs)) / VLLM.secPerMin)
+    : 0;
   const minutesNum = Number(minutes);
   const minutesOk = minutes !== '' && Number.isInteger(minutesNum)
     && minutesNum >= 0 && minutesNum <= VLLM.autostopMaxMin;
@@ -226,6 +235,12 @@ function VllmSection({ name, state }) {
               ? html`<div class="field-err">${T.servers.vllmAutostopWarn}</div>`
               : null}
           </dd></div>
+          ${lastReq ? html`<div><dt>${T.servers.vllmLastRequest}</dt><dd>
+            ${lastReq.toLocaleString()}
+            ${autostopMin > 0 ? html`<div class="field-err field-hint">${shutdownMin > 0
+              ? T.servers.vllmShutdownIn(shutdownMin)
+              : T.servers.vllmShutdownSoon}</div>` : null}
+          </dd></div>` : null}
           <div><dt>${T.servers.vllmMinutes}</dt><dd>
             <input type="number" min="0" max=${VLLM.autostopMaxMin} value=${minutes}
               onInput=${(e) => setMinutes(e.target.value)} />

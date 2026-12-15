@@ -623,6 +623,10 @@ export const T = {
     vllmAutostopOff: 'off',
     vllmUnitMin: 'min',
     vllmAutostopWarn: 'minutes and unit disagree: watchdog not disarmed or unit inactive',
+    // Merge proposal C: autostop telemetry — last request and countdown.
+    vllmLastRequest: 'Last request',
+    vllmShutdownIn: (n) => 'shutdown in ≈ ' + n + ' min',
+    vllmShutdownSoon: 'shutdown imminent',
     vllmMinutes: 'Idle minutes',
     vllmMinutesHint: '0 disables',
     vllmMinutesErr: 'range 0..1440',
