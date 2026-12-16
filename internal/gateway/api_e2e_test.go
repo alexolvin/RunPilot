@@ -238,6 +238,10 @@ func TestAPIE2E(t *testing.T) {
 	}
 	cfg.Gateway.MaxInflight = 256
 	cfg.Scheduler.AgingSec = 2
+	// v0.3.56: таймер удержания API-клиента — max(client.max_hold_sec,
+	// gateway.hold_max_sec); глобальное значение держим малым, чтобы
+	// сценарий b не ждал час.
+	cfg.Gateway.HoldMaxSec = 3
 
 	clk := clock.NewReal()
 	gw, err := NewGateway(cfg, st, clk, log)
@@ -293,7 +297,8 @@ func TestAPIE2E(t *testing.T) {
 	Z(t, "f.disabled", code)
 	_ = st.SetApiClientEnabled("project-m", true)
 
-	// --- b: оба заняты → 503 + Retry-After, без записи в очереди ---
+	// --- b: оба заняты → 503 + Retry-After; запись очереди сохраняется
+	// (v0.3.56: удержание как у сессии — held_request=false, mode=resume) ---
 	// Снимаем липкую аренду сценария a (иначе запрос возьмёт свой слот).
 	Z(t, "=== b: оба сервера заняты ===")
 	_ = st.LeaseRelease(store.APISessionSID("project-m"), "TURN_DONE", time.Now().UTC())
@@ -305,6 +310,22 @@ func TestAPIE2E(t *testing.T) {
 	Z(t, "b.waited_sec", time.Since(t0).Seconds())
 	ql, _ := st.QueueList()
 	Z(t, "b.queue_len", len(ql))
+	// v0.3.56: запись очереди НЕ удаляется (как у сессии) — повтор клиента
+	// удержится с исходным enqueued_at, планировщик выдаст слот по записи.
+	found := false
+	for _, e := range ql {
+		if e.SID != store.APISessionSID("project-m") {
+			continue
+		}
+		found = true
+		if e.HeldRequest || e.Mode != model.QueueModeResume {
+			t.Fatalf("b: запись очереди: held=%v mode=%v — хочу held=false mode=resume",
+				e.HeldRequest, e.Mode)
+		}
+	}
+	if !found {
+		t.Fatal("b: запись очереди удалена — v0.3.56: хочу сохранённую (mode=resume)")
+	}
 	apiE2EFree(st, "a", "b")
 
 	// --- c: 200 запросов, липкая аренда → выдачи ≪ 200 ---
@@ -378,4 +399,88 @@ func TestAPIE2E(t *testing.T) {
 	apiE2EFree(st, "b")
 
 	Z(t, "=== готово ===")
+}
+
+// TestAPIHoldGatewayMax — v0.3.56: удержание API-клиента не короче
+// глобального gateway.hold_max_sec (как у сессии — владелец 2026-12-16)
+// и может быть длиннее (client.max_hold_sec); по истечении запись очереди
+// сохраняется (held_request=false, mode=resume), клиент получает
+// 503 + Retry-After.
+func TestAPIHoldGatewayMax(t *testing.T) {
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	st, err := store.Open(filepath.Join(t.TempDir(), "runpilot.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	fake := newAPIE2EFakeLLM("srv-model")
+	defer fake.Close()
+
+	cfg := config.Defaults()
+	cfg.Servers = []config.Server{apiE2ESrvCfg("a", 10, 1, fake.URL)}
+	cfg.Gateway.MaxInflight = 256
+	cfg.Gateway.HoldMaxSec = 2
+	gw, err := NewGateway(cfg, st, clock.NewReal(), log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gwSrv := httptest.NewServer(gw.Handler())
+	defer gwSrv.Close()
+
+	key, err := st.CreateApiClient(store.ApiClient{
+		Name: "holdmax", Enabled: true, MaxHoldSec: 1, StickyIdleSec: 0, AgingSec: 2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Случай 1: client.max_hold_sec=1 < gateway.hold_max_sec=2 → таймер
+	// 2 с (глобальное значение главнее), запись очереди сохраняется.
+	apiE2EOccupy(st, "a")
+	t0 := time.Now()
+	code, ra, _ := apiE2EPost(gwSrv.URL, key, `{"model":"any"}`)
+	waited := time.Since(t0)
+	if code != http.StatusServiceUnavailable || ra == "" {
+		t.Fatalf("случай 1: хочу 503 + Retry-After, получил %d ra=%q", code, ra)
+	}
+	if waited < 1500*time.Millisecond {
+		t.Fatalf("случай 1: таймер сработал на client.max_hold_sec=1 (ждер %v) — хочу gateway.hold_max_sec=2", waited)
+	}
+	ql, _ := st.QueueList()
+	if !apiHoldEntrySaved(ql, "holdmax") {
+		t.Fatal("случай 1: запись очереди не сохранена (held_request=false, mode=resume)")
+	}
+	apiE2EFree(st, "a")
+
+	// Случай 2: client.max_hold_sec=3 > gateway.hold_max_sec=2 → таймер
+	// 3 с (клиентское значение работает).
+	c, _ := st.GetApiClient("holdmax")
+	c.MaxHoldSec = 3
+	if _, err := st.SetApiClient(c); err != nil {
+		t.Fatal(err)
+	}
+	apiE2EOccupy(st, "a")
+	t0 = time.Now()
+	code, _, _ = apiE2EPost(gwSrv.URL, key, `{"model":"any"}`)
+	waited2 := time.Since(t0)
+	if code != http.StatusServiceUnavailable {
+		t.Fatalf("случай 2: хочу 503, получил %d", code)
+	}
+	if waited2 < 2500*time.Millisecond {
+		t.Fatalf("случай 2: client.max_hold_sec=3 не сработал (ждер %v) — хочу ≥3 с", waited2)
+	}
+	apiE2EFree(st, "a")
+	t.Log("=== готово ===")
+}
+
+// apiHoldEntrySaved — запись очереди api:<name> в сохранённом состоянии
+// (held_request=false, mode=resume).
+func apiHoldEntrySaved(ql []model.QueueEntry, name string) bool {
+	for _, e := range ql {
+		if e.SID == store.APISessionSID(name) {
+			return !e.HeldRequest && e.Mode == model.QueueModeResume
+		}
+	}
+	return false
 }

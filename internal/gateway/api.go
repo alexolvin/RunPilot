@@ -5,7 +5,9 @@ package gateway
 // POST /v1/chat/completions с Authorization: Bearer <ключ>. Один запрос =
 // один ход псевдо-сессии (sid=api:<name>). Тело проксируется без изменений
 // (transformBody). stream:true — только для клиентов с allow_stream (иначе
-// 400). Ожидание слота — до client.max_hold_sec, потом 503 + Retry-After.
+// 400). Ожидание слота — до max(client.max_hold_sec, gateway.hold_max_sec)
+// (удержание не короче сессионного — владелец 2026-12-16), потом 503 +
+// Retry-After; запись очереди сохраняется (mode=resume).
 // Липкая аренда: сервер удерживается за клиентом sticky_idle_sec (без
 // вытеснения кодера). GET /v1/models и GET /v1/models/{id} — список моделей:
 // без ключа — глобальный алиас; с ключом клиента — его allowed_models (пусто
@@ -29,7 +31,10 @@ import (
 	"runpilot/internal/store"
 )
 
-// errAPIHoldTimeout — удержание API-запроса истекло (client.max_hold_sec).
+// errAPIHoldTimeout — удержание API-запроса истекло (таймер —
+// max(client.max_hold_sec, gateway.hold_max_sec)); запись очереди
+// сохраняется (held_request=false, mode=resume) — повтор клиента
+// удержится с исходным enqueued_at.
 var errAPIHoldTimeout = errors.New("gateway: api hold timeout")
 
 // stickyLeaseRec — липкая аренда: сервер удерживается за клиентом.
@@ -289,11 +294,20 @@ func (g *Gateway) handleAPIRequest(w http.ResponseWriter, r *http.Request) {
 	g.log.Debug("gateway: api: параметры запроса", "client", client.Name,
 		"stream", stream, "bytes", len(raw))
 
-	// Разрешение аренды (BATCH, allowed_servers, max_hold_sec).
+	// Разрешение аренды (BATCH, allowed_servers, удержание слота).
 	decision, err := g.resolveAPIPass(ctx, sess, client)
 	if err != nil {
 		if errors.Is(err, errAPIHoldTimeout) {
 			g.writeAPI503(w, "runpilot_no_slot")
+			_ = g.st.ApiRequestRecord(store.ApiRequest{TS: now, Client: client.Name,
+				WaitMS: g.clk.Now().Sub(now).Milliseconds(), Result: "503"})
+			return
+		}
+		if errors.Is(err, errWatchdogClose) {
+			// Сторож закрыл удержанный запрос (выдача не удалась за тик) —
+			// 503 + Retry-After: 1; запись очереди остаётся held, клиент
+			// повторит.
+			g.writeWatchdog503(w)
 			_ = g.st.ApiRequestRecord(store.ApiRequest{TS: now, Client: client.Name,
 				WaitMS: g.clk.Now().Sub(now).Milliseconds(), Result: "503"})
 			return
@@ -330,7 +344,8 @@ func (g *Gateway) writeAPI503(w http.ResponseWriter, code string) {
 //   1. действующая аренда (липкая) → проксировать на её сервер;
 //   2. липкий сервер (sticky_idle_sec) и слот свободен → аренда;
 //   3. выдача (BATCH, allowed_servers);
-//   4. удержание до client.max_hold_sec.
+//   4. удержание (таймер — max(client.max_hold_sec, gateway.hold_max_sec);
+//      по истечении запись очереди сохраняется — mode=resume).
 func (g *Gateway) resolveAPIPass(ctx context.Context, sess store.SessionRecord, client store.ApiClient) (*leaseDecision, error) {
 	// Правило 1: действующая аренда.
 	if lease, err := g.st.LeaseGet(sess.SID); err == nil {
@@ -428,7 +443,14 @@ func indexServer(list []*Server, name string) int {
 	return -1
 }
 
-// holdAPIPass — удержание API-запроса до client.max_hold_sec.
+// holdAPIPass — удержание API-запроса. Таймер — max(client.max_hold_sec,
+// gateway.hold_max_sec): удержание не короче сессионного (владелец
+// 2026-12-16 — «ставить на удержание так же, как и сессию»); клиент может
+// задать более длинное. По истечении запись очереди СОХРАНЯЕТСЯ
+// (heldToResume: held_request=false, mode=resume) — повтор клиента
+// удержится с исходным enqueued_at (QueueUpsertHeld при CONFLICT), aging
+// работает; планировщик выдаёт слот по записи очереди. Сторож (v0.3.9)
+// закрывает застрявший запрос 503 (errWatchdogClose) — как у сессии.
 func (g *Gateway) holdAPIPass(ctx context.Context, sess store.SessionRecord, client store.ApiClient) (*leaseDecision, error) {
 	now := g.clk.Now()
 	class := client.Class
@@ -442,11 +464,20 @@ func (g *Gateway) holdAPIPass(ctx context.Context, sess store.SessionRecord, cli
 		HeldRequest: true,
 		HeldSince:   now,
 	})
+	// Канал закрытия — до инкремента счётчика (как в holdPass): сторож
+	// может закрыть запрос, как только тот посчитан удерживаемым.
+	closeCh := g.heldCloseRegister(sess.SID)
 	g.heldCountAdd(sess.SID)
-	g.log.Info("gateway: api: удержание началось", "client", client.Name, "max_hold_sec", client.MaxHoldSec)
+	holdSec := client.MaxHoldSec
+	if g.cfg.Gateway.HoldMaxSec > holdSec {
+		holdSec = g.cfg.Gateway.HoldMaxSec
+	}
+	g.log.Info("gateway: api: удержание началось", "client", client.Name,
+		"hold_sec", holdSec, "max_hold_sec", client.MaxHoldSec,
+		"hold_max_sec", g.cfg.Gateway.HoldMaxSec)
 	wake := g.subscribeWake()
 	defer g.unsubscribeWake(wake)
-	timer := time.NewTimer(time.Duration(client.MaxHoldSec) * time.Second)
+	timer := time.NewTimer(time.Duration(holdSec) * time.Second)
 	defer timer.Stop()
 
 	for {
@@ -464,11 +495,19 @@ func (g *Gateway) holdAPIPass(ctx context.Context, sess store.SessionRecord, cli
 			g.clientGone(sess.SID, g.clk.Now().Sub(now).Milliseconds())
 			return nil, ctx.Err()
 		case <-timer.C:
-			g.heldCountDec(sess.SID)
-			_ = g.st.QueueDelete(sess.SID)
-			g.metrics.RecordHold(float64(g.clk.Now().Sub(now).Milliseconds()) / msToSec)
+			// Запись очереди остаётся (held_request=false, mode=resume) —
+			// как у сессии: повтор клиента удержится с исходным enqueued_at.
+			g.heldToResume(sess.SID, g.clk.Now().Sub(now).Milliseconds())
 			return nil, errAPIHoldTimeout
 		case <-wake:
+		case <-closeCh:
+			// Сторож не выдал аренду за тик — 503 + Retry-After: 1; запись
+			// остаётся held (повторный запрос удержится заново).
+			g.heldCloseDec(sess.SID)
+			g.metrics.RecordHold(float64(g.clk.Now().Sub(now).Milliseconds()) / msToSec)
+			g.log.Info("gateway: api: удержание закрыто сторожем (503)", "client", client.Name)
+			_ = g.st.RequestError(sess.SID, "WATCHDOG_STUCK", g.clk.Now(), g.clk.Now().Sub(now).Milliseconds())
+			return nil, errWatchdogClose
 		}
 	}
 }

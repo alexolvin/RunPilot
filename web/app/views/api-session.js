@@ -84,6 +84,36 @@ export function ApiSessionPage() {
   // с этим ключом).
   const allowedModels = (client && client.allowed_models) || [];
   const exampleModel = allowedModels.length ? allowedModels[0] : model;
+  // v0.3.56: модели клиента — тем же элементом, что и в карточке сессии
+  // (OptionsDropdown + sentinel «по умолчанию», владелец 2026-12-16):
+  // выбор переключает модель в allowed_models. Источники имён — как у
+  // сессии: объединение model_aliases серверов клиента (allowed_servers —
+  // те же серверы, что и grantAPI; пусто — весь пул); пустое объединение →
+  // gateway-алиас. Текущие значения клиента вне списка добавляются в
+  // options (не теряются).
+  const modelNames = (() => {
+    const srvs = s.servers || [];
+    const picked = form && form.allowed_servers
+      ? srvs.filter((x) => x.name === form.allowed_servers)
+      : srvs;
+    const names = Array.from(new Set(picked
+      .reduce((a, x) => a.concat(x.model_aliases || []), [])
+      .filter(Boolean))).sort();
+    if (!names.length && s.gateway && s.gateway.model_alias) names.push(s.gateway.model_alias);
+    return names;
+  })();
+  const modelOpts = [T.session.modelDefault].concat(modelNames);
+  modelsList(form ? form.allowed_models : '').forEach((m) => {
+    if (!modelOpts.includes(m)) modelOpts.push(m);
+  });
+  const toggleModel = (v) => {
+    const cur = modelsList(form.allowed_models);
+    let next;
+    if (v === T.session.modelDefault) next = [];
+    else if (cur.includes(v)) next = cur.filter((x) => x !== v);
+    else next = cur.concat(v);
+    return { ...form, allowed_models: next.join(', ') };
+  };
   // Пример (curl): ключ не известен (не хранится) → плейсхолдер.
   const curlEx = baseUrl
     ? 'curl ' + baseUrl + '/chat/completions \\\n'
@@ -244,8 +274,8 @@ export function ApiSessionPage() {
                   onSelect=${(v) => scheduleSave({ ...form, allowed_servers: v })} />
               </dd></div>
               <div><dt>${T.apiSession.clientModels}</dt><dd>
-                <input type="text" value=${form.allowed_models}
-                  onInput=${(e) => scheduleSave({ ...form, allowed_models: e.target.value })} />
+                <${OptionsDropdown} options=${modelOpts} selected=${modelsList(form.allowed_models)}
+                  onSelect=${(v) => scheduleSave(toggleModel(v))} />
               </dd></div>
               <div><dt>${T.apiSession.maxHoldSec}</dt><dd>
                 <input type="number" value=${form.max_hold_sec}
@@ -265,7 +295,8 @@ export function ApiSessionPage() {
               </dd></div>
             </dl>
             <p class="sc-note">${T.apiSession.allowStreamNote}</p>
-            <p class="sc-note">${T.apiSession.modelsNote}</p>` : null}
+            <p class="sc-note">${T.apiSession.modelsNote}</p>
+            <p class="sc-note">${T.apiSession.maxHoldNote}</p>` : null}
 
             <div class="sc-action-grid">
               <${Button} variant="secondary" label=${T.apiSession.keyReissue} onClick=${reissue} />

@@ -353,7 +353,9 @@ capture/peek; ответы — `approve` или текст в tmux), выкат�
   `api:<name>`; тело проксируется с подменой модели внутренней моделью
   арендованного сервера; `stream: true` — только у клиентов с
   `allow_stream` (иначе `400 stream_not_enabled`); ожидание слота — до
-  `max_hold_sec` клиента, потом `503` + `Retry-After`; липкая аренда
+  `max(client.max_hold_sec, gateway.hold_max_sec)` (не короче сессионного),
+  потом `503` + `Retry-After` — запись очереди сохраняется (`mode=resume`),
+  клиент повторяет; липкая аренда
   `sticky_idle_sec` (если в очереди ждёт кодер — снимается немедленно);
   имя модели вне `allowed_models` клиента — `400 model_not_found` со
   списком допустимых.
@@ -378,7 +380,9 @@ capture/peek; ответы — `approve` или текст в tmux), выкат�
   `servers[].accept` (класс очереди; `BATCH` принимают все серверы) и слот
   — первый непокрытый действующими арендами.
 - Удержание: кодер — до `gateway.hold_max_sec`, API-клиент — до
-  `max_hold_sec`; по истечении `503 runpilot_no_slot` + `Retry-After`.
+  `max(client.max_hold_sec, gateway.hold_max_sec)` (не короче сессионного);
+  по истечении `503 runpilot_no_slot` + `Retry-After` — запись очереди
+  сохраняется (`mode=resume`), клиент повторяет с исходной позицией.
 - Ёмкость: `gateway.max_inflight` → `503 runpilot_no_slot`; тело
   `gateway.max_body_mb` → `413`; сумма тел в памяти
   `gateway.max_buffered_mb` → `503 runpilot_gateway_busy`.

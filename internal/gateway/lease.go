@@ -195,14 +195,16 @@ func (g *Gateway) holdPass(ctx context.Context, sess store.SessionRecord,
 		HeldRequest: true,
 		HeldSince:   now,
 	})
+	// v0.3.9 (п.2.2): канал закрытия — сторож закрывает удержанный запрос
+	// (503 + Retry-After), если выдача аренды не удалась. Регистрируется
+	// ДО инкремента счётчика: сторож может закрыть запрос, как только тот
+	// посчитан удерживаемым (иначе окно гонки — close → false).
+	closeCh := g.heldCloseRegister(sess.SID)
 	// П.2: инкремент счётчика удерживаемых запросов по sid.
 	g.heldCountAdd(sess.SID)
 	g.log.Info("gateway: удержание началось", "sid", sess.SID, "hold_max_sec", g.cfg.Gateway.HoldMaxSec)
 	wake := g.subscribeWake()
 	defer g.unsubscribeWake(wake)
-	// v0.3.9 (п.2.2): канал закрытия — сторож закрывает удержанный запрос
-	// (503 + Retry-After), если выдача аренды не удалась.
-	closeCh := g.heldCloseRegister(sess.SID)
 	timer := time.NewTimer(time.Duration(g.cfg.Gateway.HoldMaxSec) * time.Second)
 	defer timer.Stop()
 
