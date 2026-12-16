@@ -183,14 +183,19 @@ func (s *Scheduler) grant(e model.QueueEntry, sess store.SessionRecord, f slotRe
 
 	// Раздел 8.1: JOB (runpilot exec) — без dispatch узлу: аренда сразу ACTIVE,
 	// сессия DISPATCHING → RUNNING (клиент сам ведёт запросы к шлюзу).
-	if isJob(sess) {
+	// v0.3.58: то же для API-псевдосессий (Kind=API) — у них нет панели,
+	// «исполнение» ведёт клиент через шлюз. Плановая запись API-сессии
+	// раньше застревала навсегда: eligible() требовал снимок панели
+	// («нет снимка панели»), а при выдаче runDispatch зацикливался
+	// errNoPane → release+requeue.
+	if isJob(sess) || isAPI(sess) {
 		l, err := s.st.LeaseCreateIfAbsent(model.Lease{
 			SID: sess.SID, Server: f.Name, Slot: f.Slot,
 			State: model.LeaseActive, Origin: model.LeaseOriginDispatch,
 			GrantedAt: now, Rule: rule,
 		}, s.serverSlots(f.Name), false)
 		if err != nil {
-			s.grantErr(sess.SID, f, "JOB-аренда", err)
+			s.grantErr(sess.SID, f, "JOB/API-аренда", err)
 			return
 		}
 		if l.State != model.LeaseActive {
@@ -198,16 +203,30 @@ func (s *Scheduler) grant(e model.QueueEntry, sess store.SessionRecord, f slotRe
 			return
 		}
 		s.slotLeased(f.Name, f.Slot)
-		s.jobUsed++
+		// Потолок jobs.slots — только у JOB; API-аренды его не потребляют.
+		if isJob(sess) {
+			s.jobUsed++
+		}
 		s.sessionEvent(sess, model.EvLeaseGranted, "") // QUEUED→DISPATCHING
 		sess.State = model.SessionDispatching
 		s.sessionEvent(sess, model.EvStartConfirmed, "") // DISPATCHING→RUNNING
 		// Запись очереди: аренда выдана — она больше не в очереди.
 		_ = s.st.QueueDelete(sess.SID)
-		s.eventAt(now, model.KindLeaseGrant, sess.SID, f.Name, map[string]any{
-			"server": f.Name, "slot": f.Slot, "origin": "DISPATCH", "job": true,
+		if !isJob(sess) {
+			// API-псевдосессия: ход создан с выдачей — как в held-ветке
+			// (идемпотентно); RESUME-запись = продолжение работы.
+			s.ensureTurn(sess.SID, now, now)
+		}
+		leaseGrant := map[string]any{
+			"server": f.Name, "slot": f.Slot, "origin": "DISPATCH",
 			"rule": rule, "candidates": candidates,
-		})
+		}
+		if isJob(sess) {
+			leaseGrant["job"] = true
+		} else {
+			leaseGrant["api"] = true
+		}
+		s.eventAt(now, model.KindLeaseGrant, sess.SID, f.Name, leaseGrant)
 		s.wake()
 		delete(s.why, sess.SID)
 		return

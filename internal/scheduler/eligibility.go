@@ -141,9 +141,9 @@ func (s *Scheduler) eligible(e model.QueueEntry, sess store.SessionRecord,
 		return false
 	}
 
-	// 3–4. Свежесть и стабильность панели (для held_request и JOB — нет:
-	// JOB не имеет tmux-панели).
-	if !e.HeldRequest && !isJob(sess) {
+	// 3–4. Свежесть и стабильность панели (для held_request, JOB и
+	// API-псевдосессий — нет: у них нет tmux-панели).
+	if !e.HeldRequest && !isJob(sess) && !isAPI(sess) {
 		if pr == nil || now.Sub(pr.receivedAt) > s.snapshotMaxAge() {
 			return false
 		}
@@ -300,8 +300,8 @@ func (s *Scheduler) primaryReason(e model.QueueEntry, sess store.SessionRecord,
 		return model.ReasonJobSlots, map[string]any{"jobs_slots": s.cfg.Jobs.Slots}
 	}
 
-	// Панель (для held_request и JOB — пропуск).
-	if !e.HeldRequest && !isJob(sess) {
+	// Панель (для held_request, JOB и API-псевдосессий — пропуск).
+	if !e.HeldRequest && !isJob(sess) && !isAPI(sess) {
 		if pr == nil {
 			return model.ReasonStaleSnapshot, map[string]any{"reason": "нет снимка панели"}
 		}
@@ -500,6 +500,10 @@ func contains(list []string, v string) bool {
 
 // isJob — сессия вида JOB (runpilot exec): без tmux-панели и проверок панели.
 func isJob(sess store.SessionRecord) bool { return sess.Kind == model.KindJob }
+
+// isAPI — API-псевдосессия (Kind=API): tmux-панели нет, «исполнение»
+// ведёт клиент через шлюз — проверки панели не применяются (как у JOB).
+func isAPI(sess store.SessionRecord) bool { return sess.Kind == model.KindAPI }
 
 // jobSlotsFull — достигнут потолок одновременных JOB-аренд (jobs.slots).
 func (s *Scheduler) jobSlotsFull() bool {

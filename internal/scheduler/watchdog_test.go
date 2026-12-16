@@ -5,10 +5,12 @@ package scheduler
 // после stuck_sec).
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
 	"runpilot/internal/model"
+	"runpilot/internal/store"
 )
 
 // stuckDur — watchdog.stuck_sec из конфига теста (120 с по умолчанию).
@@ -479,5 +481,131 @@ func TestWatchdogCadence(t *testing.T) {
 	// watchdogNext ещё не наступил (15с не прошло) → не чинят.
 	if st := h.sessionState(sid); st != model.SessionRunning {
 		t.Fatalf("повторный тик: state=%s, хочу RUNNING (watchdog ещё не тикает)", st)
+	}
+}
+
+// --- v0.3.58: плановая запись API-псевдосессии (Kind=API, без панели) ---
+
+// addAPISession — API-псевдосессия (Kind=API) без панели: создаётся
+// напрямую, т.к. addSession Kind не выставляет (образец полей —
+// store.EnsureAPISession).
+func (h *harn) addAPISession(sid, name string, state model.SessionState) {
+	h.t.Helper()
+	rec := store.SessionRecord{
+		SID: sid, Name: name, Kind: model.KindAPI,
+		State: state, StateChangedAt: h.clk.Now(),
+		Class: model.ClassNormal, CreatedAt: h.clk.Now(),
+	}
+	if err := h.st.CreateSession(rec); err != nil {
+		h.t.Fatalf("create API session %s: %v", sid, err)
+	}
+}
+
+// TestWatchdogAPIStuckPlanEntry — прод-сценарий api:openclaw (v0.3.58):
+// API-псевдосессия (Kind=API, панели нет) застряла RUNNING без аренды →
+// сторож чинит (QUEUED + RESUME-запись), затем плановая запись
+// выдаётся БЕЗ диспетчеризации узлу (ветка JOB/API): аренда ACTIVE
+// сразу, сессия RUNNING, запись очереди снята, событие LEASE_GRANT с
+// пометкой api=true. Раньше запись застревала навсегда: eligible()
+// требовал снимок панели («нет снимка панели»), а при выдаче runDispatch
+// зацикливался errNoPane → release+requeue.
+func TestWatchdogAPIStuckPlanEntry(t *testing.T) {
+	h := newHarn(t, []ServerView{srv("s", 10, 1)})
+	sid := "api:oc"
+	h.addAPISession(sid, "openclaw", model.SessionRunning)
+	h.setStuck(sid, model.SessionRunning)
+	// Снимка панели нет — API-псевдосессия не имеет tmux-панели.
+
+	// Тик 1: сторож (после tickGrant) чинит → QUEUED + RESUME-запись.
+	h.tick()
+	if st := h.sessionState(sid); st != model.SessionQueued {
+		t.Fatalf("после ремонта: state=%s, хочу QUEUED", st)
+	}
+	e, ok := h.queueEntry(sid)
+	if !ok {
+		t.Fatal("после ремонта: нет записи очереди")
+	}
+	if e.Mode != model.QueueModeResume || e.Class != model.ClassResume {
+		t.Fatalf("запись: mode=%q class=%q, хочу resume/resume", e.Mode, e.Class)
+	}
+	if _, ok := h.leaseOf(sid); ok {
+		t.Fatal("аренда появилась при ремонте")
+	}
+
+	// Тик 2: выдача плановой записи API-сессии (свободный сервер есть).
+	h.advance(time.Second)
+	h.tick()
+	if st := h.sessionState(sid); st != model.SessionRunning {
+		t.Fatalf("после выдачи: state=%s, хочу RUNNING", st)
+	}
+	l, ok := h.leaseOf(sid)
+	if !ok {
+		t.Fatalf("аренда не выдана (reason=%q)", h.queueReason(sid))
+	}
+	if l.State != model.LeaseActive {
+		t.Fatalf("аренда: state=%s, хочу ACTIVE", l.State)
+	}
+	if _, ok := h.queueEntry(sid); ok {
+		t.Fatal("запись очереди не снята после выдачи")
+	}
+	// Событие выдачи с пометкой api=true (не job).
+	evs, err := h.st.EventList(0, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found bool
+	for _, ev := range evs {
+		if ev.SID != sid || ev.Kind != model.KindLeaseGrant {
+			continue
+		}
+		var p map[string]any
+		_ = json.Unmarshal(ev.Payload, &p)
+		if p["api"] == true {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("событие LEASE_GRANT с api=true не найдено")
+	}
+}
+
+// TestAPIPlanEntryGranted — плановая запись API-псевдосессии (QUEUED +
+// RESUME, панели нет) выдаётся при свободном сервере (v0.3.58): раньше —
+// навсегда stale_snapshot.
+func TestAPIPlanEntryGranted(t *testing.T) {
+	h := newHarn(t, []ServerView{srv("s", 10, 1)})
+	sid := "api:cherry"
+	h.addAPISession(sid, "Cherry-A", model.SessionQueued)
+	h.enqueue(sid, model.ClassResume, model.NoConstraint, model.QueueModeResume)
+
+	h.tick()
+
+	if st := h.sessionState(sid); st != model.SessionRunning {
+		t.Fatalf("state=%s, хочу RUNNING", st)
+	}
+	if l, ok := h.leaseOf(sid); !ok || l.State != model.LeaseActive {
+		t.Fatalf("аренда: %+v, хочу ACTIVE", l)
+	}
+	if _, ok := h.queueEntry(sid); ok {
+		t.Fatal("запись очереди не снята после выдачи")
+	}
+}
+
+// TestPaneSessionNoSnapshotStillStale — регрессия v0.3.58: сессия с
+// панелью (Kind не API/JOB) без снимка по-прежнему не выдаётся
+// (stale_snapshot) — пропуск проверок панели действует только для
+// JOB и API-псевдосессий.
+func TestPaneSessionNoSnapshotStillStale(t *testing.T) {
+	h := newHarn(t, []ServerView{srv("s", 10, 1)})
+	h.addSession("pn", "PN", "host", model.SessionQueued, model.ClassNormal, model.NoConstraint)
+	h.enqueue("pn", model.ClassNormal, model.NoConstraint, model.QueueModeSubmit)
+
+	h.tick()
+
+	if _, ok := h.leaseOf("pn"); ok {
+		t.Fatal("сессия без снимка панели получила слот")
+	}
+	if got := h.queueReason("pn"); got != model.ReasonStaleSnapshot {
+		t.Fatalf("reason=%q, хочу stale_snapshot", got)
 	}
 }
