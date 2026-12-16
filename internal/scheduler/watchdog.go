@@ -51,11 +51,13 @@ var allowedCombos = map[combo]bool{
 	// DETACHED: нет аренды, запись RESUME для ре-выдачи.
 	{model.SessionDetached, "", true, false}: true,
 
-	// HOLD: нет аренды. Очередь — только APPROVAL_TIMEOUT (ре-выдача,
-	// когда панель уйдёт из PROMPT); остальные hold — без очереди
-	// (оператор решает).
+	// HOLD: нет аренды. Очередь — APPROVAL_TIMEOUT (ре-выдача, когда
+	// панель уйдёт из PROMPT) и удержанный запрос (кодер ждёт слот —
+	// запись не снимаем, сессия получает слот при выдаче; владелец
+	// 2026-12-16, вариант 1); hold без очереди — оператор решает.
 	{model.SessionHold, "", false, false}: true,
 	{model.SessionHold, "", true, false}:  true,
+	{model.SessionHold, "", true, true}:   true,
 
 	// GONE: терминальное, ничего нет.
 	{model.SessionGone, "", false, false}: true,
@@ -118,7 +120,9 @@ func (s *Scheduler) tickWatchdog(now time.Time) {
 //   - RUNNING/DISPATCHING: сессия работала → QUEUED (RESUME, ре-выдача).
 //   - QUEUED: запись очереди потеряна → QUEUED (создать запись).
 //   - DETACHED: ре-выдача не происходит → QUEUED (RESUME).
-//   - IDLE/HOLD: не работала → IDLE (просто снять лишнее).
+//   - HOLD с записью очереди (или удержанным запросом) → QUEUED:
+//     позиция сохраняется (владелец 2026-12-16, вариант 2).
+//   - IDLE/HOLD без записи: не работала → IDLE (просто снять лишнее).
 func (s *Scheduler) watchdogRepair(sess store.SessionRecord, c combo, now time.Time) {
 	was := describeCombo(c)
 
@@ -136,8 +140,17 @@ func (s *Scheduler) watchdogRepair(sess store.SessionRecord, c combo, now time.T
 	case model.SessionQueued:
 		// Уже в очереди, но запись потеряна → остаёмся QUEUED.
 		to = model.SessionQueued
+	case model.SessionHold:
+		// HOLD с записью очереди (или удержанным запросом) → QUEUED:
+		// позиция сохраняется, сессия остаётся в очереди (владелец
+		// 2026-12-16, вариант 2). HOLD без записи → IDLE.
+		if c.hasQueue || c.held {
+			to = model.SessionQueued
+		} else {
+			to = model.SessionIdle
+		}
 	default:
-		// IDLE/HOLD: не работала → IDLE.
+		// IDLE: не работала → IDLE.
 		to = model.SessionIdle
 	}
 

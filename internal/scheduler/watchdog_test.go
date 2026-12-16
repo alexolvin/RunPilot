@@ -224,6 +224,122 @@ func TestWatchdogHoldWithActiveLease(t *testing.T) {
 	}
 }
 
+// TestWatchdogHoldHeldNoRepair — HOLD с удержанным запросом при
+// недоступном сервере (слота нет — выдача невозможна) — допустимое
+// сочетание (владелец 2026-12-16, вариант 1): сторож НЕ чинит, запись
+// очереди и held-пометка сохраняются — сессия ждёт слот в очереди.
+func TestWatchdogHoldHeldNoRepair(t *testing.T) {
+	downSrv := srv("s", 10, 1)
+	downSrv.State = model.ServerDown
+	h := newHarn(t, []ServerView{downSrv})
+	sid := "wh1"
+	h.addSession(sid, "WH1", "host", model.SessionHold, model.ClassNormal, model.NoConstraint)
+	_ = h.st.SetSessionState(sid, model.SessionHold, model.HoldPaneUnknown,
+		h.clk.Now().Add(-h.stuckDur()-time.Second))
+	enq := h.clk.Now().Add(-h.stuckDur() - time.Second)
+	if err := h.st.QueueUpsert(model.QueueEntry{
+		SID: sid, Class: model.ClassNormal,
+		EnqueuedAt: enq, NotBefore: enq,
+		Mode:        model.QueueModeSubmit,
+		HeldRequest: true, HeldSince: enq,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	h.tick()
+
+	// Сочетание допустимо: ни ремонта, ни снятия записи.
+	if st := h.sessionState(sid); st != model.SessionHold {
+		t.Fatalf("state=%s, хочу HOLD (held-запись не чинится)", st)
+	}
+	e, ok := h.queueEntry(sid)
+	if !ok {
+		t.Fatal("запись очереди снята сторожем")
+	}
+	if !e.HeldRequest {
+		t.Fatal("held_request снят сторожем")
+	}
+}
+
+// TestWatchdogHoldHeldGrant — HOLD с удержанным запросом и свободным
+// UP-сервером → выдача: неявная аренда, сессия RUNNING (EvResumeRequest —
+// выход из HOLD), запись очереди снята, heldClosed не вызван.
+func TestWatchdogHoldHeldGrant(t *testing.T) {
+	h := newHarn(t, []ServerView{srv("s", 10, 1)})
+	sid := "wh2"
+	h.addSession(sid, "WH2", "host", model.SessionHold, model.ClassNormal, model.NoConstraint)
+	_ = h.st.SetSessionState(sid, model.SessionHold, model.HoldPaneUnknown,
+		h.clk.Now().Add(-time.Minute))
+	enq := h.clk.Now().Add(-time.Minute)
+	if err := h.st.QueueUpsert(model.QueueEntry{
+		SID: sid, Class: model.ClassNormal,
+		EnqueuedAt: enq, NotBefore: enq,
+		Mode:        model.QueueModeSubmit,
+		HeldRequest: true, HeldSince: enq,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	h.tick()
+
+	if st := h.sessionState(sid); st != model.SessionRunning {
+		t.Fatalf("после выдачи: state=%s, хочу RUNNING", st)
+	}
+	l, ok := h.leaseOf(sid)
+	if !ok {
+		t.Fatal("аренда не выдана удержанному запросу HOLD-сессии")
+	}
+	if l.State != model.LeaseActive {
+		t.Fatalf("аренда state=%s, хочу ACTIVE", l.State)
+	}
+	if _, ok := h.queueEntry(sid); ok {
+		t.Fatal("запись очереди не снята после выдачи")
+	}
+	if h.heldClosed[sid] != 0 {
+		t.Fatalf("HeldClose вызван при свободном сервере (хотел 0, было %d)", h.heldClosed[sid])
+	}
+}
+
+// TestWatchdogHoldWithLeaseAndQueue — HOLD с ACTIVE арендой и записью
+// очереди (несовместимое сочетание) → аренда снята, сессия → QUEUED:
+// запись сохраняется, позиция не теряется (владелец 2026-12-16,
+// вариант 2 — раньше ремонт уходил в IDLE со снятием записи).
+func TestWatchdogHoldWithLeaseAndQueue(t *testing.T) {
+	h := newHarn(t, []ServerView{srv("s", 10, 1)})
+	sid := "wh3"
+	h.addSession(sid, "WH3", "host", model.SessionHold, model.ClassNormal, model.NoConstraint)
+	h.setStuck(sid, model.SessionHold)
+	if _, err := h.st.LeaseCreate(model.Lease{
+		SID: sid, Server: "s", Slot: 1,
+		State: model.LeaseActive, Origin: model.LeaseOriginDispatch,
+		GrantedAt: h.clk.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	enq := h.clk.Now().Add(-time.Second)
+	if err := h.st.QueueUpsert(model.QueueEntry{
+		SID: sid, Class: model.ClassResume,
+		EnqueuedAt: enq, NotBefore: enq,
+		Mode: model.QueueModeResume,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	h.tick()
+
+	// Аренда снята.
+	if _, ok := h.leaseOf(sid); ok {
+		t.Fatal("аренда не снята")
+	}
+	// Сессия → QUEUED, запись очереди на месте (вариант 2).
+	if st := h.sessionState(sid); st != model.SessionQueued {
+		t.Fatalf("state=%s, хочу QUEUED", st)
+	}
+	if _, ok := h.queueEntry(sid); !ok {
+		t.Fatal("запись очереди потеряна при восстановлении")
+	}
+}
+
 // TestWatchdogNotStuckYet — несовместимое сочетание, но не дольше stuck_sec
 // → ещё не чинят (транзитное).
 func TestWatchdogNotStuckYet(t *testing.T) {

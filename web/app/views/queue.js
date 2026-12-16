@@ -108,10 +108,14 @@ export function QueuePage() {
   const queuedRows = queueRows.filter((row) => {
     const x = s.sessions.find((y) => y.sid === row.sid);
     if (!x) return false;
-    // Held — это IDLE (ждёт слот). RUNNING/DISPATCHING — в «В работе», в
-    // «Очередь» не попадают, даже если в снапшоте ещё row.held (окно между
-    // выдачей неявной аренды и снятием held_request).
-    return x.state === 'QUEUED' || (x.state === 'IDLE' && !!x.held_since);
+    // Held — ждёт слот (IDLE или HOLD: сторож удержанную запись больше не
+    // снимает — владелец 2026-12-16; HOLD-сессия одновременно видна и в
+    // «Требуют внимания» — это не дубль: там причина hold, здесь позиция
+    // в очереди). RUNNING/DISPATCHING — в «В работе», в «Очередь» не
+    // попадают, даже если в снапшоте ещё row.held (окно между выдачей
+    // неявной аренды и снятием held_request).
+    return x.state === 'QUEUED' ||
+      ((x.state === 'IDLE' || x.state === 'HOLD') && !!x.held_since);
   });
   // v0.3.39: «Очередь» — по названию (по возрастанию); порядок исполнения
   // очереди хранит планировщик, в строках он не отображается.

@@ -208,6 +208,16 @@ func seedNormal(st *store.Store, hub *api.Hub, now time.Time) *dbServers {
 	holdSid := addSession(st, next(), "task-hold", nNodeHost,
 		model.SessionHold, model.ClassNormal, model.HoldOperator, now)
 	seedPane(hub, nNodeHost, holdSid, "task-hold", "PROMPT")
+	// Удержанный запрос в HOLD (владелец 2026-12-16, вариант 1): кодер из
+	// терминала ждёт слот — сторож запись не снимает, сессия видна и в
+	// «Очередь» (позиция + таймер удержания), и в «Требуют внимания»
+	// (причина hold) — не дубль.
+	_ = st.QueueUpsert(model.QueueEntry{
+		SID: holdSid, Class: model.ClassNormal,
+		EnqueuedAt: now.Add(-queueWait(0)), NotBefore: now.Add(-queueWait(0)),
+		Mode: model.QueueModeSubmit, HeldRequest: true,
+		HeldSince: now.Add(-queueWait(0)),
+	})
 	// Свободные.
 	for i := 0; i < nIdleN; i++ {
 		addSession(st, next(), fmt.Sprintf("task-idle-%d", i+1), nNodeHost,

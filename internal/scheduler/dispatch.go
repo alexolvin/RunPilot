@@ -22,11 +22,14 @@ import (
 //	    free.take(s)
 //	    if free.empty(): break
 // grantable — запись рассматривается в тике выдачи: плановая — только
-// QUEUED; held_request (неявная аренда) — IDLE/DETACHED/QUEUED.
+// QUEUED; held_request (неявная аренда) — IDLE/DETACHED/QUEUED/HOLD
+// (HOLD: выход из него — EvResumeRequest, ветка held-аренды в grant;
+// сторож удержанную запись в HOLD не снимает — владелец 2026-12-16).
 func grantable(e model.QueueEntry, sess store.SessionRecord) bool {
 	if e.HeldRequest {
 		switch sess.State {
-		case model.SessionIdle, model.SessionDetached, model.SessionQueued:
+		case model.SessionIdle, model.SessionDetached, model.SessionQueued,
+			model.SessionHold:
 			return true
 		}
 		return false
