@@ -102,11 +102,14 @@ func containsName(list []string, name string) bool {
 }
 
 // openaiModel — объект модели для GET /v1/models (формат OpenAI).
+// Name — отображаемое имя модели (model_display_name сервера, декларирующего
+// алиас; пусто — не объявляется, клиент показывает id; владелец 2026-12-16).
 // Modalities — входные модальности пула (пересечение input_modalities
 // серверов, та же логика, что augmentModels у сессионного /v1/models):
 // клиенты сверяют поддержку image/video до первого запроса.
 type openaiModel struct {
 	ID         string   `json:"id"`
+	Name       string   `json:"name,omitempty"`
 	Object     string   `json:"object"`
 	Created    int64    `json:"created"`
 	OwnedBy    string   `json:"owned_by"`
@@ -148,6 +151,10 @@ func (g *Gateway) handleAPIModels(w http.ResponseWriter, r *http.Request) {
 			names = client.AllowedModels
 		}
 	}
+	// Отображаемые имена (поле name): model_display_name сервера,
+	// декларирующего алиас (владелец 2026-12-16). Не зависит от источника
+	// имён (union / глобальный алиас / allowed_models клиента).
+	dispNames := g.poolModelDisplayNames()
 	// /v1/models/<id>: id — остаток пути без слэшей по краям (ведущий слэш
 	// остаётся после TrimPrefix и его нужно срезать, иначе имя модели
 	// попадает в ветку «вложенный путь»).
@@ -157,7 +164,7 @@ func (g *Gateway) handleAPIModels(w http.ResponseWriter, r *http.Request) {
 		// /v1/models и /v1/models/ — список.
 		list := openaiModelList{Object: "list", Data: []openaiModel{}}
 		for _, name := range names {
-			list.Data = append(list.Data, g.newOpenaiModel(name))
+			list.Data = append(list.Data, g.newOpenaiModel(name, dispNames[name]))
 		}
 		g.writeModelsJSON(w, list)
 	case strings.Contains(id, "/"):
@@ -168,16 +175,18 @@ func (g *Gateway) handleAPIModels(w http.ResponseWriter, r *http.Request) {
 		g.writeAPIError(w, http.StatusNotFound,
 			fmt.Sprintf("The model `%s` does not exist", id), "model_not_found")
 	default:
-		g.writeModelsJSON(w, g.newOpenaiModel(id))
+		g.writeModelsJSON(w, g.newOpenaiModel(id, dispNames[id]))
 	}
 }
 
 // newOpenaiModel — объект модели с текущим временем создания и модальностями
-// пула. Владелец 2026-12-08: API-клиент сверяет vision по /v1/models;
+// пула. displayName — отображаемое имя (поле name; пусто — не объявляется).
+// Владелец 2026-12-08: API-клиент сверяет vision по /v1/models;
 // сессионный путь модальности декларировал (augmentModels), API-путь — нет.
-func (g *Gateway) newOpenaiModel(alias string) openaiModel {
+func (g *Gateway) newOpenaiModel(alias, displayName string) openaiModel {
 	return openaiModel{
 		ID:         alias,
+		Name:       displayName,
 		Object:     "model",
 		Created:    g.clk.Now().Unix(),
 		OwnedBy:    "runpilot",

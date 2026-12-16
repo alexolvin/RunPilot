@@ -211,6 +211,63 @@ func TestAPIModelsNoPoolNoModalities(t *testing.T) {
 	}
 }
 
+// Владелец 2026-12-16 (Cherry Studio): /v1/models объявляет отображаемое
+// имя (поле name). Источник — model_display_name сервера, декларирующего
+// алиас (id остаётся публичным именем, которым клиент выбирает модель);
+// пробелы по краям обрезаются; дубль алиаса на другом сервере не меняет
+// имя (приоритет у первого); у алиаса без отображаемого имени поле не
+// объявляется (клиент покажет id).
+func TestAPIModelsDisplayName(t *testing.T) {
+	fake := fakellm.Start("srv-model")
+	defer fake.Close()
+	t.Setenv("RUNPILOT_TEST_KEY_A", "ka")
+	sa := srvCfg("a", 10, 1, fake.URL, "RUNPILOT_TEST_KEY_A")
+	sa.ModelAliases = []string{"Qwen/Qwen4-Max"}
+	sa.ModelDisplayName = " Qwen4-35B-A3B (RP) "
+	sb := srvCfg("b", 5, 1, fake.URL, "RUNPILOT_TEST_KEY_A")
+	sb.ModelAliases = []string{"Qwen/Qwen4-Max", "plain-model"}
+
+	_, _, ts := testEnv(t, []config.Server{sa, sb})
+
+	get := func(path string) (int, string) {
+		t.Helper()
+		resp, err := http.Get(ts.URL + path)
+		if err != nil {
+			t.Fatalf("GET %s: %v", path, err)
+		}
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatalf("GET %s: тело: %v", path, err)
+		}
+		return resp.StatusCode, string(body)
+	}
+
+	// a) Список: у «a»-алиаса — id + name (пробелы обрезаны; дубль на «b»
+	// имени не меняет — приоритет у «a»); у «b»-алиаса — name нет.
+	code, body := get("/v1/models")
+	if code != http.StatusOK {
+		t.Fatalf("a: GET /v1/models: %d: %s", code, body)
+	}
+	var list openaiModelList
+	if err := json.Unmarshal([]byte(body), &list); err != nil {
+		t.Fatalf("a: тело не JSON: %v (%s)", err, body)
+	}
+	if len(list.Data) != 2 {
+		t.Fatalf("a: unexpected список: %s", body)
+	}
+	if list.Data[0].ID != "Qwen/Qwen4-Max" || list.Data[0].Name != "Qwen4-35B-A3B (RP)" {
+		t.Fatalf("a: unexpected модель: %+v", list.Data[0])
+	}
+	if list.Data[1].ID != "plain-model" || list.Data[1].Name != "" {
+		t.Fatalf("b: unexpected модель: %+v", list.Data[1])
+	}
+	// в) name объявлен ровно один раз (omitempty у остальных).
+	if n := strings.Count(body, `"name":`); n != 1 {
+		t.Fatalf("в: name встречается %d раз: %s", n, body)
+	}
+}
+
 // Владелец 2026-12-11 (v0.3.27): API-клиент может ограничить имена моделей.
 // GET /v1/models по ключу клиента — его allowed_models (пусто = глобальный
 // алиас); POST с именем вне списка — 400 со списком допустимых имён;

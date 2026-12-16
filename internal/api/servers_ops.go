@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strings"
 	"time"
 
 	"runpilot/internal/config"
@@ -124,6 +125,7 @@ func (s *Server) handleServerPatch(w http.ResponseWriter, r *http.Request) {
 		Accept             []string     `json:"accept"`
 		InputModalities    []string     `json:"input_modalities"`
 		ModelAliases       []string     `json:"model_aliases"`
+		ModelDisplayName   *string      `json:"model_display_name"`
 		WakeMAC            *string      `json:"wake_mac"`
 		WakeDest           *string      `json:"wake_dest"`
 		Upstreams          *patchUpstms `json:"upstreams"`
@@ -175,6 +177,11 @@ func (s *Server) handleServerPatch(w http.ResponseWriter, r *http.Request) {
 		// Схема имён моделей v2: список публичных имён сервера. Пустой
 		// список = «принимает любое имя» (совместимость).
 		cur.ModelAliases = trimNames(patch.ModelAliases)
+	}
+	if patch.ModelDisplayName != nil {
+		// Отображаемое имя для /v1/models (поле name): пробелы обрезаются;
+		// пустая строка — выключить (клиент покажет id).
+		cur.ModelDisplayName = strings.TrimSpace(*patch.ModelDisplayName)
 	}
 	if patch.WakeMAC != nil {
 		// v0.3.44 WoL: пустая строка — выключить WoL; непустая —

@@ -424,3 +424,56 @@ func TestServerPatchModelAliasesGuarantee(t *testing.T) {
 		t.Fatalf("c: %d %v", status, m)
 	}
 }
+
+// PATCH model_display_name — отображаемое имя для /v1/models (владелец
+// 2026-12-16): пробелы по краям обрезаются; поле не передано — значение
+// сохраняется; пустая строка — выключить. GET /servers/<name> раскрывает
+// поле (PascalCase-конфиг).
+func TestServerPatchModelDisplayName(t *testing.T) {
+	ts, _, hub := testServer(t)
+	addFakeNode(t, hub, "n1", proto.ResSpawned, "%0")
+	createSrv(t, ts, "srv-a", nil)
+
+	getDisp := func() string {
+		t.Helper()
+		resp, err := http.Get(ts.URL + "/api/v1/servers/srv-a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		var cfg map[string]any
+		if err := json.Unmarshal(raw, &cfg); err != nil {
+			t.Fatalf("GET сервер: %v (%s)", err, raw)
+		}
+		dn, _ := cfg["ModelDisplayName"].(string)
+		return dn
+	}
+
+	// a) PATCH с пробелами — значение обрезано; GET раскрывает.
+	if status, m := doJSON(t, "PATCH", ts.URL+"/api/v1/servers/srv-a",
+		map[string]any{"model_display_name": " Qwen4-35B-A3B (RP) "}); status != http.StatusOK {
+		t.Fatalf("a: %d %v", status, m)
+	}
+	if dn := getDisp(); dn != "Qwen4-35B-A3B (RP)" {
+		t.Fatalf("a: ModelDisplayName = %q", dn)
+	}
+
+	// b) Патч без поля — значение сохраняется.
+	if status, m := doJSON(t, "PATCH", ts.URL+"/api/v1/servers/srv-a",
+		map[string]any{"slots": 2}); status != http.StatusOK {
+		t.Fatalf("b: %d %v", status, m)
+	}
+	if dn := getDisp(); dn != "Qwen4-35B-A3B (RP)" {
+		t.Fatalf("b: ModelDisplayName = %q", dn)
+	}
+
+	// c) Пустая строка — выключить.
+	if status, m := doJSON(t, "PATCH", ts.URL+"/api/v1/servers/srv-a",
+		map[string]any{"model_display_name": ""}); status != http.StatusOK {
+		t.Fatalf("c: %d %v", status, m)
+	}
+	if dn := getDisp(); dn != "" {
+		t.Fatalf("c: ModelDisplayName = %q", dn)
+	}
+}

@@ -49,7 +49,14 @@
 (OpenAI-совместимые клиенты проверяют модель по `/v1/models`):
 
 - `GET /v1/models` (и `/v1/models/`) — список:
-  `{"object":"list","data":[{"id":"<model_alias>","object":"model","created":<unix>,"owned_by":"runpilot","modalities":["image","video"]}]}`.
+  `{"object":"list","data":[{"id":"<model_alias>","name":"<model_display_name>","object":"model","created":<unix>,"owned_by":"runpilot","modalities":["image","video"]}]}`.
+- `name` — отображаемое имя модели (владелец 2026-12-16): публичное имя
+  (`id`, `model_aliases` сервера) определяет выбор модели клиентом, а
+  `name` показывает, какая модель за ним стоит. Источник — поле
+  `model_display_name` сервера, декларирующего алиас (первое непустое
+  значение по приоритету серверов); пробелы по краям обрезаются. Если
+  отображаемое имя не задано — поле не объявляется, клиент показывает
+  `id` (так работает и `GET /v1/models/<id>`).
 - `modalities` — входные модальности пула: пересечение `input_modalities`
   всех серверов (та же логика, что у сессионного `/v1/models`). Клиент
   сверяет поддержку image/video до первого запроса. Пустой пул → поле

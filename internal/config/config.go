@@ -309,8 +309,15 @@ type Server struct {
 	// серверов на создании/pin; на проходе шлюза чужое имя подменяется
 	// внутренней моделью (Upstreams.OpenAI.Model) + одноразовый WARN.
 	// Пусто — сервер принимает любое имя (совместимость).
-	ModelAliases []string  `yaml:"model_aliases"`
-	Upstreams    Upstreams `yaml:"upstreams"`
+	ModelAliases []string `yaml:"model_aliases"`
+	// ModelDisplayName — отображаемое имя модели сервера для API-шлюза
+	// (поле name в GET /v1/models, владелец 2026-12-16): публичное имя
+	// (ModelAliases) определяет выбор модели клиентом, а отображаемое имя
+	// показывает, какая модель за ним стоит (клиенты показывают name,
+	// иначе — id). Пусто — name не объявляется. Значение применяется ко
+	// всем алиасам сервера.
+	ModelDisplayName string    `yaml:"model_display_name,omitempty"`
+	Upstreams        Upstreams `yaml:"upstreams"`
 	// ExternalOccupiesSlot — v0.3.0 этап 3: внешний клиент прокси (другой
 	// арендатор, не RunPilot) занимает слот. nil = по умолчанию true (внешняя
 	// нагрузка выводит слоты в EXTERNAL, RunPilot не переполняет сервер).

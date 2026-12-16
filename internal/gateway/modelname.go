@@ -66,3 +66,26 @@ func (g *Gateway) poolModelAliases() []string {
 	}
 	return out
 }
+
+// poolModelDisplayNames — отображаемые имена алиасов пула (поле name в
+// GET /v1/models, владелец 2026-12-16): для каждого алиаса — ModelDisplayName
+// первого сервера (по приоритету), декларирующего алиас и задавшего
+// непустое отображаемое имя. Алиас без отображаемого имени в карту не
+// попадает — поле name не объявляется, клиент покажет id.
+func (g *Gateway) poolModelDisplayNames() map[string]string {
+	out := map[string]string{}
+	for _, srv := range g.servers.All() {
+		dn := strings.TrimSpace(srv.Cfg.ModelDisplayName)
+		if dn == "" {
+			continue
+		}
+		for _, a := range srv.Cfg.ModelAliases {
+			if a != "" {
+				if _, ok := out[a]; !ok {
+					out[a] = dn
+				}
+			}
+		}
+	}
+	return out
+}
