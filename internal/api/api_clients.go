@@ -65,7 +65,9 @@ func (s *Server) handleApiClientCreate(w http.ResponseWriter, r *http.Request) {
 		MaxHoldSec     int      `json:"max_hold_sec"`
 		StickyIdleSec  int      `json:"sticky_idle_sec"`
 		AgingSec       int      `json:"aging_sec"`
-		AllowStream    bool     `json:"allow_stream"`
+		// AllowStream — nil (поле не передано) = стриминг включён: при
+		// создании API-шлюза стриминг по умолчанию (владелец 2026-12-16).
+		AllowStream *bool `json:"allow_stream"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Name == "" {
 		httpError(w, http.StatusBadRequest, "BAD_REQUEST", "name обязателен")
@@ -80,7 +82,7 @@ func (s *Server) handleApiClientCreate(w http.ResponseWriter, r *http.Request) {
 		MaxHoldSec:     body.MaxHoldSec,
 		StickyIdleSec:  body.StickyIdleSec,
 		AgingSec:       body.AgingSec,
-		AllowStream:    body.AllowStream,
+		AllowStream:    body.AllowStream == nil || *body.AllowStream,
 	}
 	if c.MaxHoldSec == 0 {
 		c.MaxHoldSec = apiClientDefaultMaxHoldSec
