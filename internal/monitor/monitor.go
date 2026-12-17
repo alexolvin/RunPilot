@@ -386,12 +386,17 @@ func (m *Monitor) checkHealth(name string) {
 		} else {
 			reason = "status=" + strconv.Itoa(status)
 		}
-		m.log.Debug("monitor: /health неудача",
+		m.log.Info("monitor: /health неудача",
 			"server", name, "reason", reason, "elapsed_ms", elapsed.Milliseconds())
 	}
 
+	// v0.3.59 (владелец 2026-12-17): успешный /health медленнее порога —
+	// «Перегружен» (жёлтая точка): эндпоинт отстаёт, узел работает.
+	slowSec := m.cfg.Monitor.HealthSlowSec
+	slow := slowSec > 0 && healthy && elapsed > time.Duration(slowSec)*time.Second
 	ss.mu.Lock()
-	newHealth, changed := ss.health.Observe(healthy, m.cfg.Monitor.HealthDownAfter, m.cfg.Monitor.HealthUpAfter)
+	newHealth, changed := ss.health.ObserveSlow(healthy, slow,
+		m.cfg.Monitor.HealthDownAfter, m.cfg.Monitor.HealthUpAfter, elapsed.Milliseconds())
 	ss.health = newHealth
 	ss.mu.Unlock()
 	if changed {

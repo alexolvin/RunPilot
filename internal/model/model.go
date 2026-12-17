@@ -60,6 +60,12 @@ type ServerState string
 const (
 	ServerUp       ServerState = "UP"
 	ServerDown     ServerState = "DOWN"
+	// ServerOverloaded — «Перегружен» (владелец 2026-12-17): /health
+	// успешен, но медленнее monitor.health_slow_sec — эндпоинт отстаёт,
+	// узел работает. Жёлтая точка; новые ходы выдаются (Assignable),
+	// идущие не отцепляются; DOWN-алерт не шлётся; в UP возвращается
+	// после upAfter быстрых проб подряд.
+	ServerOverloaded ServerState = "OVERLOADED"
 	// Оператор выводит сервер из выдачи: новые ходы не выдаются, идущие
 	// доделываются. Обратимо командой «В выдачу». Sticky: health-серии не
 	// сбрасывают в UP.
@@ -79,6 +85,14 @@ const (
 	// Не выдаёт аренды, пока не проснётся.
 	ServerSleeping ServerState = "SLEEPING"
 )
+
+// Assignable — сервер участвует в выдаче аренды: UP или OVERLOADED
+// (отстаёт, но работает — новые ходы выдаются, идущие доделываются).
+// DRAINING — намерение оператора (новые ходы не выдаются); остальные
+// состояния в выдачу не годятся.
+func (s ServerState) Assignable() bool {
+	return s == ServerUp || s == ServerOverloaded
+}
 
 // FaultClass — класс отказа сервера (раздел 7.1 С4/С5/С6): классифицируется
 // по телу ответа (шаблон) и коду HTTP.

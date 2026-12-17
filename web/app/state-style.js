@@ -25,6 +25,7 @@ const TOKEN = {
   LOW: 'text-muted',
   // Сервер.
   UP: 'success',
+  OVERLOADED: 'warning',
   DRAINING: 'warning',
   QUARANTINED: 'attention',
   DOWN: 'danger',

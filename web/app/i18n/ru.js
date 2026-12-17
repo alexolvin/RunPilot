@@ -866,6 +866,7 @@ export const T = {
       PAUSED: 'Пауза',
       QUARANTINED: 'Карантин',
       DOWN: 'Недоступен',
+      OVERLOADED: 'Перегружен',
       MODEL_PROBLEM: 'Модель не определена',
       KEY_MISSING: 'Нет ключа',
       DISABLED: 'Отключён',

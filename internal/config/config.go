@@ -262,10 +262,14 @@ func (g Gateway) BodyTooLargeMessage(sizeBytes int64) string {
 const mib = kibi * kibi
 
 type Monitor struct {
-	HealthIntervalSec  int `yaml:"health_interval_sec"`
-	HealthTimeoutSec   int `yaml:"health_timeout_sec"`
-	HealthDownAfter    int `yaml:"health_down_after"`
-	HealthUpAfter      int `yaml:"health_up_after"`
+	HealthIntervalSec int `yaml:"health_interval_sec"`
+	HealthTimeoutSec  int `yaml:"health_timeout_sec"`
+	HealthDownAfter   int `yaml:"health_down_after"`
+	HealthUpAfter     int `yaml:"health_up_after"`
+	// HealthSlowSec — успешный /health медленнее порога → состояние
+	// OVERLOADED («Перегружен», владелец 2026-12-17): эндпоинт отстаёт,
+	// но работает. Сравнение времени ответа — на стороне монитора.
+	HealthSlowSec      int `yaml:"health_slow_sec"`
 	MetricsIntervalSec int `yaml:"metrics_interval_sec"`
 	MetricsTimeoutSec  int `yaml:"metrics_timeout_sec"`
 	RateWindowSec      int `yaml:"rate_window_sec"`
@@ -627,6 +631,7 @@ func (c *Config) Validate() error {
 		"monitor.health_timeout_sec":      c.Monitor.HealthTimeoutSec,
 		"monitor.health_down_after":       c.Monitor.HealthDownAfter,
 		"monitor.health_up_after":         c.Monitor.HealthUpAfter,
+		"monitor.health_slow_sec":         c.Monitor.HealthSlowSec,
 		"monitor.metrics_interval_sec":    c.Monitor.MetricsIntervalSec,
 		"monitor.metrics_timeout_sec":     c.Monitor.MetricsTimeoutSec,
 		"monitor.rate_window_sec":         c.Monitor.RateWindowSec,

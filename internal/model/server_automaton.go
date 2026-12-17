@@ -5,18 +5,26 @@ import "time"
 // ServerHealth — состояние автомата сервера (раздел 4 ТЗ):
 // UP → DOWN после downAfter подряд неудачных /health,
 // DOWN → UP после upAfter подряд удачных.
+// v0.3.59: UP → OVERLOADED при медленном успешном /health (ObserveSlow,
+// monitor.health_slow_sec); OVERLOADED → UP после upAfter быстрых подряд;
+// OVERLOADED → DOWN после downAfter неудачных.
 //
 // Чистая функция: серии считаются здесь, тайминги — на стороне вызывающего.
 type ServerHealth struct {
 	State      ServerState
 	FailStreak int
 	OKStreak   int
+	// OKSlow — успехи подряд с временем ответа /health выше
+	// monitor.health_slow_sec (переход в OVERLOADED; сбрасывается быстрым
+	// успешным пробом).
+	OKSlow int
 }
 
 // NewServerHealth — сервер стартует в UP до первой проверки.
 func NewServerHealth() ServerHealth { return ServerHealth{State: ServerUp} }
 
-// Observe применяет результат одной health-проверки.
+// Observe применяет результат одной health-проверки (время ответа не
+// учитывается — для вызывающих без замера).
 // Возвращает новое состояние и флаг смены состояния (DownSince ставит вызывающий).
 //
 // v0.3.0 этап 3: SLEEPING — «машина прокси авто-выключена». Её /health
@@ -25,6 +33,16 @@ func NewServerHealth() ServerHealth { return ServerHealth{State: ServerUp} }
 //   - успешная проба сразу возвращает SLEEPING в UP (машину включили) — не
 //     требуется upAfter подряд, сон снимается одним живым ответом.
 func (h ServerHealth) Observe(healthy bool, downAfter, upAfter int) (ServerHealth, bool) {
+	return h.ObserveSlow(healthy, false, downAfter, upAfter, 0)
+}
+
+// ObserveSlow — то же, что Observe, плюс время ответа успешного /health:
+// slow=true при ответе медленнее monitor.health_slow_sec (владелец
+// 2026-12-17). UP + slow подряд upAfter раз → OVERLOADED («Перегружен» —
+// эндпоинт отстаёт, узел работает); DOWN/OVERLOADED + быстрый успех
+// upAfter подряд → UP. DRAINING — прилипающее (как в Observe). slowMs —
+// время ответа при slow=true (для лога вызывающего).
+func (h ServerHealth) ObserveSlow(healthy bool, slow bool, downAfter, upAfter int, slowMs int64) (ServerHealth, bool) {
 	if h.State == ServerSleeping {
 		if healthy {
 			return ServerHealth{State: ServerUp, OKStreak: 1}, true
@@ -34,30 +52,51 @@ func (h ServerHealth) Observe(healthy bool, downAfter, upAfter int) (ServerHealt
 	if healthy {
 		h.FailStreak = 0
 		h.OKStreak++
+		if slow {
+			h.OKSlow++
+		} else {
+			h.OKSlow = 0 // быстрый успех рвёт серию медленных (см. документацию поля)
+		}
 		if h.State == ServerDown && h.OKStreak >= upAfter {
 			return ServerHealth{State: ServerUp}, true
+		}
+		if h.State == ServerUp && slow && h.OKSlow >= upAfter {
+			// Выход из OVERLOADED считает НОВЫЮ серию быстрых: медленные
+			// успехи, приведшие сюда, в неё не входят (OKStreak = 0).
+			return ServerHealth{State: ServerOverloaded, OKSlow: h.OKSlow}, true
+		}
+		if h.State == ServerOverloaded {
+			if slow {
+				h.OKStreak = 0 // серия быстрых прервана
+				return h, false
+			}
+			if h.OKStreak >= upAfter {
+				return ServerHealth{State: ServerUp}, true
+			}
+			return h, false
 		}
 		return h, false
 	}
 	h.OKStreak = 0
+	h.OKSlow = 0
 	h.FailStreak++
-	if (h.State == ServerUp || h.State == ServerDraining) && h.FailStreak >= downAfter {
+	if (h.State == ServerUp || h.State == ServerOverloaded || h.State == ServerDraining) && h.FailStreak >= downAfter {
 		return ServerHealth{State: ServerDown}, true
 	}
 	return h, false
 }
 
 // SetSleeping — команда оператора: переход в SLEEPING / из него (v0.3.0 этап 3).
-// on=true: UP/DOWN → SLEEPING (машина прокси авто-выключена/будет выключена;
-// отказ ожидаем, не алертим). on=false: SLEEPING → UP (пробуждение; следующие
-// пробы подтвердят или опровергнут живость). Серия здоровья при пробуждении
-// сбрасывается.
+// on=true: UP/OVERLOADED/DOWN → SLEEPING (машина прокси авто-выключена/будет
+// выключена; отказ ожидаем, не алертим). on=false: SLEEPING → UP (пробуждение;
+// следующие пробы подтвердят или опровергнут живость). Серия здоровья при
+// пробуждении сбрасывается.
 func (h ServerHealth) SetSleeping(on bool) (ServerHealth, bool) {
 	if on {
 		if h.State == ServerSleeping {
 			return h, false
 		}
-		if h.State != ServerUp && h.State != ServerDown {
+		if !h.State.Assignable() && h.State != ServerDown {
 			return h, false
 		}
 		return ServerHealth{State: ServerSleeping}, true

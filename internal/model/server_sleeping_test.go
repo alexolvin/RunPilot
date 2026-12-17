@@ -5,7 +5,8 @@ import "testing"
 // v0.3.0 этап 3: SLEEPING — «машина прокси авто-выключена». Отличается от
 // DOWN: отказ ожидаем (не алерт/карантин), живой /health-проб снимает сон.
 
-// Сон ставится оператором из UP и из DOWN; из других состояний не ставится.
+// Сон ставится оператором из UP, DOWN и OVERLOADED (v0.3.59: сервер в
+// выдаче, но отстаёт); из других состояний не ставится.
 func TestSetSleepingFromUpAndDown(t *testing.T) {
 	up := NewServerHealth()
 	h, changed := up.SetSleeping(true)
@@ -21,6 +22,11 @@ func TestSetSleepingFromUpAndDown(t *testing.T) {
 	dr := ServerHealth{State: ServerDraining}
 	if _, c := dr.SetSleeping(true); c {
 		t.Fatal("DRAINING → sleep не должен менять состояние")
+	}
+	// Из OVERLOADED сон ставится (v0.3.59).
+	ov := ServerHealth{State: ServerOverloaded}
+	if h3, c := ov.SetSleeping(true); !c || h3.State != ServerSleeping {
+		t.Fatalf("OVERLOADED → sleep: %v changed=%v", h3.State, c)
 	}
 	// Уже спит — повторный sleep не меняет.
 	if _, c := h.SetSleeping(true); c {

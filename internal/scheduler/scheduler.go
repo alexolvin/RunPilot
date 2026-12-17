@@ -558,8 +558,9 @@ func (s *Scheduler) ServerState(name string, st model.ServerState) {
 	}
 	s.event(model.KindServerState, "", name, map[string]any{"server": name, "state": string(st)})
 	// DRAINING не снимает идущие ходы (оператор вывел сервер из выдачи, чтобы
-	// доделать текущие; DOWN/QUARANTINED — снимают).
-	if st != model.ServerDraining {
+	// доделать текущие; DOWN/QUARANTINED — снимают). OVERLOADED — то же:
+	// сервер жив, только отстаёт (v0.3.59).
+	if st != model.ServerDraining && st != model.ServerOverloaded {
 		s.serverDownLocked(name, now)
 	}
 	fn := s.onStatus

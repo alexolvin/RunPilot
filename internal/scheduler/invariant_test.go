@@ -109,6 +109,27 @@ func TestInvariantServerDown(t *testing.T) {
 	assertRevoked(t, h, "s1", string(model.SessionDetached))
 }
 
+// путь 4b: OVERLOADED (v0.3.59) — сервер живой, только отстаёт: аренда
+// RUNNING-сессии НЕ снимается (ход доделывается), свободные слоты видны
+// планировщику (новая выдача возможна).
+func TestInvariantServerOverloaded(t *testing.T) {
+	h := newHarn(t, []ServerView{srv("s", 10, 2)})
+	runningWithLease(t, h, "s1", "host", "s")
+	h.setPane("s1", "host", model.PaneBusy, 1, false)
+	h.sch.ServerState("s", model.ServerOverloaded)
+	h.srv.set("s", model.ServerOverloaded)
+	assertLeaseInvariant(t, h, "s1")
+	if _, ok := h.leaseOf("s1"); !ok {
+		t.Fatal("аренда снята при OVERLOADED (ход должен доделываться)")
+	}
+	if st := h.sessionState("s1"); st != model.SessionRunning && st != model.SessionDispatching {
+		t.Fatalf("state=%s при OVERLOADED, хочу работу не снятой", st)
+	}
+	if n := len(h.sch.freeSlots(h.clk.Now())); n != 1 {
+		t.Fatalf("freeSlots = %d, хочу 1 (свободный слот перегруженного сервера)", n)
+	}
+}
+
 // путь 5: PANE_UNKNOWN — панель UNKNOWN дольше unknown_max_sec.
 // HOLD(PANE_UNKNOWN) — штатный переход: ход НЕ закрывается (строка turn
 // открыта), ре-выдача не ставится — оператор решает (unhold/перезапуск).

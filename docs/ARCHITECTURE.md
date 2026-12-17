@@ -42,11 +42,15 @@
 
 - **Сессия**: IDLE / QUEUED / DISPATCHING / RUNNING / DETACHED / HOLD / GONE.
   Таблица переходов — `internal/model/session_automaton.go` (32 перехода).
-- **Сервер**: UP / DOWN / DRAINING; серии health — чистая функция
+- **Сервер**: UP / DOWN / DRAINING / OVERLOADED; серии health — чистая функция
   `ServerHealth.Observe` (downAfter/upAfter из конфига).
   Решения Э0: старт в UP до первой проверки; из DRAINING health-отказ ведёт
   в DOWN, восстановление из DOWN возвращает в UP (намерение оператора
   сохраняется при повторном drain/undrain).
+  OVERLOADED («Перегружен», v0.3.59): успешный /health медленнее
+  `monitor.health_slow_sec` — переход через `ServerHealth.ObserveSlow`;
+  участвует в выдаче (`ServerState.Assignable`), идущие ходы не отцепляются,
+  DOWN-алерт не шлётся; в UP возвращается после upAfter быстрых проб подряд.
 - **Слот**: FREE / LEASED / COOLDOWN / EXTERNAL; EXTERNAL — после
   непрерывного ext>0 в течение `scheduler.external_confirm_sec`
   (чистые функции `Slot.ExternalReady/ExternalCleared`).

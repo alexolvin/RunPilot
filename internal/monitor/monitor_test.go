@@ -30,11 +30,18 @@ type fakeFetcher struct {
 	modelsStatus  int
 	modelsBody    string
 	lastBearer    string // последний bearer (проверка аутентификации /v1/models)
+	// healthDelay — время ответа /health на виртуальных часах (проверка
+	// «Перегружен»: успешный проб медленнее health_slow_sec).
+	healthDelay time.Duration
+	clk         *clock.Virtual
 }
 
 func (f *fakeFetcher) get(ctx context.Context, url string, bearer string) ([]byte, int, error) {
 	f.lastBearer = bearer
 	if strings.HasSuffix(url, "/health") {
+		if f.clk != nil && f.healthDelay > 0 {
+			f.clk.Advance(f.healthDelay)
+		}
 		return []byte("ok"), f.healthStatus, nil
 	}
 	if strings.HasSuffix(url, "/v1/models") {
@@ -119,7 +126,7 @@ func newMHarn(t *testing.T, slots int) *mHarn {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 
-	fetch := &fakeFetcher{healthStatus: 200, metricsStatus: 200}
+	fetch := &fakeFetcher{healthStatus: 200, metricsStatus: 200, clk: clk}
 	sink := &fakeSink{}
 	panes := &panesSrc{bySID: map[string]scheduler.PaneSnap{}, byPane: map[string]scheduler.PaneSnap{}}
 	sch := scheduler.New(scheduler.Options{
@@ -360,23 +367,65 @@ func TestHealthUpDown(t *testing.T) {
 	h.cfg.Monitor.HealthIntervalSec = 5
 	h.fetch.metricsBody = metricsBody(0, 0)
 
-	// 3 неудачных health подряд → DOWN.
+	// health_down_after неудачных health подряд → DOWN.
 	h.fetch.healthStatus = 503
-	for i := 0; i < 3; i++ {
+	for i := 0; i < h.cfg.Monitor.HealthDownAfter; i++ {
 		h.advance(5 * time.Second)
 		h.mon.Tick()
 	}
 	if h.sink.last() != "s=DOWN" {
 		t.Fatalf("переходы = %v, хочу s=DOWN в конце", h.sink.changes)
 	}
-	// 2 успешных → UP (health_up_after).
+	// health_up_after успешных → UP.
 	h.fetch.healthStatus = 200
-	for i := 0; i < 2; i++ {
+	for i := 0; i < h.cfg.Monitor.HealthUpAfter; i++ {
 		h.advance(5 * time.Second)
 		h.mon.Tick()
 	}
 	if h.sink.last() != "s=UP" {
 		t.Fatalf("переходы = %v, хочу s=UP в конце", h.sink.changes)
+	}
+}
+
+// TestHealthOverloaded — v0.3.59: успешный /health медленнее
+// health_slow_sec подряд health_up_after раз → OVERLOADED (жёлтая точка);
+// медленные успехи не выводят; быстрые успехи возвращают в UP.
+func TestHealthOverloaded(t *testing.T) {
+	h := newMHarn(t, 1)
+	h.cfg.Monitor.HealthIntervalSec = 5
+	h.fetch.metricsBody = metricsBody(0, 0)
+	h.fetch.healthDelay = 3 * time.Second // > health_slow_sec (2)
+
+	for i := 0; i < h.cfg.Monitor.HealthUpAfter; i++ {
+		h.advance(5 * time.Second)
+		h.mon.Tick()
+	}
+	if h.sink.last() != "s=OVERLOADED" {
+		t.Fatalf("переходы = %v, хочу s=OVERLOADED в конце", h.sink.changes)
+	}
+	// Медленные успехи не выводят из OVERLOADED.
+	for i := 0; i < 2; i++ {
+		h.advance(5 * time.Second)
+		h.mon.Tick()
+	}
+	if h.sink.last() != "s=OVERLOADED" {
+		t.Fatalf("медленные успехи сменили состояние: %v", h.sink.changes)
+	}
+	// Быстрые успехи возвращают в UP.
+	h.fetch.healthDelay = 0
+	for i := 0; i < h.cfg.Monitor.HealthUpAfter; i++ {
+		h.advance(5 * time.Second)
+		h.mon.Tick()
+	}
+	if h.sink.last() != "s=UP" {
+		t.Fatalf("быстрые успехи не вернули в UP: %v", h.sink.changes)
+	}
+	// Один медленный успех из UP — ещё UP (порог upAfter подряд).
+	h.fetch.healthDelay = 3 * time.Second
+	h.advance(5 * time.Second)
+	h.mon.Tick()
+	if h.sink.last() != "s=UP" {
+		t.Fatalf("один медленный успех сменил UP: %v", h.sink.changes)
 	}
 }
 

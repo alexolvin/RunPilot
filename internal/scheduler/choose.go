@@ -38,12 +38,13 @@ func (s *Scheduler) leasedSlots(name string) map[int]bool {
 	return out
 }
 
-// freeSlots — список свободных слотов: сервер UP (не DRAINING), слот не
-// LEASED, не COOLDOWN, не EXTERNAL. Серверы — в порядке priority.
+// freeSlots — список свободных слотов: сервер участвует в выдаче (UP или
+// OVERLOADED — v0.3.59), слот не LEASED, не COOLDOWN, не EXTERNAL.
+// Серверы — в порядке priority.
 func (s *Scheduler) freeSlots(now time.Time) []slotRec {
 	var out []slotRec
 	for _, v := range s.src.List() {
-		if v.State != model.ServerUp {
+		if !v.State.Assignable() {
 			continue
 		}
 		leased := s.leasedSlots(v.Name)

@@ -205,7 +205,7 @@ func (f *Forum) tickEvents(ctx context.Context) {
 // handleEvent — одно событие. Сначала — сигналы разрешения (условие
 // исчезло), затем — активация (новое условие).
 func (f *Forum) handleEvent(ctx context.Context, ev model.Event, now time.Time) {
-	f.resolveFromEvent(ev)
+	f.resolveFromEvent(ev, now)
 	c, ok := eventToCtx(ev)
 	if !ok || !f.enabled(c.kind) {
 		return
@@ -215,15 +215,18 @@ func (f *Forum) handleEvent(ctx context.Context, ev model.Event, now time.Time) 
 }
 
 // resolveFromEvent — событие «условие исчезло» → разрешить активное.
-func (f *Forum) resolveFromEvent(ev model.Event) {
+// now — момент опроса (часы координатора): правка «решено через N мин»
+// считается от него, так же как в reconcile (time.Now() давало расхождение
+// с часами стенда).
+func (f *Forum) resolveFromEvent(ev model.Event, now time.Time) {
 	p := parsePayload(ev.Payload)
 	switch ev.Kind {
 	case model.KindNodeState:
 		if s, _ := p["state"].(string); s == "UP" {
 			host, _ := p["host"].(string)
 			if host != "" {
-				f.resolve("NODE_OFFLINE|" + host, time.Now())
-				f.resolve("UPDATE_REFUSED|" + host, time.Now())
+				f.resolve("NODE_OFFLINE|" + host, now)
+				f.resolve("UPDATE_REFUSED|" + host, now)
 			}
 		}
 	case model.KindServerState:
@@ -231,20 +234,22 @@ func (f *Forum) resolveFromEvent(ev model.Event) {
 		if name == "" {
 			name, _ = p["server"].(string)
 		}
-		if s, _ := p["state"].(string); s == "UP" && name != "" {
-			f.resolve("SERVER_DOWN|" + name, time.Now())
-			f.resolve("SLEEPING_WAIT|" + name, time.Now())
+		// UP или OVERLOADED (v0.3.59): узел ожил — тема «недоступен»
+		// разрешается; OVERLOADED сам по себе алерт не шлёт.
+		if s, _ := p["state"].(string); name != "" && (s == "UP" || s == "OVERLOADED") {
+			f.resolve("SERVER_DOWN|" + name, now)
+			f.resolve("SLEEPING_WAIT|" + name, now)
 		}
 	case model.KindSessionState:
 		if to, _ := p["to"].(string); to != "HOLD" && ev.SID != "" {
-			f.resolve("PROMPT|" + ev.SID, time.Now())
-			f.resolve("STALE_SNAPSHOT|" + ev.SID, time.Now())
+			f.resolve("PROMPT|" + ev.SID, now)
+			f.resolve("STALE_SNAPSHOT|" + ev.SID, now)
 		}
 	case model.KindQueueDequeue:
 		if ev.SID != "" {
-			f.resolve("QUEUE_WAIT|" + ev.SID, time.Now())
-			f.resolve("STALE_SNAPSHOT|" + ev.SID, time.Now())
-			f.resolve("PROMPT|" + ev.SID, time.Now())
+			f.resolve("QUEUE_WAIT|" + ev.SID, now)
+			f.resolve("STALE_SNAPSHOT|" + ev.SID, now)
+			f.resolve("PROMPT|" + ev.SID, now)
 		}
 	}
 }

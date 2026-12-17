@@ -221,7 +221,8 @@ func (s *Scheduler) watchdogHeldRequests(now time.Time, stuck time.Duration) {
 		if now.Sub(since) < stuck {
 			continue
 		}
-		// Есть ли свободный UP-сервер, на который сессия допущена?
+		// Есть ли свободный сервер в выдаче (UP/OVERLOADED), на который
+		// сессия допущена?
 		free := s.freeSlots(now)
 		var cand []slotRec
 		for _, f := range free {
@@ -229,7 +230,7 @@ func (s *Scheduler) watchdogHeldRequests(now time.Time, stuck time.Duration) {
 				continue
 			}
 			v, ok := s.viewOf(f.Name)
-			if !ok || v.State != model.ServerUp {
+			if !ok || !v.State.Assignable() {
 				continue
 			}
 			if !s.eligible(e, sess, v, s.paneRec[e.SID], now) {

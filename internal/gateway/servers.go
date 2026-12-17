@@ -248,10 +248,11 @@ func (s *Server) Accepts(c model.QueueClass) bool {
 	return false
 }
 
-// candidateOK — сервер годится для выдачи: UP (не DOWN, не DRAINING) и
-// принимает класс.
+// candidateOK — сервер годится для выдачи: участвует в выдаче (UP или
+// OVERLOADED — v0.3.59: «Перегружен» отстаёт, но работает, новые ходы
+// получает) и принимает класс.
 func (s *Server) candidateOK(c model.QueueClass) bool {
-	if s.State() != model.ServerUp {
+	if !s.State().Assignable() {
 		return false
 	}
 	return s.Accepts(c)

@@ -403,7 +403,8 @@ func (g *Gateway) handleGenerative(w http.ResponseWriter, r *http.Request, sess 
 }
 
 // handlePassthrough — прочие пути после /s/<sid>/: сервер аренды,
-// без аренды — UP-сервер с наибольшим priority; удержания нет.
+// без аренды — сервер в выдаче (UP или OVERLOADED, v0.3.59) с наибольшим
+// priority; удержания нет.
 func (g *Gateway) handlePassthrough(w http.ResponseWriter, r *http.Request, sess store.SessionRecord, rest string) {
 	var srv *Server
 	if lease, err := g.st.LeaseGet(sess.SID); err == nil {
@@ -411,7 +412,7 @@ func (g *Gateway) handlePassthrough(w http.ResponseWriter, r *http.Request, sess
 	}
 	if srv == nil {
 		for _, c := range g.servers.All() {
-			if c.State() == model.ServerUp {
+			if c.State().Assignable() {
 				srv = c
 				break
 			}

@@ -83,6 +83,7 @@ func TestDisabledActionHasReason(t *testing.T) {
 }
 
 // v0.3.0 этап 3: sleep доступно из UP/DOWN, wake — только из SLEEPING.
+// v0.3.59: OVERLOADED — как UP (drain и sleep доступны, wake — нет).
 func TestServerSleepWakeEnabledByState(t *testing.T) {
 	up := enabledSet(ServerActions(ServerUp))
 	if !up["sleep"] || up["wake"] {
@@ -95,5 +96,9 @@ func TestServerSleepWakeEnabledByState(t *testing.T) {
 	sleep := enabledSet(ServerActions(ServerSleeping))
 	if !sleep["wake"] || sleep["sleep"] {
 		t.Errorf("SLEEPING: wake enabled, sleep disabled: %v", sleep)
+	}
+	over := enabledSet(ServerActions(ServerOverloaded))
+	if !over["sleep"] || !over["drain"] || over["wake"] {
+		t.Errorf("OVERLOADED: sleep и drain enabled, wake disabled: %v", over)
 	}
 }

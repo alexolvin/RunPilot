@@ -464,7 +464,7 @@ func (s *Scheduler) tickDependencyAndPin(now time.Time) {
 		}
 		if e.Constraint.Kind == model.ConstraintPin {
 			v, ok := s.viewOf(e.Constraint.Server)
-			if ok && v.State != model.ServerUp {
+			if ok && !v.State.Assignable() {
 				if since, ok := s.downSince[e.Constraint.Server]; ok &&
 					now.Sub(since) >= s.pinUnavailable() {
 					_ = s.st.QueueDelete(e.SID)

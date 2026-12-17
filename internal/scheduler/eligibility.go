@@ -174,7 +174,7 @@ func (s *Scheduler) eligible(e model.QueueEntry, sess store.SessionRecord,
 			return false
 		}
 		pv, ok := s.viewOf(e.Constraint.Server)
-		if !ok || pv.State != model.ServerUp {
+		if !ok || !pv.State.Assignable() {
 			return false
 		}
 	case model.ConstraintPrefer:
@@ -182,7 +182,7 @@ func (s *Scheduler) eligible(e model.QueueEntry, sess store.SessionRecord,
 			pv, ok := s.viewOf(e.Constraint.Server)
 			// prefer: s = X, либо ожидание ≥ prefer_wait_sec, либо
 			// X в DOWN/DRAINING.
-			if ok && pv.State == model.ServerUp &&
+			if ok && pv.State.Assignable() &&
 				now.Sub(e.EnqueuedAt) < s.preferWait() {
 				return false
 			}
@@ -224,7 +224,7 @@ func (s *Scheduler) primaryReason(e model.QueueEntry, sess store.SessionRecord,
 	views := s.src.List()
 	anyUp := false
 	for _, v := range views {
-		if v.State == model.ServerUp {
+		if v.State.Assignable() {
 			anyUp = true
 			break
 		}
@@ -235,7 +235,7 @@ func (s *Scheduler) primaryReason(e model.QueueEntry, sess store.SessionRecord,
 	// pin_mismatch.
 	if e.Constraint.Kind == model.ConstraintPin {
 		pv, ok := s.viewOf(e.Constraint.Server)
-		if ok && pv.State != model.ServerUp {
+		if ok && !pv.State.Assignable() {
 			remain := time.Duration(0)
 			if since, ok := s.downSince[e.Constraint.Server]; ok {
 				if rem := s.pinUnavailable() - now.Sub(since); rem > 0 {
@@ -258,7 +258,7 @@ func (s *Scheduler) primaryReason(e model.QueueEntry, sess store.SessionRecord,
 	if e.Constraint.Kind == model.ConstraintPrefer {
 		if !contains(free, e.Constraint.Server) {
 			pv, ok := s.viewOf(e.Constraint.Server)
-			if ok && pv.State == model.ServerUp &&
+			if ok && pv.State.Assignable() &&
 				now.Sub(e.EnqueuedAt) < s.preferWait() {
 				remain := s.preferWait() - now.Sub(e.EnqueuedAt)
 				return model.ReasonPreferWait, map[string]any{
@@ -348,7 +348,7 @@ func (s *Scheduler) primaryReason(e model.QueueEntry, sess store.SessionRecord,
 	// COOLDOWN или EXTERNAL.
 	cooldownAny, externalAny := false, false
 	for _, v := range views {
-		if v.State != model.ServerUp {
+		if !v.State.Assignable() {
 			continue
 		}
 		if !accepts(v, eff) {
@@ -424,7 +424,8 @@ func serverStates(views []ServerView) map[string]any {
 }
 
 // serverReasons — причина по каждому серверу (W13 этап 2): почему сервер не
-// даёт слот записи e. Коды: down (сервер не UP), pin (привязан к другому),
+// даёт слот записи e. Коды: down (сервер не участвует в выдаче),
+// pin (привязан к другому),
 // class (не принимает эффективный класс), free (есть свободный слот),
 // external (внешняя нагрузка, Detail — число запросов), cooldown (охлаждение),
 // busy (все слоты заняты, Detail — имена сессий).
@@ -436,7 +437,7 @@ func (s *Scheduler) serverReasons(e model.QueueEntry, sess store.SessionRecord, 
 			out = append(out, ServerReason{Server: v.Name, Reason: "pin"})
 			continue
 		}
-		if v.State != model.ServerUp {
+		if !v.State.Assignable() {
 			out = append(out, ServerReason{Server: v.Name, Reason: "down"})
 			continue
 		}

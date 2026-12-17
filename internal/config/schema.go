@@ -190,6 +190,8 @@ func Schema() []SettingField {
 			"Число неудачных проверок до DOWN.", ApplyNextTick),
 		intField("monitor.health_up_after", "", "Мониторинг", "UP после",
 			"Число успешных проверок до UP.", ApplyNextTick),
+		intField("monitor.health_slow_sec", "s", "Мониторинг", "Порог перегрузки",
+			"Успешный /health медленнее порога — состояние «Перегружен» (жёлтая точка).", ApplyNextTick),
 		intField("monitor.metrics_interval_sec", "s", "Мониторинг", "Интервал метрик",
 			"Период сбора метрик vLLM.", ApplyNextTick),
 		intField("monitor.metrics_timeout_sec", "s", "Мониторинг", "Таймаут метрик",

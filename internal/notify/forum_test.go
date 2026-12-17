@@ -319,6 +319,60 @@ func TestForum_DedupeRemindResolve(t *testing.T) {
 	}
 }
 
+// TestForum_ResolveServerOverloaded — v0.3.59: DOWN → OVERLOADED (узел
+// ожил, но отстаёт) — тема «недоступен» разрешается ОДНОЙ правкой; сам
+// OVERLOADED сообщения не шлёт (владелец: только жёлтая точка).
+func TestForum_ResolveServerOverloaded(t *testing.T) {
+	t0 := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	f, tg, vclk := newTestForum(t, func(tc *config.Telegram) {
+		tc.Token = "test-token"
+		tc.RemindEveryMin = 15
+		tc.Kinds = []string{"SERVER_DOWN"}
+		tc.Targets = []config.Target{{Name: "RunPilot", ChatID: -1004292530645, ThreadID: 1}}
+	}, t0)
+	ctx := context.Background()
+
+	// t0: сервер DOWN → первое сообщение (тема активна).
+	f.handleEvent(ctx, model.Event{Kind: model.KindServerState,
+		Server: "srv-gpu", Payload: []byte(`{"state":"DOWN","server":"srv-gpu"}`)}, vclk.Now())
+	if got := tg.count("sendMessage"); got != 1 {
+		t.Fatalf("t0: sendMessage=%d, хочу 1", got)
+	}
+
+	// t0+15: напоминание — тема всё ещё держится.
+	vclk.Set(t0.Add(15 * time.Minute))
+	f.tickReminders(ctx, vclk.Now())
+	if got := tg.count("sendMessage"); got != 2 {
+		t.Fatalf("t0+15: sendMessage=%d, хочу 2 (первое + напоминание)", got)
+	}
+
+	// t0+16: сервер перешёл в OVERLOADED — тема разрешается ОДНОЙ правкой.
+	vclk.Set(t0.Add(16 * time.Minute))
+	f.handleEvent(ctx, model.Event{Kind: model.KindServerState,
+		Server: "srv-gpu", Payload: []byte(`{"state":"OVERLOADED","server":"srv-gpu"}`)}, vclk.Now())
+	if got := tg.count("sendMessage"); got != 2 {
+		t.Fatalf("OVERLOADED: sendMessage=%d, хочу всё ещё 2 (OVERLOADED не алертит)", got)
+	}
+	if got := tg.count("editMessageText"); got != 1 {
+		t.Fatalf("OVERLOADED: editMessageText=%d, хочу 1 (тема разрешена)", got)
+	}
+	calls := tg.callsCopy()
+	edit := calls[len(calls)-1]
+	if edit.method != "editMessageText" {
+		t.Fatalf("последний вызов=%s, хочу editMessageText", edit.method)
+	}
+	if !strings.Contains(edit.body["text"].(string), "✔ решено через 16 мин") {
+		t.Errorf("правка: text=%v, хочу «✔ решено через 16 мин»", edit.body["text"])
+	}
+
+	// t0+31: тема разрешена — повторов нет.
+	vclk.Set(t0.Add(31 * time.Minute))
+	f.tickReminders(ctx, vclk.Now())
+	if got := len(tg.callsCopy()); got != 3 {
+		t.Fatalf("t0+31: вызовов=%d, хочу 3 (1 первое + 1 напоминание + 1 правка)", got)
+	}
+}
+
 // ---- п.3: настройка без рестарта (reload) --------------------------------
 
 // pollUntil — ожидание условия (EventRecord асинхронный: writeCh).
@@ -507,6 +561,7 @@ func TestForum_EventMapping(t *testing.T) {
 		{model.Event{Kind: model.KindServerState, Payload: []byte(`{"state":"DOWN","server":"srv-gpu"}`)}, "SERVER_DOWN", true},
 		{model.Event{Kind: model.KindHold, Payload: []byte(`{"reason":"APPROVAL_TIMEOUT"}`)}, "PROMPT", true},
 		{model.Event{Kind: model.KindServerState, Payload: []byte(`{"state":"UP","server":"srv-gpu"}`)}, "", false},
+		{model.Event{Kind: model.KindServerState, Payload: []byte(`{"state":"OVERLOADED","server":"srv-gpu"}`)}, "", false},
 		{model.Event{Kind: model.KindNotify, Payload: []byte(`{"action":"crash","detail":"oom"}`)}, "CRIT", true},
 		{model.Event{Kind: model.KindNotify, Payload: []byte(`{"action":"stuck_session","detail":"нет хода"}`)}, "STUCK_SESSION", true},
 	}

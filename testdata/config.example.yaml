@@ -46,11 +46,12 @@ gateway:
 
 monitor:
   health_interval_sec: 5
-  health_timeout_sec: 3
-  health_down_after: 3
+  health_timeout_sec: 8
+  health_down_after: 4
   health_up_after: 2
+  health_slow_sec: 2
   metrics_interval_sec: 2
-  metrics_timeout_sec: 2
+  metrics_timeout_sec: 5
   rate_window_sec: 10
   history_window_min: 10
 

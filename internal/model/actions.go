@@ -44,10 +44,10 @@ func SessionActions(st SessionState) []Action {
 // ServerActions — действия сервера по его состоянию (v2 15.2).
 func ServerActions(st ServerState) []Action {
 	return []Action{
-		a("drain", st == ServerUp, "сервер не в выдаче"),
+		a("drain", st.Assignable(), "сервер не в выдаче"),
 		a("restore", st == ServerDraining, "сервер уже в выдаче"),
 		// v0.3.0 этап 3: сон/пробуждение машины прокси (SLEEPING ≠ DOWN).
-		a("sleep", st == ServerUp || st == ServerDown, "доступно только из UP/DOWN"),
+		a("sleep", st.Assignable() || st == ServerDown, "доступно только из UP/OVERLOADED/DOWN"),
 		a("wake", st == ServerSleeping, "сервер не спит"),
 	}
 }

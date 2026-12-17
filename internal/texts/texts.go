@@ -88,6 +88,7 @@ func serverLabels() []Enum {
 		{Code: "PAUSED", Label: "Пауза"},
 		{Code: "QUARANTINED", Label: "Карантин"},
 		{Code: "DOWN", Label: "Недоступен"},
+		{Code: "OVERLOADED", Label: "Перегружен"},
 		{Code: "MODEL_PROBLEM", Label: "Модель не определена"},
 		{Code: "KEY_MISSING", Label: "Нет ключа"},
 		{Code: "DISABLED", Label: "Отключён"},

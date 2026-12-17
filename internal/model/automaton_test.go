@@ -191,6 +191,78 @@ func TestServerHealthDraining(t *testing.T) {
 	}
 }
 
+// v0.3.59: OVERLOADED — «Перегружен»: успешный /health медленнее порога
+// (ObserveSlow). UP → OVERLOADED после upAfter медленных подряд; быстрый
+// успех upAfter подряд возвращает в UP; неудачные пробы ведут в DOWN;
+// DRAINING/SLEEPING прилипают (как в Observe).
+func TestServerHealthOverloaded(t *testing.T) {
+	const downAfter, upAfter = 3, 2
+
+	// UP: один медленный успех — ещё UP (порог upAfter подряд).
+	h, _ := NewServerHealth().ObserveSlow(true, true, downAfter, upAfter, 5000)
+	if h.State != ServerUp {
+		t.Fatalf("один медленный успех уже не UP: %s", h.State)
+	}
+	// Второй подряд — OVERLOADED.
+	h, changed := h.ObserveSlow(true, true, downAfter, upAfter, 5000)
+	if h.State != ServerOverloaded || !changed {
+		t.Fatalf("два медленных успеха подряд: %s, changed=%v", h.State, changed)
+	}
+	// Медленные успехи не выводят из OVERLOADED.
+	h, _ = h.ObserveSlow(true, true, downAfter, upAfter, 7000)
+	if h.State != ServerOverloaded {
+		t.Fatalf("медленный успех сменил OVERLOADED: %s", h.State)
+	}
+	// Быстрый успех: один — ещё OVERLOADED (порог upAfter подряд),
+	// второй — UP.
+	h, _ = h.ObserveSlow(true, false, downAfter, upAfter, 0)
+	if h.State != ServerOverloaded {
+		t.Fatalf("один быстрый успех уже не OVERLOADED: %s", h.State)
+	}
+	h, changed = h.ObserveSlow(true, false, downAfter, upAfter, 0)
+	if h.State != ServerUp || !changed {
+		t.Fatalf("два быстрых успеха подряд: %s, changed=%v", h.State, changed)
+	}
+	// Полный круг: DOWN → UP → OVERLOADED → DOWN.
+	h = NewServerHealth()
+	for i := 0; i < downAfter; i++ {
+		h, _ = h.Observe(false, downAfter, upAfter)
+	}
+	if h.State != ServerDown {
+		t.Fatalf("%d неудач: %s", downAfter, h.State)
+	}
+	for i := 0; i < upAfter; i++ {
+		h, _ = h.ObserveSlow(true, false, downAfter, upAfter, 0)
+	}
+	if h.State != ServerUp {
+		t.Fatalf("DOWN + %d быстрых удач: %s", upAfter, h.State)
+	}
+	for i := 0; i < upAfter; i++ {
+		h, changed = h.ObserveSlow(true, true, downAfter, upAfter, 5000)
+	}
+	if h.State != ServerOverloaded || !changed {
+		t.Fatalf("UP + %d медленных удач: %s, changed=%v", upAfter, h.State, changed)
+	}
+	for i := 0; i < downAfter; i++ {
+		h, _ = h.Observe(false, downAfter, upAfter)
+	}
+	if h.State != ServerDown {
+		t.Fatalf("OVERLOADED + %d неудач: %s", downAfter, h.State)
+	}
+	// DRAINING прилипает: медленные успехи не берут в OVERLOADED.
+	dr, _ := NewServerHealth().SetDraining(true)
+	dr, _ = dr.ObserveSlow(true, true, downAfter, upAfter, 5000)
+	if dr.State != ServerDraining {
+		t.Fatalf("DRAINING + медленный успех: %s", dr.State)
+	}
+	// SLEEPING: живой медленный проб снимает сон в UP (сон — одним ответом).
+	h = ServerHealth{State: ServerSleeping}
+	h, changed = h.ObserveSlow(true, true, downAfter, upAfter, 5000)
+	if h.State != ServerUp || !changed {
+		t.Fatalf("SLEEPING + медленный живой проб: %s, changed=%v", h.State, changed)
+	}
+}
+
 func TestSlotLifecycle(t *testing.T) {
 	now := time.Date(2026, 9, 24, 12, 0, 0, 0, time.UTC)
 	const cooldown = 2 * time.Second
