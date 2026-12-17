@@ -35,7 +35,8 @@ PY
 
   fuser -k 8005/tcp 2>/dev/null || true
   sleep 1
-  if ss -tlnp | grep -q ':8005'; then
+  # ss в PATH агента узла RunPilot нет (/usr/sbin) — проверка через /dev/tcp.
+  if (exec 3<>"/dev/tcp/127.0.0.1/8005") 2>/dev/null; then
     echo "Предупреждение: порт 8005 всё ещё занят"
   else
     echo "Порт 8005 свободен"
@@ -438,7 +439,8 @@ PY
     fi
     systemctl is-active --quiet vllm-gate && echo "gate: active" || echo "gate: inactive"
     [[ -f $STATE/default ]] && echo "profile: $(cat "$STATE/default")"
-    if ss -tln | grep -q ':8005'; then
+    # ss в PATH агента узла RunPilot нет (/usr/sbin) — проверка через /dev/tcp.
+    if (exec 3<>"/dev/tcp/127.0.0.1/8005") 2>/dev/null; then
       echo "port 8005: busy"
     else
       echo "port 8005: free"

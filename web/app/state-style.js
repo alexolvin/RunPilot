@@ -4,9 +4,15 @@ import { SERVER_COLORS } from './constants.js';
 // (v2 раздел 9.4). EДИНСТВЕННЫЙ файл этого соответствия. Подписи кодов
 // приходят из GET /api/v1/meta (R3); здесь — только код → токен цвета.
 // Один код — один цвет на всех экранах (9.4).
+//
+// v0.3.60: две таблицы вместо одной плоской. Код «PAUSED» есть и у
+// сервера («Пауза» — модель не запущена, синяя точка), и у режима
+// координатора («Пауза» — жёлтая, как и баннер); плоская таблица давала
+// обоим один цвет. Состояния сессий/панелей/классов/серверов —
+// STATE_TOKEN (stateColorVar); режимы — MODE_TOKEN (modeColorVar, топбар).
 
 // Код → имя цветового токена (без префикса --color-).
-const TOKEN = {
+const STATE_TOKEN = {
   // Сессия.
   RUNNING: 'success',
   DISPATCHING: 'accent',
@@ -27,13 +33,18 @@ const TOKEN = {
   UP: 'success',
   OVERLOADED: 'warning',
   DRAINING: 'warning',
+  PAUSED: 'info', // v0.3.60: «Пауза» — модель не запущена (синяя точка).
   QUARANTINED: 'attention',
   DOWN: 'danger',
   MODEL_PROBLEM: 'danger',
   KEY_MISSING: 'danger',
   DISABLED: 'text-muted',
   REMOVING: 'text-muted',
-  // Режим (9.4).
+};
+
+// Режим координатора (9.4) — отдельная таблица: те же коды («NORMAL»,
+// «PAUSED») что у классов/серверов, но цвет свой.
+const MODE_TOKEN = {
   NORMAL: 'success',
   PAUSED: 'warning',
   EMERGENCY: 'danger',
@@ -42,7 +53,13 @@ const TOKEN = {
 
 // stateColorVar(code) → 'var(--color-<токен>)' для инлайн-переменной --tone.
 export function stateColorVar(code) {
-  const t = TOKEN[code] || 'text-muted';
+  const t = STATE_TOKEN[code] || 'text-muted';
+  return 'var(--color-' + t + ')';
+}
+
+// modeColorVar(code) — цвет режима координатора (точка в топбаре, 9.4).
+export function modeColorVar(code) {
+  const t = MODE_TOKEN[code] || 'text-muted';
   return 'var(--color-' + t + ')';
 }
 

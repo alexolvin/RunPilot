@@ -84,6 +84,7 @@ func TestDisabledActionHasReason(t *testing.T) {
 
 // v0.3.0 этап 3: sleep доступно из UP/DOWN, wake — только из SLEEPING.
 // v0.3.59: OVERLOADED — как UP (drain и sleep доступны, wake — нет).
+// v0.3.60: PAUSED — все четыре действия недоступны.
 func TestServerSleepWakeEnabledByState(t *testing.T) {
 	up := enabledSet(ServerActions(ServerUp))
 	if !up["sleep"] || up["wake"] {
@@ -100,5 +101,11 @@ func TestServerSleepWakeEnabledByState(t *testing.T) {
 	over := enabledSet(ServerActions(ServerOverloaded))
 	if !over["sleep"] || !over["drain"] || over["wake"] {
 		t.Errorf("OVERLOADED: sleep и drain enabled, wake disabled: %v", over)
+	}
+	// v0.3.60: PAUSED — модель не запущена: drain не в выдаче, restore не
+	// DRAINING, sleep/wake — машина не спит; все четыре действия off.
+	paused := enabledSet(ServerActions(ServerPaused))
+	if paused["drain"] || paused["restore"] || paused["sleep"] || paused["wake"] {
+		t.Errorf("PAUSED: действий не ожидается: %v", paused)
 	}
 }

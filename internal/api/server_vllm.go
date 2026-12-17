@@ -60,6 +60,7 @@ func (s *Server) serverVllmStatus(w http.ResponseWriter, r *http.Request) {
 // середине модели — 409 SERVER_BUSY); autostop разрешён всегда (запросы не
 // трогает). switch (фаза 4) — drain-then-switch: сервер в DRAINING на время
 // перезагрузки модели, drain снимается после готовности гейта.
+// v0.3.60: stop ставит сервер в PAUSED («Пауза»), start/switch снимают.
 func (s *Server) serverVllmControl(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	var body struct {
@@ -144,6 +145,15 @@ func (s *Server) serverVllmControl(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusBadGateway, "VLLM_FAILED", rep.Detail)
 		return
 	}
+	// v0.3.60 (владелец): stop — сервер в PAUSED («Пауза», синяя точка:
+	// модель не запущена, исключение из выдачи); start/switch — возврат
+	// в UP. Монитор — единственный источник состояния (sink → gateway).
+	switch body.Action {
+	case "stop":
+		s.pauseServer(name, true)
+	case "start", "switch":
+		s.pauseServer(name, false)
+	}
 	if drained {
 		go s.watchSwitchReady(name)
 	}
@@ -153,6 +163,16 @@ func (s *Server) serverVllmControl(w http.ResponseWriter, r *http.Request) {
 		"result": rep.Result, "detail": rep.Detail,
 		"drained": drained,
 	})
+}
+
+// pauseServer — v0.3.60: состояние PAUSED/UP через монитор (команды
+// оператора vllm stop/start/switch). Монитор не подключён (тесты, ранний
+// старт координатора) — no-op.
+func (s *Server) pauseServer(name string, on bool) {
+	if s.mon == nil {
+		return
+	}
+	s.mon.Pause(name, on)
 }
 
 // restoreDrain — снять drain, выставленный switch'ем, при отказе узла:

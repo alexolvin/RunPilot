@@ -21,6 +21,7 @@ import (
 	"runpilot/internal/clock"
 	"runpilot/internal/config"
 	"runpilot/internal/model"
+	"runpilot/internal/monitor"
 	"runpilot/internal/proto"
 	"runpilot/internal/scheduler"
 	"runpilot/internal/store"
@@ -515,5 +516,82 @@ func TestServerVllmNoNode(t *testing.T) {
 		map[string]any{"action": "stop"})
 	if code != http.StatusBadGateway || m["code"] != "NODE_UNREACHABLE" {
 		t.Fatalf("без узла: %d %v, хочу 502 NODE_UNREACHABLE", code, m)
+	}
+}
+
+// v0.3.60: фэйки монитора для теста паузы (sink/ext/infl — интерфейсы
+// monitor.ServerStateSink / ExternalSetter / InflightCounter).
+type vllmPauseSink struct{ last string }
+
+func (s *vllmPauseSink) SetState(name string, st model.ServerState) { s.last = string(st) }
+
+type vllmPauseExt struct{}
+
+func (vllmPauseExt) SetExternal(string, int) {}
+
+type vllmPauseInfl struct{}
+
+func (vllmPauseInfl) InflightByServer(string) int { return 0 }
+
+// v0.3.60 (владелец): stop — сервер в PAUSED («Пауза»), start — возврат
+// в UP. Монитор — настоящий (переход доходит до sink); узел — WS-фэйк.
+func TestServerVllmStopPausesServer(t *testing.T) {
+	dbDir := t.TempDir()
+	st, err := store.Open(filepath.Join(dbDir, "runpilot.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	cfg := config.Defaults()
+	cfg.Servers = []config.Server{{
+		Name:      "srv-vl",
+		Slots:     3,
+		HealthURL: "http://10.9.9.9:8004/health",
+		Upstreams: config.Upstreams{OpenAI: config.UpstreamOpenAI{URL: "http://10.9.9.9:8004"}},
+	}}
+	clk := clock.NewReal()
+	hub := NewHub(clk)
+	srv := NewServer(cfg, st, hub, clk, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+	hub.SetGPU("srv-vl", "h1", []proto.GPUCard{{Index: 0, PowerW: 10}})
+	f := dialFakeVllmNode(t, ts)
+	if err := st.UpsertServer(config.Server{
+		Name:      "srv-vl",
+		Slots:     3,
+		Upstreams: config.Upstreams{OpenAI: config.UpstreamOpenAI{URL: "http://10.9.9.9:8004"}},
+	}, clk.Now()); err != nil {
+		t.Fatal(err)
+	}
+	sink := &vllmPauseSink{}
+	mon := monitor.New(cfg, clk,
+		func(context.Context, string, string) ([]byte, int, error) {
+			return []byte("ok"), 200, nil
+		},
+		vllmPauseExt{}, sink, vllmPauseInfl{},
+		slog.New(slog.NewTextHandler(io.Discard, nil)))
+	srv.SetMonitor(mon)
+
+	code, m := doJSON(t, http.MethodPost, ts.URL+"/api/v1/servers/srv-vl/vllm",
+		map[string]any{"action": "stop"})
+	if code != http.StatusOK {
+		t.Fatalf("POST vllm stop = %d %v, хочу 200", code, m)
+	}
+	if got := f.wait(t); got.VllmAction != "stop" {
+		t.Fatalf("узлу = %+v, хочу stop", got)
+	}
+	if sink.last != "PAUSED" {
+		t.Fatalf("состояние = %q, хочу PAUSED", sink.last)
+	}
+	code, m = doJSON(t, http.MethodPost, ts.URL+"/api/v1/servers/srv-vl/vllm",
+		map[string]any{"action": "start", "profile": "p1"})
+	if code != http.StatusOK {
+		t.Fatalf("POST vllm start = %d %v, хочу 200", code, m)
+	}
+	if got := f.wait(t); got.VllmAction != "start" || got.VllmProfile != "p1" {
+		t.Fatalf("узлу = %+v, хочу start/p1", got)
+	}
+	if sink.last != "UP" {
+		t.Fatalf("состояние = %q, хочу UP", sink.last)
 	}
 }

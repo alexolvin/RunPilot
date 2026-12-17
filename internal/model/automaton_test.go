@@ -261,6 +261,60 @@ func TestServerHealthOverloaded(t *testing.T) {
 	if h.State != ServerUp || !changed {
 		t.Fatalf("SLEEPING + медленный живой проб: %s, changed=%v", h.State, changed)
 	}
+	// v0.3.60: PAUSED прилипает — пробы (неудача, быстрый/медленный успех)
+	// состояние не меняют (модель не запущена, 502 гейта ожидаем).
+	h = ServerHealth{State: ServerPaused}
+	for _, c := range []struct{ healthy, slow bool }{
+		{false, false}, {true, false}, {true, true},
+	} {
+		h, _ = h.ObserveSlow(c.healthy, c.slow, downAfter, upAfter, 5000)
+		if h.State != ServerPaused {
+			t.Fatalf("PAUSED + проба (healthy=%v, slow=%v): %s", c.healthy, c.slow, h.State)
+		}
+	}
+}
+
+// v0.3.60: PAUSED — «Пауза» (кнопка «Остановить»): операторная команда.
+// UP/OVERLOADED/DOWN → PAUSED; PAUSED → UP только SetPaused(false) со
+// сбросом серии; из SLEEPING/DRAINING — no-op.
+func TestServerHealthPaused(t *testing.T) {
+	h, changed := NewServerHealth().SetPaused(true)
+	if h.State != ServerPaused || !changed {
+		t.Fatalf("UP → PAUSED: %s, changed=%v", h.State, changed)
+	}
+	// Повторная команда — no-op.
+	h, changed = h.SetPaused(true)
+	if h.State != ServerPaused || changed {
+		t.Fatalf("повторный SetPaused(true): %s, changed=%v", h.State, changed)
+	}
+	// Снятие: PAUSED → UP, серия сбрасывается.
+	h, changed = h.SetPaused(false)
+	if h.State != ServerUp || !changed {
+		t.Fatalf("PAUSED → UP: %s, changed=%v", h.State, changed)
+	}
+	if h.FailStreak != 0 || h.OKStreak != 0 {
+		t.Fatalf("серия не сброшена: %+v", h)
+	}
+	// Из SLEEPING/DRAINING пауза не ставится (no-op).
+	for _, st := range []ServerState{ServerSleeping, ServerDraining} {
+		hh := ServerHealth{State: st}
+		hh, changed = hh.SetPaused(true)
+		if hh.State != st || changed {
+			t.Fatalf("%s → PAUSED: %s, changed=%v (ожидается no-op)", st, hh.State, changed)
+		}
+	}
+	// Из DOWN ставится (машина выключена, кнопка нажата).
+	hh := ServerHealth{State: ServerDown}
+	hh, changed = hh.SetPaused(true)
+	if hh.State != ServerPaused || !changed {
+		t.Fatalf("DOWN → PAUSED: %s, changed=%v", hh.State, changed)
+	}
+	// Из OVERLOADED ставится.
+	hh = ServerHealth{State: ServerOverloaded}
+	hh, _ = hh.SetPaused(true)
+	if hh.State != ServerPaused {
+		t.Fatalf("OVERLOADED → PAUSED: %s", hh.State)
+	}
 }
 
 func TestSlotLifecycle(t *testing.T) {

@@ -40,13 +40,21 @@ func (h ServerHealth) Observe(healthy bool, downAfter, upAfter int) (ServerHealt
 // slow=true при ответе медленнее monitor.health_slow_sec (владелец
 // 2026-12-17). UP + slow подряд upAfter раз → OVERLOADED («Перегружен» —
 // эндпоинт отстаёт, узел работает); DOWN/OVERLOADED + быстрый успех
-// upAfter подряд → UP. DRAINING — прилипающее (как в Observe). slowMs —
-// время ответа при slow=true (для лога вызывающего).
+// upAfter подряд → UP. DRAINING — прилипающее (как в Observe); PAUSED —
+// прилипающее: модель не запущена, 502 гейта ожидаем, пробы состояние не
+// меняют (v0.3.60). slowMs — время ответа при slow=true (для лога
+// вызывающего).
 func (h ServerHealth) ObserveSlow(healthy bool, slow bool, downAfter, upAfter int, slowMs int64) (ServerHealth, bool) {
 	if h.State == ServerSleeping {
 		if healthy {
 			return ServerHealth{State: ServerUp, OKStreak: 1}, true
 		}
+		return h, false
+	}
+	if h.State == ServerPaused {
+		// v0.3.60: модель не запущена — 502 гейта ожидаем, пробы состояние
+		// не меняют (как у SLEEPING). Возврат в UP — только SetPaused(false)
+		// (успешные start/switch).
 		return h, false
 	}
 	if healthy {
@@ -120,6 +128,28 @@ func (h ServerHealth) SetDraining(on bool) (ServerHealth, bool) {
 	}
 	h.State = target
 	return h, true
+}
+
+// SetPaused — команда оператора: модель сервера остановлена/запущена
+// (v0.3.60, кнопка «Остановить» в блоке «Модель сервера»). on=true:
+// UP/OVERLOADED/DOWN → PAUSED (модель не запущена; сервер не алертит,
+// в выдачу не берётся). on=false: PAUSED → UP (успешные start/switch;
+// следующие пробы подтвердят живость). Серия здоровья при снятии
+// сбрасывается. Из SLEEPING/DRAINING/QUARANTINED и прочих — no-op.
+func (h ServerHealth) SetPaused(on bool) (ServerHealth, bool) {
+	if on {
+		if h.State == ServerPaused {
+			return h, false
+		}
+		if !h.State.Assignable() && h.State != ServerDown {
+			return h, false
+		}
+		return ServerHealth{State: ServerPaused}, true
+	}
+	if h.State != ServerPaused {
+		return h, false
+	}
+	return ServerHealth{State: ServerUp}, true
 }
 
 // Slot — состояние слота сервера (раздел 4 ТЗ):

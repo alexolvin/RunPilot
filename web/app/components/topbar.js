@@ -6,7 +6,7 @@
 // «+ Сервер / + Сессия / + API-шлюз» на странице очереди.
 import { html } from '../html.js';
 import { useStore, actions } from '../store.js';
-import { stateColorVar } from '../state-style.js';
+import { modeColorVar } from '../state-style.js';
 import { T } from '../i18n/index.js';
 import { navigate } from '../router.js';
 import { Button } from './button.js';
@@ -42,7 +42,7 @@ function ModeDot() {
   const s = useStore();
   const label = T.mode[s.mode] || s.mode;
   return html`<span class="mode-dot" title=${label}
-    style=${{ '--tone': stateColorVar(s.mode) }}></span>`;
+    style=${{ '--tone': modeColorVar(s.mode) }}></span>`;
 }
 
 function NewSessionButton() {

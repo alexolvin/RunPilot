@@ -97,7 +97,7 @@ held?, held_since?}`.
 
 `{name, priority, state, slots, used, slots_info:[{slot, state, session?, turn_since?}],
 gpu?, vram_used_gb?, vram_total_gb?, kv_pct?, gen_tok_s?, ext?, metrics_missing?, gpu_cards?[]}`.
-`state`: `UP|DRAINING|DOWN|OVERLOADED`. `slots_info[].state`: `free | external | cooldown |
+`state`: `UP|DRAINING|DOWN|OVERLOADED|PAUSED`. `slots_info[].state`: `free | external | cooldown |
 состояние аренды` (ACTIVE/…); `external` — резерв под внешнюю нагрузку
 (первые свободные слоты в диапазоне; остальная внешняя нагрузка —
 отдельными строками после последней, всего external-строк = ext;
@@ -115,7 +115,7 @@ gpu?, vram_used_gb?, vram_total_gb?, kv_pct?, gen_tok_s?, ext?, metrics_missing?
 ### `DoctorRow` (GET /doctor)
 
 `{name, state?, metrics_missing, found_vllm?[], absent_vllm?[]}`. `state` —
-`UP|DRAINING|DOWN|OVERLOADED` из планировщика; `found_vllm`/`absent_vllm` — найденные и
+`UP|DRAINING|DOWN|OVERLOADED|PAUSED` из планировщика; `found_vllm`/`absent_vllm` — найденные и
 отсутствующие required `vllm:` метрики последнего сбора (раздел 10 ТЗ).
 
 ### `StatsResult` (GET /stats)

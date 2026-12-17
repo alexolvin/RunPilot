@@ -429,6 +429,47 @@ func TestHealthOverloaded(t *testing.T) {
 	}
 }
 
+// v0.3.60: Pause — операторная команда (кнопка «Остановить»): PAUSED
+// прилипает к health-пробам (502 гейта при не запущенной модели —
+// ожидаемый отказ); повторный Pause(true) — no-op; Pause(false) возвращает
+// в UP. Переходы доходят до наблюдателей (sink).
+func TestMonitorPauseSticky(t *testing.T) {
+	h := newMHarn(t, 1)
+	h.cfg.Monitor.HealthIntervalSec = 5
+	h.fetch.metricsBody = metricsBody(0, 0)
+
+	st, found := h.mon.Pause("s", true)
+	if st != model.ServerPaused || !found {
+		t.Fatalf("Pause(true) = %s, %v, хочу PAUSED, true", st, found)
+	}
+	if h.sink.last() != "s=PAUSED" {
+		t.Fatalf("переходы = %v, хочу s=PAUSED", h.sink.changes)
+	}
+	// Модель не запущена: гейт отдаёт 502 — пробы состояние не сбрасывают.
+	h.fetch.healthStatus = 502
+	for i := 0; i < h.cfg.Monitor.HealthDownAfter+1; i++ {
+		h.advance(5 * time.Second)
+		h.mon.Tick()
+	}
+	if h.sink.last() != "s=PAUSED" {
+		t.Fatalf("пробы сменили PAUSED: %v", h.sink.changes)
+	}
+	// Повторный Pause(true) — no-op (состояние то же, новый записи нет).
+	before := len(h.sink.changes)
+	st, _ = h.mon.Pause("s", true)
+	if st != model.ServerPaused || len(h.sink.changes) != before {
+		t.Fatalf("повторный Pause(true) = %s, записи = %v", st, h.sink.changes)
+	}
+	// Модель запущена: Pause(false) → UP.
+	st, _ = h.mon.Pause("s", false)
+	if st != model.ServerUp {
+		t.Fatalf("Pause(false) = %s, хочу UP", st)
+	}
+	if h.sink.last() != "s=UP" {
+		t.Fatalf("переходы = %v, хочу s=UP", h.sink.changes)
+	}
+}
+
 func (f *fakeSink) last() string {
 	if len(f.changes) == 0 {
 		return ""
