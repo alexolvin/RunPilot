@@ -188,6 +188,55 @@ func TestQueueWriteThenClose(t *testing.T) {
 	}
 }
 
+// TestQueueListBatchFirst — v0.3.62: порядок QueueList совпадает с
+// rankLess выдачи и рангом QueueView: класс BATCH — первый ключ сортировки
+// (выше priority и enqueued_at).
+func TestQueueListBatchFirst(t *testing.T) {
+	s, _ := openTest(t)
+	now := time.Date(2026, 9, 24, 10, 0, 0, 0, time.UTC)
+	// Сессии под записи очереди (FK queue_entry.sid → session).
+	for _, rec := range []SessionRecord{
+		{SID: "SESS1", Name: "sess1", Host: "h", HostIP: "127.0.0.1",
+			TmuxSession: "sess1", PaneID: "%1", Profile: "qwen",
+			State: model.SessionQueued, StateChangedAt: now,
+			Class: model.ClassNormal, CreatedAt: now},
+		{SID: "api:oc", Name: "oc", Kind: model.KindAPI,
+			State: model.SessionIdle, StateChangedAt: now,
+			Class: model.ClassBatch, CreatedAt: now},
+	} {
+		if err := s.CreateSession(rec); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Сессионная запись — ранняя, с наивысшим приоритетом (9).
+	if err := s.QueueUpsert(model.QueueEntry{
+		SID: "SESS1", Class: model.ClassNormal, Priority: model.MaxPriority,
+		EnqueuedAt: now, NotBefore: now, Constraint: model.NoConstraint,
+		Mode: model.QueueModeSubmit,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Batch-запись — позднее (через час) и без приоритета.
+	if err := s.QueueUpsert(model.QueueEntry{
+		SID: "api:oc", Class: model.ClassBatch,
+		EnqueuedAt: now.Add(time.Hour), NotBefore: now.Add(time.Hour),
+		Constraint: model.NoConstraint, Mode: model.QueueModeSubmit,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := s.QueueList()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 2 {
+		t.Fatalf("QueueList: %d записей, хочу 2", len(entries))
+	}
+	if entries[0].SID != "api:oc" || entries[1].SID != "SESS1" {
+		t.Fatalf("порядок: %s, %s — хочу api:oc, SESS1",
+			entries[0].SID, entries[1].SID)
+	}
+}
+
 func TestPurge(t *testing.T) {
 	s, _ := openTest(t)
 	now := time.Date(2026, 9, 24, 10, 0, 0, 0, time.UTC)

@@ -59,11 +59,17 @@ func (s *Scheduler) apiAgingSec(sid string) int {
 	return c.AgingSec
 }
 
-// rankLess — ранг = (priority DESC, enqueued_at ASC, SID ASC).
+// rankLess — ранг = (BATCH выше, priority DESC, enqueued_at ASC, SID ASC).
 // v0.3.12: приоритет 1–9 — первичный ключ (9 = наивысший); eff-класс
 // используется только для accept/eligibility/aging, а не для порядка.
 // Priority=0 (до миграции 031) трактуется как DefaultPriority.
+// v0.3.62 (владелец 2026-12-18): BATCH (API-шлюз) всегда выше любых
+// сессионных записей — ключ класса стоит до приоритета; внутри batch
+// порядок прежний (priority DESC → enqueued_at ASC).
 func (s *Scheduler) rankLess(a, b model.QueueEntry, now time.Time) bool {
+	if (a.Class == model.ClassBatch) != (b.Class == model.ClassBatch) {
+		return a.Class == model.ClassBatch
+	}
 	pa, pb := a.Priority, b.Priority
 	if pa == 0 {
 		pa = model.DefaultPriority

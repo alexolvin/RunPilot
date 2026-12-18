@@ -192,12 +192,16 @@ FROM queue_entry m WHERE m.sid = ?`, sid, sid).Scan(&pos)
 
 // QueueList — все записи по порядку очереди (для /state и TUI, Э5).
 // v0.3.12: первичный ключ сортировки — priority DESC (9 = первая).
+// v0.3.62: класс BATCH — первый ключ сортировки (выше priority и
+// enqueued_at) — тот же порядок, что rankLess выдачи и ранг QueueView
+// («N-я в очереди» в /state должен совпадать с экраном «Очередь»).
 func (s *Store) QueueList() ([]model.QueueEntry, error) {
-	rows, err := s.db.Query(`
+	rows, err := s.db.Query(fmt.Sprintf(`
 SELECT sid, class, priority, enqueued_at, not_before, constraint_kind, constraint_server,
 	after_sid, mode, held_request, ineligible_reason, ineligible_since, attempts, held_since
 FROM queue_entry
-ORDER BY priority DESC, enqueued_at ASC, sid ASC`)
+ORDER BY CASE WHEN class = %d THEN 0 ELSE 1 END,
+	priority DESC, enqueued_at ASC, sid ASC`, int(model.ClassBatch)))
 	if err != nil {
 		return nil, fmt.Errorf("queue_list: %w", err)
 	}

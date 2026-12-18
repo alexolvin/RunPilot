@@ -865,3 +865,96 @@ func TestAutoEnqueueFlow(t *testing.T) {
 		t.Fatalf("автопостановка: сервер %s, хочу a", l.Server)
 	}
 }
+
+// --- v0.3.62: BATCH (API-шлюз) всегда выше сессионных записей ---
+
+// TestBatchRankAboveSessions — владелец 2026-12-18: приоритет API-шлюза
+// (batch) всегда выше любых сессий и не зависит от enqueued_at. Сессионная
+// запись поставлена РАНЬШЕ batch-записей — слот получает batch; после
+// освобождения слота — следующая batch-запись (FIFO между клиентами),
+// сессия — последняя. QueueView (ранги) показывает тот же порядок.
+func TestBatchRankAboveSessions(t *testing.T) {
+	h := newHarn(t, []ServerView{srv("a", 10, 1)})
+
+	// Сессионная запись — самая ранняя (enqueued_at T0).
+	h.addSession("sess", "sess", "host", model.SessionQueued, model.ClassNormal, model.NoConstraint)
+	h.idlePane("sess", "host")
+	h.enqueueAt("sess", model.ClassNormal, model.NoConstraint, model.QueueModeSubmit, false, h.clk.Now())
+
+	// Две batch-записи API-клиентов — позже (held; псевдо-сессии IDLE —
+	// форма записи holdAPIPass, как прод api:openclaw).
+	h.addAPISession("api:oc1", "oc1", model.SessionIdle)
+	h.addAPISession("api:oc2", "oc2", model.SessionIdle)
+	h.advance(10 * time.Second)
+	h.enqueueAt("api:oc1", model.ClassBatch, model.NoConstraint, model.QueueModeSubmit, true, h.clk.Now())
+	h.enqueueAt("api:oc2", model.ClassBatch, model.NoConstraint, model.QueueModeSubmit, true, h.clk.Now().Add(time.Second))
+
+	// Стабильность панели сессии (dispatch_stable_sec=2).
+	h.advance(3 * time.Second)
+
+	// Ранги: batch выше сессии; между собой batch — по enqueued_at.
+	view := h.sch.QueueView()
+	if len(view) != 3 {
+		t.Fatalf("QueueView: %d записей, хочу 3", len(view))
+	}
+	if view[0].SID != "api:oc1" || view[1].SID != "api:oc2" || view[2].SID != "sess" {
+		t.Fatalf("QueueView: порядок %s/%s/%s, хочу api:oc1/api:oc2/sess",
+			view[0].SID, view[1].SID, view[2].SID)
+	}
+
+	// Выдача: слот получает ранняя batch-запись.
+	h.tick()
+	if l, ok := h.leaseOf("api:oc1"); !ok || l.State != model.LeaseActive {
+		t.Fatalf("batch-запись не получила слот (reason=%q)", h.queueReason("api:oc1"))
+	}
+	if _, ok := h.leaseOf("api:oc2"); ok {
+		t.Fatal("вторая batch-запись получила слот вместо первой")
+	}
+	if _, ok := h.leaseOf("sess"); ok {
+		t.Fatal("сессия получила слот раньше batch")
+	}
+
+	// Освободили слот — получает следующая batch-запись (FIFO), не сессия.
+	_ = h.st.LeaseRelease("api:oc1", model.ReleaseTurnDone, h.clk.Now())
+	h.advance(3 * time.Second)
+	h.tick()
+	if l, ok := h.leaseOf("api:oc2"); !ok || l.State != model.LeaseActive {
+		t.Fatalf("вторая batch-запись не получила слот (reason=%q)", h.queueReason("api:oc2"))
+	}
+	if _, ok := h.leaseOf("sess"); ok {
+		t.Fatal("сессия получила слот раньше второй batch-записи")
+	}
+}
+
+// TestBatchBeatsPriorityNine — «всегда выше ЛЮБЫХ сессий»: сессия с
+// наивысшим приоритетом (9) и ранним enqueued_at уступает слот batch-
+// записи — ключ класса стоит до ключа приоритета.
+func TestBatchBeatsPriorityNine(t *testing.T) {
+	h := newHarn(t, []ServerView{srv("a", 10, 1)})
+
+	now := h.clk.Now()
+	rec := store.SessionRecord{
+		SID: "hi", Name: "hi", Host: "host", HostIP: "127.0.0.1",
+		TmuxSession: "hi", PaneID: "p-hi", Profile: "qwen",
+		State: model.SessionQueued, StateChangedAt: now,
+		Class: model.ClassNormal, Priority: model.MaxPriority, CreatedAt: now,
+	}
+	if err := h.st.CreateSession(rec); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	h.idlePane("hi", "host")
+	h.enqueueAt("hi", model.ClassNormal, model.NoConstraint, model.QueueModeSubmit, false, now)
+
+	h.addAPISession("api:oc", "oc", model.SessionIdle)
+	h.advance(10 * time.Second)
+	h.enqueueAt("api:oc", model.ClassBatch, model.NoConstraint, model.QueueModeSubmit, true, h.clk.Now())
+	h.advance(3 * time.Second)
+
+	h.tick()
+	if l, ok := h.leaseOf("api:oc"); !ok || l.State != model.LeaseActive {
+		t.Fatalf("batch не получила слот (reason=%q)", h.queueReason("api:oc"))
+	}
+	if _, ok := h.leaseOf("hi"); ok {
+		t.Fatal("сессия с приоритетом 9 получила слот раньше batch")
+	}
+}

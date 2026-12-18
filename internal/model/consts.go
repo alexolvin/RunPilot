@@ -7,7 +7,8 @@ const (
 	ClassHigh   QueueClass = 1
 	ClassNormal QueueClass = 2
 	ClassLow    QueueClass = 3
-	// ClassBatch — безсессионные API-клиенты (ниже кодерных ходов).
+	// ClassBatch — безсессионные API-клиенты (всегда выше кодерных ходов:
+	// владелец 2026-12-18 — batch-запрос идёт к LLM без ожидания сессий).
 	ClassBatch QueueClass = 4
 )
 
