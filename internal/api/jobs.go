@@ -160,9 +160,11 @@ func (s *Server) handleJobCreate(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusInternalServerError, "STORE", err.Error())
 		return
 	}
-	// Ставим в очередь (проверки панели для JOB не выполняются).
+	// Ставим в очередь (проверки панели для JOB не выполняются). Mode —
+	// явно (submit): enqueueLocked выводит класс из приоритета только для
+	// пустой записи; явный уровень (вкл. realtime=0) сохраняется.
 	if err := s.sched.Enqueue(newSID, model.QueueEntry{
-		SID: newSID, Class: class, Constraint: c,
+		SID: newSID, Class: class, Constraint: c, Mode: model.QueueModeSubmit,
 	}, false); err != nil {
 		// Сессия создана; очередь не поставлена — 500, клиент увидит ошибку.
 		s.log.Error("api: jobs: enqueue: " + err.Error())

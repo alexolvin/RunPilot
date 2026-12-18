@@ -64,7 +64,7 @@ servers:
   - name: node-a
     priority: 100
     slots: 1
-    accept: [resume, high, normal, low]
+    accept: [realtime, high, normal, low]
     health_url: http://192.0.2.21:8004/health
     metrics_url: http://192.0.2.21:8004/metrics
     max_output_tokens: 16384
@@ -78,7 +78,7 @@ servers:
   - name: srv2
     priority: 50
     slots: 1
-    accept: [resume, high, normal, low]
+    accept: [realtime, high, normal, low]
     health_url: http://192.0.2.22:8004/health
     metrics_url: http://192.0.2.22:8004/metrics
     max_output_tokens: 16384

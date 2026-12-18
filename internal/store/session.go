@@ -33,7 +33,8 @@ type SessionRecord struct {
 	HoldReason       model.HoldReason
 	Class            model.QueueClass
 	// Priority — пользовательский приоритет сессии 1–9 (v0.3.12, 9 =
-	// наивысший); первичный ранг выдачи. 0 = запись старше миграции 031.
+	// наивысший); вторичный ранг выдачи внутри уровня класса (v0.3.63).
+	// 0 = запись старше миграции 031.
 	Priority         int
 	ConstraintKind   model.ConstraintKind
 	ConstraintServer string

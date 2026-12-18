@@ -776,7 +776,7 @@ func (s *Scheduler) sessionEvent(sess store.SessionRecord, ev model.SessionEvent
 		if _, err := s.st.QueueGet(sess.SID); err != nil {
 			_ = s.st.QueueUpsert(model.QueueEntry{
 				SID:        sess.SID,
-				Class:      model.ClassResume,
+				Class:      model.ClassRealtime,
 				EnqueuedAt: s.clk.Now(),
 				Constraint: model.Constraint{Kind: sess.ConstraintKind, Server: sess.ConstraintServer},
 				Mode:       model.QueueModeResume,

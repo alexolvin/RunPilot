@@ -576,7 +576,7 @@ export const T = {
     wUpKeyEnv: 'Переменная с API-ключом',
     wUpKeyEnvPh: 'VLLM_API_KEY',
     wAccept: 'Классы (accept)',
-    wAcceptHint: 'через запятую: resume, high, normal, low',
+    wAcceptHint: 'через запятую: realtime, high, normal, low',
     wModalities: 'Входные модальности',
     wModalitiesHint: 'устанавливается только по PASS медиа-проб',
     wAliases: 'Публичные имена модели',
@@ -855,10 +855,15 @@ export const T = {
       UNKNOWN: 'Экран не распознан',
     },
     classes: {
-      resume: 'Продолжение',
+      // v0.3.63: единая шкала уровней (по убыванию): realtime > high >
+      // normal > low > batch; resume — alias разбора realtime (старые
+      // accept-списки и REST-клиенты продолжают присылать «resume»).
+      realtime: 'Реалтайм',
       high: 'Высокий',
       normal: 'Обычный',
       low: 'Низкий',
+      batch: 'Фоновый',
+      resume: 'Продолжение',
     },
     servers: {
       UP: 'Доступен',

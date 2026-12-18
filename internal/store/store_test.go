@@ -41,9 +41,9 @@ func TestMigrateAndSchemaVersion(t *testing.T) {
 	// 026_api_client_allow_stream, 027_remove_terminal_settings,
 	// 028_unmanaged_ignore_session, 029_mask_secret_revisions,
 	// 030_node_settings, 031_session_settings, 032_api_client_allowed_models,
-	// 033_session_model.
-	if v != 33 {
-		t.Fatalf("schema_version = %d, ждём 33", v)
+	// 033_session_model, 034_class_realtime_rename.
+	if v != 34 {
+		t.Fatalf("schema_version = %d, ждём 34", v)
 	}
 	// Повторное открытие — идемпотентно.
 	if err := s.Close(); err != nil {
@@ -89,8 +89,8 @@ func TestOpenIdempotent(t *testing.T) {
 		t.Fatalf("повторное Open: %v", err)
 	}
 	defer func() { _ = s2.Close() }()
-	if v, _ := s2.SchemaVersion(); v != 33 {
-		t.Fatalf("schema_version после повторного Open = %d (хотим 33)", v)
+	if v, _ := s2.SchemaVersion(); v != 34 {
+		t.Fatalf("schema_version после повторного Open = %d (хотим 34)", v)
 	}
 }
 
@@ -188,10 +188,12 @@ func TestQueueWriteThenClose(t *testing.T) {
 	}
 }
 
-// TestQueueListBatchFirst — v0.3.62: порядок QueueList совпадает с
-// rankLess выдачи и рангом QueueView: класс BATCH — первый ключ сортировки
-// (выше priority и enqueued_at).
-func TestQueueListBatchFirst(t *testing.T) {
+// TestQueueListClassFirstOrder — v0.3.63: порядок QueueList совпадает с
+// rankLess выдачи и рангом QueueView: УРОВЕНЬ (class) — первый ключ
+// сортировки (realtime > high > normal > low > batch), затем priority DESC,
+// enqueued_at ASC, sid ASC. QueuePosition — те же ключи («N-я в очереди»
+// в /state). Обобщение v0.3.62 (batch выше сессий) на всю шкалу.
+func TestQueueListClassFirstOrder(t *testing.T) {
 	s, _ := openTest(t)
 	now := time.Date(2026, 9, 24, 10, 0, 0, 0, time.UTC)
 	// Сессии под записи очереди (FK queue_entry.sid → session).
@@ -202,13 +204,16 @@ func TestQueueListBatchFirst(t *testing.T) {
 			Class: model.ClassNormal, CreatedAt: now},
 		{SID: "api:oc", Name: "oc", Kind: model.KindAPI,
 			State: model.SessionIdle, StateChangedAt: now,
+			Class: model.ClassRealtime, CreatedAt: now},
+		{SID: "api:bg", Name: "bg", Kind: model.KindAPI,
+			State: model.SessionIdle, StateChangedAt: now,
 			Class: model.ClassBatch, CreatedAt: now},
 	} {
 		if err := s.CreateSession(rec); err != nil {
 			t.Fatal(err)
 		}
 	}
-	// Сессионная запись — ранняя, с наивысшим приоритетом (9).
+	// NORMAL — ранняя запись, наивысший приоритет (9).
 	if err := s.QueueUpsert(model.QueueEntry{
 		SID: "SESS1", Class: model.ClassNormal, Priority: model.MaxPriority,
 		EnqueuedAt: now, NotBefore: now, Constraint: model.NoConstraint,
@@ -216,24 +221,46 @@ func TestQueueListBatchFirst(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// Batch-запись — позднее (через час) и без приоритета.
+	// REALTIME — позднее (через час), без приоритета: уровень главнее
+	// приоритета и enqueued_at.
 	if err := s.QueueUpsert(model.QueueEntry{
-		SID: "api:oc", Class: model.ClassBatch,
+		SID: "api:oc", Class: model.ClassRealtime,
 		EnqueuedAt: now.Add(time.Hour), NotBefore: now.Add(time.Hour),
 		Constraint: model.NoConstraint, Mode: model.QueueModeSubmit,
 	}); err != nil {
 		t.Fatal(err)
 	}
+	// BATCH — ранняя, без приоритета: низший уровень шкалы.
+	if err := s.QueueUpsert(model.QueueEntry{
+		SID: "api:bg", Class: model.ClassBatch,
+		EnqueuedAt: now, NotBefore: now, Constraint: model.NoConstraint,
+		Mode: model.QueueModeSubmit,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"api:oc", "SESS1", "api:bg"}
 	entries, err := s.QueueList()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 2 {
-		t.Fatalf("QueueList: %d записей, хочу 2", len(entries))
+	if len(entries) != len(want) {
+		t.Fatalf("QueueList: %d записей, хочу %d", len(entries), len(want))
 	}
-	if entries[0].SID != "api:oc" || entries[1].SID != "SESS1" {
-		t.Fatalf("порядок: %s, %s — хочу api:oc, SESS1",
-			entries[0].SID, entries[1].SID)
+	for i, sid := range want {
+		if entries[i].SID != sid {
+			t.Fatalf("порядок: %s на позиции %d — хочу %s",
+				entries[i].SID, i+1, sid)
+		}
+	}
+	// QueuePosition — те же ключи (расхождение источников исключено).
+	for i, sid := range want {
+		pos, err := s.QueuePosition(sid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if pos != i+1 {
+			t.Fatalf("QueuePosition(%s) = %d, хочу %d", sid, pos, i+1)
+		}
 	}
 }
 

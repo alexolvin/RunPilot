@@ -65,7 +65,9 @@ func (s *Store) CreateApiClient(c ApiClient) (string, error) {
 	c.CreatedAt = now
 	c.UpdatedAt = now
 	if c.Class == 0 {
-		c.Class = model.ClassBatch
+		// v0.3.63: уровень по умолчанию — REALTIME (0, верх очереди,
+		// «без задержек»); batch — низший фоновый уровень (задаётся явно).
+		c.Class = model.ClassRealtime
 	}
 	if err := s.DoWrite(func(tx *sql.Tx) error {
 		_, err := tx.Exec(`

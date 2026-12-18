@@ -25,7 +25,7 @@ type leaseDecision struct {
 func classAndConstraint(sess store.SessionRecord) (model.QueueClass, model.Constraint) {
 	class := model.ClassHigh
 	if sess.State == model.SessionDetached {
-		class = model.ClassResume
+		class = model.ClassRealtime
 	}
 	return class, model.Constraint{
 		Kind:   sess.ConstraintKind,

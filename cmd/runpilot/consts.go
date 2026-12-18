@@ -33,6 +33,8 @@ const (
 	serveErrChanLen = 4
 	// queueClassLow — номер класса low (раздел 5).
 	queueClassLow = 3
+	// queueClassBatch — номер класса batch (v0.3.63: низший уровень шкалы).
+	queueClassBatch = 4
 	// plainDirMode/plainFileMode — режимы каталога/файла (readable).
 	plainDirMode  = 0o755
 	plainFileMode = 0o644

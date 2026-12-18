@@ -53,15 +53,18 @@ func nodeIDOf(s client.Session) string {
 	return s.Host + ":" + s.OsUser
 }
 
-// classStr — класс очереди по номеру (0..3).
+// classStr — класс очереди по номеру (0..4; v0.3.63 шкала по убыванию
+// realtime > high > normal > low > batch).
 func classStr(class int) string {
 	switch class {
 	case 0:
-		return "resume"
+		return "realtime"
 	case 1:
 		return "high"
 	case queueClassLow:
 		return "low"
+	case queueClassBatch:
+		return "batch"
 	default:
 		return "normal"
 	}

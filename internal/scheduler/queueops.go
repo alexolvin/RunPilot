@@ -59,8 +59,10 @@ func (s *Scheduler) enqueueLocked(target string, e model.QueueEntry, front bool)
 			e.Priority = model.DefaultPriority
 		}
 	}
-	// Пустая запись (не RESUME: у resume всегда Mode=resume) — класс
-	// выводится из приоритета.
+	// Пустая запись (класс и режим не заданы) — класс выводится из
+	// приоритета. v0.3.63: 0 = валидный realtime, поэтому явный уровень
+	// callers передают с Mode; PriorityToClass никогда не даёт 0.
+	// (Не RESUME: у resume всегда Mode=resume.)
 	if e.Class == 0 && e.Mode == "" {
 		e.Class = model.PriorityToClass(e.Priority)
 	}
@@ -302,6 +304,8 @@ func (s *Scheduler) Unhold(target string) error {
 		return fmt.Errorf("unhold: %s не в HOLD", target)
 	}
 	// v0.3.12: «Продолжить» — запросы снова в очереди с текущим приоритетом.
+	// v0.3.63: уровень — уровень сессии (первичный ключ ранга), не
+	// производный от приоритета.
 	now := s.clk.Now()
 	p := sess.Priority
 	if p == 0 {
@@ -309,7 +313,7 @@ func (s *Scheduler) Unhold(target string) error {
 	}
 	e := model.QueueEntry{
 		SID:        sess.SID,
-		Class:      model.PriorityToClass(p),
+		Class:      sess.Class,
 		Priority:   p,
 		EnqueuedAt: now,
 		NotBefore:  now,

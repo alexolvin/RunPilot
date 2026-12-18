@@ -249,7 +249,7 @@ func (s *Scheduler) requeueOrHold(sess store.SessionRecord, now time.Time) {
 	if attempts <= s.cfg.Scheduler.AutoRequeueMax {
 		entry := model.QueueEntry{
 			SID:         sess.SID,
-			Class:       model.ClassResume,
+			Class:       model.ClassRealtime,
 			EnqueuedAt:  now,
 			NotBefore:   now.Add(time.Duration(attempts) * s.resumeBackoff()),
 			Constraint:  model.Constraint{Kind: sess.ConstraintKind, Server: sess.ConstraintServer},
@@ -583,9 +583,13 @@ func (s *Scheduler) tickAutoEnqueue(now time.Time) {
 			continue
 		}
 		delete(s.autoSince, sess.SID)
+		// Mode задаётся явно (submit): enqueueLocked выводит класс из
+		// приоритета только для пустой записи; уровень сессии (вкл.
+		// realtime=0) сохраняется как задан.
 		if err := s.enqueueLocked(sess.SID, model.QueueEntry{
 			Class:      sess.Class,
 			Constraint: model.Constraint{Kind: sess.ConstraintKind, Server: sess.ConstraintServer},
+			Mode:       model.QueueModeSubmit,
 		}, false); err != nil {
 			s.log.Warn("autoenqueue: Enqueue ошибка", "sid", sess.SID, "err", err.Error())
 		}

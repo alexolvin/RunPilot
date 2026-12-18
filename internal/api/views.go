@@ -250,7 +250,11 @@ func (s *Server) handleEnqueue(w http.ResponseWriter, r *http.Request) {
 	} else if body.Prefer != "" {
 		cons = model.Constraint{Kind: model.ConstraintPrefer, Server: body.Prefer}
 	}
-	e := model.QueueEntry{Class: class, Constraint: cons, AfterSID: body.After}
+	// Mode задаётся явно (submit): enqueueLocked выводит класс из
+	// приоритета только для пустой записи; явный уровень (вкл. realtime=0)
+	// должен сохраниться.
+	e := model.QueueEntry{Class: class, Constraint: cons, AfterSID: body.After,
+		Mode: model.QueueModeSubmit}
 	if err := s.sched.Enqueue(r.PathValue("t"), e, body.Front); err != nil {
 		httpError(w, http.StatusBadRequest, "ENQUEUE", err.Error())
 		return
@@ -308,7 +312,8 @@ func (s *Server) handlePrio(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleSetPriority — POST /api/v1/sessions/{t}/priority {priority: 1–9}.
-// v0.3.12 п.2: пользовательский приоритет, первичный ранг выдачи.
+// v0.3.12 п.2: пользовательский приоритет; v0.3.63 — вторичный ранг
+// внутри уровня класса (класс выводится PriorityToClass, контракт 1–9).
 func (s *Server) handleSetPriority(w http.ResponseWriter, r *http.Request) {
 	if !s.schedOr503(w) {
 		return

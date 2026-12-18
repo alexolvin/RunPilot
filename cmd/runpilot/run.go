@@ -73,7 +73,7 @@ func newRunCmd() *cobra.Command {
 	cmd.Flags().StringVar(&agent, "agent", "qwen", "агент (только qwen)")
 	cmd.Flags().StringVar(&name, "name", "", "имя сессии (по умолчанию — имя каталога)")
 	cmd.Flags().StringVar(&dir, "dir", ".", "рабочий каталог")
-	cmd.Flags().StringVar(&prio, "prio", "normal", "класс очереди: resume|high|normal|low")
+	cmd.Flags().StringVar(&prio, "prio", "normal", "класс очереди: realtime|high|normal|low|batch")
 	cmd.Flags().StringVar(&pin, "pin", "", "привязка к серверу")
 	cmd.Flags().StringVar(&prefer, "prefer", "", "предпочтение сервера")
 	cmd.Flags().BoolVar(&autoEnqueue, "auto-enqueue", false, "автопостановка в очередь")

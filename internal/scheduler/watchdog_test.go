@@ -62,7 +62,7 @@ func TestWatchdogAllowedNoRepair(t *testing.T) {
 			// Очередь.
 			if tc.queue {
 				if err := h.st.QueueUpsert(model.QueueEntry{
-					SID: sid, Class: model.ClassResume,
+					SID: sid, Class: model.ClassRealtime,
 					EnqueuedAt: h.clk.Now(),
 					Mode:       model.QueueModeResume,
 				}); err != nil {
@@ -320,7 +320,7 @@ func TestWatchdogHoldWithLeaseAndQueue(t *testing.T) {
 	}
 	enq := h.clk.Now().Add(-time.Second)
 	if err := h.st.QueueUpsert(model.QueueEntry{
-		SID: sid, Class: model.ClassResume,
+		SID: sid, Class: model.ClassRealtime,
 		EnqueuedAt: enq, NotBefore: enq,
 		Mode: model.QueueModeResume,
 	}); err != nil {
@@ -525,8 +525,8 @@ func TestWatchdogAPIStuckPlanEntry(t *testing.T) {
 	if !ok {
 		t.Fatal("после ремонта: нет записи очереди")
 	}
-	if e.Mode != model.QueueModeResume || e.Class != model.ClassResume {
-		t.Fatalf("запись: mode=%q class=%q, хочу resume/resume", e.Mode, e.Class)
+	if e.Mode != model.QueueModeResume || e.Class != model.ClassRealtime {
+		t.Fatalf("запись: mode=%q class=%q, хочу resume/realtime", e.Mode, e.Class)
 	}
 	if _, ok := h.leaseOf(sid); ok {
 		t.Fatal("аренда появилась при ремонте")
@@ -576,7 +576,7 @@ func TestAPIPlanEntryGranted(t *testing.T) {
 	h := newHarn(t, []ServerView{srv("s", 10, 1)})
 	sid := "api:cherry"
 	h.addAPISession(sid, "Cherry-A", model.SessionQueued)
-	h.enqueue(sid, model.ClassResume, model.NoConstraint, model.QueueModeResume)
+	h.enqueue(sid, model.ClassRealtime, model.NoConstraint, model.QueueModeResume)
 
 	h.tick()
 

@@ -769,8 +769,10 @@ func (c *Config) Validate() error {
 		if len(s.Accept) == 0 {
 			problems = append(problems, s.Name+": accept пуст")
 		}
+		// v0.3.63: accept — имена уровней единой шкалы (realtime, high,
+		// normal, low, batch); «resume» — alias уровня realtime.
 		for _, a := range s.Accept {
-			if a != "resume" && a != "high" && a != "normal" && a != "low" {
+			if _, ok := model.QueueClassParse(a); !ok {
 				problems = append(problems, s.Name+": accept содержит "+a)
 			}
 		}

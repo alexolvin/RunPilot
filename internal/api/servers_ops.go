@@ -247,7 +247,7 @@ func (s *Server) evictExcessLeases(server string, maxSlots int) {
 		_ = s.store.SetSessionState(l.SID, model.SessionQueued, "", now)
 		_ = s.store.QueueUpsert(model.QueueEntry{
 			SID:        l.SID,
-			Class:      model.ClassResume,
+			Class:      model.ClassRealtime,
 			Priority:   sess.Priority,
 			EnqueuedAt: now,
 			Constraint: model.Constraint{Kind: sess.ConstraintKind, Server: sess.ConstraintServer},

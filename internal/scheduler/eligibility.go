@@ -10,12 +10,13 @@ import (
 )
 
 // eff — эффективный класс записи (раздел 5 ТЗ):
-// eff = max(HIGH, class − floor(wait / aging_sec)); RESUME старением
-// не достигается (не участвует в старении). BATCH: после per-client aging_sec
-// — приоритет кодерного хода (HIGH) на один выпуск.
+// eff = max(HIGH, class − floor(wait / aging_sec)); REALTIME старением
+// не достигается (не участвует в старении). BATCH (низший уровень с v0.3.63):
+// после per-client aging_sec eff-класс повышается до HIGH — влияет только
+// на accept-причины; порядок ранга задаёт уровень (rankLess), не eff.
 func (s *Scheduler) eff(e model.QueueEntry, now time.Time) model.QueueClass {
-	if e.Class == model.ClassResume {
-		return model.ClassResume
+	if e.Class == model.ClassRealtime {
+		return model.ClassRealtime
 	}
 	if e.Class == model.ClassBatch {
 		wait := now.Sub(e.EnqueuedAt)
@@ -59,16 +60,16 @@ func (s *Scheduler) apiAgingSec(sid string) int {
 	return c.AgingSec
 }
 
-// rankLess — ранг = (BATCH выше, priority DESC, enqueued_at ASC, SID ASC).
-// v0.3.12: приоритет 1–9 — первичный ключ (9 = наивысший); eff-класс
-// используется только для accept/eligibility/aging, а не для порядка.
+// rankLess — ранг = (class ASC, priority DESC, enqueued_at ASC, SID ASC).
+// v0.3.63 (владелец 2026-12-18): УРОВЕНЬ — первичный ключ ранга
+// (realtime > high > normal > low > batch); внутри уровня — priority DESC
+// (9 = наивысший), затем enqueued_at ASC, затем SID ASC. Обобщение правила
+// v0.3.62 (batch всегда выше сессий) на всю шкалу: batch — низший уровень.
 // Priority=0 (до миграции 031) трактуется как DefaultPriority.
-// v0.3.62 (владелец 2026-12-18): BATCH (API-шлюз) всегда выше любых
-// сессионных записей — ключ класса стоит до приоритета; внутри batch
-// порядок прежний (priority DESC → enqueued_at ASC).
+// eff-класс используется только для accept/eligibility/aging, а не для порядка.
 func (s *Scheduler) rankLess(a, b model.QueueEntry, now time.Time) bool {
-	if (a.Class == model.ClassBatch) != (b.Class == model.ClassBatch) {
-		return a.Class == model.ClassBatch
+	if a.Class != b.Class {
+		return a.Class < b.Class
 	}
 	pa, pb := a.Priority, b.Priority
 	if pa == 0 {
@@ -97,7 +98,8 @@ func (s *Scheduler) viewOf(name string) (ServerView, bool) {
 }
 
 // accepts — сервер принимает ли эффективный класс (servers[].accept).
-// BATCH (API-клиенты) принимается всеми серверами по умолчанию.
+// BATCH принимается всеми серверами по умолчанию (низший фоновый уровень;
+// «resume» в accept — alias уровня realtime, см. QueueClassParse).
 func accepts(v ServerView, c model.QueueClass) bool {
 	if c == model.ClassBatch {
 		return true

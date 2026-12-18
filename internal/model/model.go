@@ -177,8 +177,8 @@ type QueueClass int
 // String возвращает имя класса, как в TUI/API.
 func (c QueueClass) String() string {
 	switch c {
-	case ClassResume:
-		return "resume"
+	case ClassRealtime:
+		return "realtime"
 	case ClassHigh:
 		return "high"
 	case ClassNormal:
@@ -191,11 +191,13 @@ func (c QueueClass) String() string {
 	return "unknown"
 }
 
-// QueueClassParse разбирает имя класса.
+// QueueClassParse разбирает имя класса. "resume" — alias уровня "realtime"
+// (до переименования v0.3.63 верхний уровень назывался resume; старые
+// accept-списки, REST-клиенты и записи БД продолжают использовать это имя).
 func QueueClassParse(s string) (QueueClass, bool) {
 	switch s {
-	case "resume":
-		return ClassResume, true
+	case "realtime", "resume":
+		return ClassRealtime, true
 	case "high":
 		return ClassHigh, true
 	case "normal":
@@ -350,7 +352,8 @@ type QueueEntry struct {
 	SID              string
 	Class            QueueClass
 	// Priority — пользовательский приоритет сессии 1–9 (v0.3.12, 9 =
-	// наивысший). ПЕРВИЧНЫЙ ранг выдачи; Class — от PriorityToClass.
+	// наивысший). ВТОРИЧНЫЙ ранг выдачи внутри уровня класса (v0.3.63:
+	// уровень — первичный ключ); класс по умолчанию — от PriorityToClass.
 	Priority         int
 	EnqueuedAt       time.Time
 	NotBefore        time.Time

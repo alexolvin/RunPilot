@@ -71,12 +71,17 @@ func paneLabels() []Enum {
 	}
 }
 
+// classLabels — подписи уровней очереди (v0.3.63: единая шкала по
+// убыванию realtime > high > normal > low > batch). resume — alias
+// разбора realtime (старые accept-списки), оставлен для фолбэка.
 func classLabels() []Enum {
 	return []Enum{
-		{Code: "resume", Label: "Продолжение"},
+		{Code: "realtime", Label: "Реалтайм"},
 		{Code: "high", Label: "Высокий"},
 		{Code: "normal", Label: "Обычный"},
 		{Code: "low", Label: "Низкий"},
+		{Code: "batch", Label: "Фоновый"},
+		{Code: "resume", Label: "Продолжение"},
 	}
 }
 

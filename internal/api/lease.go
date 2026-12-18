@@ -61,7 +61,7 @@ func (s *Server) handleLeaseRelease(w http.ResponseWriter, r *http.Request) {
 				if _, qerr := s.store.QueueGet(req.SID); qerr != nil {
 					_ = s.store.QueueUpsert(model.QueueEntry{
 						SID:        req.SID,
-						Class:      model.ClassResume,
+						Class:      model.ClassRealtime,
 						EnqueuedAt: now,
 						Constraint: model.Constraint{Kind: sess.ConstraintKind, Server: sess.ConstraintServer},
 						Mode:       model.QueueModeResume,

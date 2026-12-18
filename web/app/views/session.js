@@ -10,7 +10,7 @@ import { html } from '../html.js';
 import { useState, useEffect } from 'preact/hooks';
 import { useStore, actions } from '../store.js';
 import { navigate, goBack } from '../router.js';
-import { W6, PRIORITY, DELETE_AFTER_CLOSE_MS } from '../constants.js';
+import { W6, CLASSES, DELETE_AFTER_CLOSE_MS } from '../constants.js';
 import { T } from '../i18n/index.js';
 import { sessionStateLabel, whyText, fmtTime } from '../labels.js';
 import { stateColorVar } from '../state-style.js';
@@ -102,9 +102,11 @@ function paneCaptureWarn(pane) {
   return pane.state === 'UNKNOWN';
 }
 
-// п.2: смена приоритета через API.
-function setPriority(sid, p) {
-  post(`/api/v1/sessions/${encodeURIComponent(sid)}/priority`, { priority: p })
+// v0.3.63: смена уровня через API (POST /prio {class}) — дропдаун тех же
+// 5 уровней, что у карточки API-клиента (владелец 2026-12-18: уровень —
+// первичный ключ ранга; слайдер «Приоритет» 1–9 заменён дропдауном).
+function setClass(sid, c) {
+  post(`/api/v1/sessions/${encodeURIComponent(sid)}/prio`, { class: c })
     .then((r) => {
       if (!r.ok) {
         const d = r.data || {};
@@ -396,13 +398,8 @@ export function SessionPage() {
 
         <dl class="sc-dl">
           <div><dt>${T.session.priority}</dt><dd>
-            <div class="slider-row">
-              <input type="range" class="slider"
-                min=${String(PRIORITY.min)} max=${String(PRIORITY.max)}
-                value=${String(sess.priority || PRIORITY.def)}
-                onInput=${(e) => setPriority(sid, Number(e.target.value))} />
-              <span class="slider-value mono">${sess.priority || PRIORITY.def}</span>
-            </div>
+            <${OptionsDropdown} options=${CLASSES} selected=${CLASSES[sess.class] || 'normal'}
+              onSelect=${(v) => setClass(sid, v)} />
           </dd></div>
           <div><dt>${T.session.serverPick}</dt><dd>
             <${ServerDropdown} servers=${s.servers || []}

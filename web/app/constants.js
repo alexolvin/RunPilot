@@ -82,12 +82,20 @@ export const W6 = {
 // Число серверных цветов (tokens.css: --server-1..--server-5).
 export const SERVER_COLORS = 5;
 
-// v0.3.12: приоритет сессии 1–9 (9 = наивысший).
+// v0.3.12: приоритет сессии 1–9 (9 = наивысший); v0.3.63 — вторичный ранг
+// выдачи внутри уровня класса (первичный ключ — уровень, CLASSES).
 export const PRIORITY = {
   min: 1,
   max: 9,
   def: 5,
 };
+
+// v0.3.63: единая шкала уровней очереди — по убыванию (владелец
+// 2026-12-18): realtime > high > normal > low > batch. Один источник для
+// дропдауна уровня карточки API-клиента и дропдауна уровня страницы
+// сессии (однообразие выбора и ранжирования); порядок совпадает с
+// model.QueueClass (ClassRealtime=0 … ClassBatch=4).
+export const CLASSES = ['realtime', 'high', 'normal', 'low', 'batch'];
 
 // API-сессия: дебаунс автосохранения настроек (мс).
 export const API_SAVE_DEBOUNCE_MS = 600;

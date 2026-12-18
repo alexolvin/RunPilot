@@ -168,7 +168,7 @@ func (s *Scheduler) watchdogRepair(sess store.SessionRecord, c combo, now time.T
 		}
 		entry := model.QueueEntry{
 			SID:        sess.SID,
-			Class:      model.ClassResume,
+			Class:      model.ClassRealtime,
 			EnqueuedAt: now,
 			Constraint: model.Constraint{Kind: sess.ConstraintKind, Server: sess.ConstraintServer},
 			Mode:       mode,

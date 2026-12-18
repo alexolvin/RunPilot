@@ -47,7 +47,11 @@ func (e *apiExecutor) Address(_ context.Context, t string) (string, string, erro
 // --- Очередь / сессии (→ планировщик) ---
 
 func (e *apiExecutor) Enqueue(_ context.Context, sid string, c model.QueueClass, cons model.Constraint, after string, front bool) (command.Outcome, error) {
-	eq := model.QueueEntry{SID: sid, Class: c, Constraint: cons, AfterSID: after}
+	// Mode задаётся явно (submit): enqueueLocked выводит класс из
+	// приоритета только для пустой записи; явный уровень (вкл. realtime=0)
+	// должен сохраниться.
+	eq := model.QueueEntry{SID: sid, Class: c, Constraint: cons, AfterSID: after,
+		Mode: model.QueueModeSubmit}
 	if err := e.s.sched.Enqueue(sid, eq, front); err != nil {
 		return outErr("ENQUEUE", err.Error()), nil
 	}

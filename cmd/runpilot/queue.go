@@ -45,7 +45,7 @@ func newQueueCmds() []*cobra.Command {
 				return postTarget(c, t, "enqueue", body)
 			},
 		}
-		cmd.Flags().StringVar(&class, "class", "", "класс: resume|high|normal|low")
+		cmd.Flags().StringVar(&class, "class", "", "класс: realtime|high|normal|low|batch")
 		cmd.Flags().StringVar(&pin, "pin", "", "привязка к серверу")
 		cmd.Flags().StringVar(&prefer, "prefer", "", "предпочтение сервера")
 		cmd.Flags().StringVar(&after, "after", "", "поставить после записи")
@@ -102,7 +102,7 @@ func newQueueCmds() []*cobra.Command {
 		var paneID string
 		cmd := &cobra.Command{
 			Use:   "prio <t> <class>",
-			Short: "Сменить класс очереди: resume|high|normal|low",
+			Short: "Сменить класс очереди: realtime|high|normal|low|batch",
 			Args:  cobra.ExactArgs(twoArgs),
 			RunE: func(cmd *cobra.Command, args []string) error {
 				c := newAPIClient()

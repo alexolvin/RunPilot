@@ -169,17 +169,19 @@ func (s *Store) QueueSetHeldRequest(sid string, held bool, mode model.QueueMode)
 }
 
 // QueuePosition — позиция записи в очереди (1 = первая): число записей с
-// более высоким приоритетом либо тем же приоритетом и не более поздним
-// enqueued_at (v0.3.12: приоритет 1–9 — первичный ранг, 9 = наивысший).
+// более высоким рангом (v0.3.63: уровень — первичный ключ, затем priority
+// DESC 9 = наивысший, затем enqueued_at ASC, затем sid ASC — тот же порядок,
+// что rankLess выдачи и QueueList).
 func (s *Store) QueuePosition(sid string) (int, error) {
 	var pos int
 	err := s.db.QueryRow(`
 SELECT 1 + (
 	SELECT COUNT(*) FROM queue_entry q
 	WHERE q.sid <> ?
-	  AND (q.priority > m.priority
-	       OR (q.priority = m.priority AND q.enqueued_at < m.enqueued_at)
-	       OR (q.priority = m.priority AND q.enqueued_at = m.enqueued_at AND q.sid < m.sid)))
+	  AND (q.class < m.class
+	       OR (q.class = m.class AND q.priority > m.priority)
+	       OR (q.class = m.class AND q.priority = m.priority AND q.enqueued_at < m.enqueued_at)
+	       OR (q.class = m.class AND q.priority = m.priority AND q.enqueued_at = m.enqueued_at AND q.sid < m.sid)))
 FROM queue_entry m WHERE m.sid = ?`, sid, sid).Scan(&pos)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, ErrNotFound
@@ -191,17 +193,16 @@ FROM queue_entry m WHERE m.sid = ?`, sid, sid).Scan(&pos)
 }
 
 // QueueList — все записи по порядку очереди (для /state и TUI, Э5).
-// v0.3.12: первичный ключ сортировки — priority DESC (9 = первая).
-// v0.3.62: класс BATCH — первый ключ сортировки (выше priority и
-// enqueued_at) — тот же порядок, что rankLess выдачи и ранг QueueView
+// v0.3.63: УРОВЕНЬ (class ASC: realtime > high > normal > low > batch) —
+// первый ключ сортировки, затем priority DESC (9 = первая), enqueued_at ASC,
+// sid ASC — тот же порядок, что rankLess выдачи и ранг QueueView
 // («N-я в очереди» в /state должен совпадать с экраном «Очередь»).
 func (s *Store) QueueList() ([]model.QueueEntry, error) {
-	rows, err := s.db.Query(fmt.Sprintf(`
+	rows, err := s.db.Query(`
 SELECT sid, class, priority, enqueued_at, not_before, constraint_kind, constraint_server,
 	after_sid, mode, held_request, ineligible_reason, ineligible_since, attempts, held_since
 FROM queue_entry
-ORDER BY CASE WHEN class = %d THEN 0 ELSE 1 END,
-	priority DESC, enqueued_at ASC, sid ASC`, int(model.ClassBatch)))
+ORDER BY class ASC, priority DESC, enqueued_at ASC, sid ASC`)
 	if err != nil {
 		return nil, fmt.Errorf("queue_list: %w", err)
 	}

@@ -65,7 +65,7 @@ func newExecCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&o.name, "name", "", "имя задания (по умолчанию job-<sid>)")
 	cmd.Flags().StringVar(&o.dir, "dir", ".", "рабочий каталог")
-	cmd.Flags().StringVar(&o.prio, "prio", "normal", "класс очереди: resume|high|normal|low")
+	cmd.Flags().StringVar(&o.prio, "prio", "normal", "класс очереди: realtime|high|normal|low|batch")
 	cmd.Flags().StringVar(&o.pin, "pin", "", "привязка к серверу")
 	cmd.Flags().StringVar(&o.prefer, "prefer", "", "предпочтение сервера")
 	cmd.Flags().IntVar(&o.waitMax, "wait-max", 0, "макс. ожидание слота, сек (0 = jobs.wait_max_default_sec)")

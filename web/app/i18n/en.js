@@ -575,7 +575,7 @@ export const T = {
     wUpKeyEnv: 'API key env variable',
     wUpKeyEnvPh: 'VLLM_API_KEY',
     wAccept: 'Classes (accept)',
-    wAcceptHint: 'comma-separated: resume, high, normal, low',
+    wAcceptHint: 'comma-separated: realtime, high, normal, low',
     wModalities: 'Input modalities',
     wModalitiesHint: 'set only by PASS media probes',
     wAliases: 'Public model names',
@@ -853,10 +853,14 @@ export const T = {
       UNKNOWN: 'Screen not recognized',
     },
     classes: {
-      resume: 'Resume',
+      // v0.3.63: unified level scale (descending): realtime > high >
+      // normal > low > batch; resume is a parse alias of realtime.
+      realtime: 'Realtime',
       high: 'High',
       normal: 'Normal',
       low: 'Low',
+      batch: 'Background',
+      resume: 'Resume',
     },
     servers: {
       UP: 'Available',

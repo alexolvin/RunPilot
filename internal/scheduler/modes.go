@@ -227,7 +227,7 @@ func (s *Scheduler) RequeueHoldEmergency() int {
 		}
 		entry := model.QueueEntry{
 			SID:         sess.SID,
-			Class:       model.ClassResume,
+			Class:       model.ClassRealtime,
 			EnqueuedAt:  now,
 			NotBefore:   now,
 			Constraint:  model.Constraint{Kind: sess.ConstraintKind, Server: sess.ConstraintServer},

@@ -133,7 +133,9 @@ func Run(ctx context.Context, p *Parsed, ex Executor) (Outcome, error) {
 		if e != nil {
 			return err("BAD_TARGET", e.Error()), nil
 		}
-		var cls model.QueueClass
+		// v0.3.63: класс без аргумента — NORMAL (однообразие с REST и
+		// jobs); явный уровень (вкл. realtime) сохраняется как задан.
+		cls := model.ClassNormal
 		cons := model.NoConstraint
 		after := ""
 		front := false

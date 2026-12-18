@@ -11,7 +11,7 @@ import { html } from '../html.js';
 import { useState, useEffect, useRef } from 'preact/hooks';
 import { useStore, actions } from '../store.js';
 import { navigate, goBack } from '../router.js';
-import { W6, API_PREFIX, API_SAVE_DEBOUNCE_MS } from '../constants.js';
+import { W6, API_PREFIX, API_SAVE_DEBOUNCE_MS, CLASSES } from '../constants.js';
 import { T } from '../i18n/index.js';
 import { sessionStateLabel } from '../labels.js';
 import { stateColorVar } from '../state-style.js';
@@ -23,10 +23,8 @@ import { OptionsDropdown } from '../components/options-dropdown.js';
 import { EmptyState } from '../components/empty-state.js';
 import { Dialog } from '../components/dialog.js';
 
-// CLASSES — допустимые классы очереди (model.QueueClass), по возрастанию
-// значимости (владелец 2026-12-11): batch — фоновые API-клиенты, наивысший —
-// resume.
-const CLASSES = ['batch', 'low', 'normal', 'high', 'resume'];
+// CLASSES — единая шкала уровней очереди (constants.js; v0.3.63:
+// realtime > high > normal > low > batch — по убыванию).
 
 // modelsList — строка «a, b» → массив имён моделей (пустые отбрасываются).
 const modelsList = (v) => (v || '').split(',').map((x) => x.trim()).filter(Boolean);
@@ -58,7 +56,9 @@ export function ApiSessionPage() {
           setClient(r.data);
           setLoadErr('');
           setForm({
-            class: r.data.class || 'batch',
+            // v0.3.63: дефолт уровня API-клиента — realtime (верх шкалы);
+            // batch — низший (фоновый) уровень, задаётся явно.
+            class: r.data.class || 'realtime',
             // v0.3.15 задача 3: единый выбор сервера — храним одно значение
             // (пустая строка = «Авто»); PATCH отправляет массив из него.
             allowed_servers: (r.data.allowed_servers || [])[0] || '',

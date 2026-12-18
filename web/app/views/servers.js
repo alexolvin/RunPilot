@@ -317,7 +317,7 @@ function serverPatchBody(v) {
 
 const EMPTY_WIZARD = {
   name: '', priority: '10', slots: '1', health: '', metrics: '',
-  upUrl: '', model: '', keyEnv: '', accept: 'resume,high,normal,low',
+  upUrl: '', model: '', keyEnv: '', accept: 'realtime,high,normal,low',
   modalities: '', aliases: '', gpuPowerLimit: '',
 };
 

@@ -416,11 +416,11 @@ func TestS6ResumeBackoff(t *testing.T) {
 	notBefore := h.clk.Now().Add(2 * backoff) // attempts=2
 	h.addSession("H", "H", "host", model.SessionQueued, model.ClassHigh, model.NoConstraint)
 	h.idlePane("H", "host")
-	h.addSession("R", "R", "host", model.SessionQueued, model.ClassResume, model.NoConstraint)
+	h.addSession("R", "R", "host", model.SessionQueued, model.ClassRealtime, model.NoConstraint)
 	h.idlePane("R", "host")
 	// R: RESUME, not_before = now + 2*backoff.
-	h.enqueueAt("R", model.ClassResume, model.NoConstraint, model.QueueModeResume, false, h.clk.Now())
-	_ = h.st.QueueUpsert(model.QueueEntry{SID: "R", Class: model.ClassResume,
+	h.enqueueAt("R", model.ClassRealtime, model.NoConstraint, model.QueueModeResume, false, h.clk.Now())
+	_ = h.st.QueueUpsert(model.QueueEntry{SID: "R", Class: model.ClassRealtime,
 		EnqueuedAt: h.clk.Now(), NotBefore: notBefore, Mode: model.QueueModeResume})
 	h.enqueue("H", model.ClassHigh, model.NoConstraint, model.QueueModeSubmit)
 	h.advance(3 * time.Second)
@@ -866,14 +866,17 @@ func TestAutoEnqueueFlow(t *testing.T) {
 	}
 }
 
-// --- v0.3.62: BATCH (API-шлюз) всегда выше сессионных записей ---
+// --- v0.3.62/v0.3.63: API-шлюз (realtime) всегда выше сессионных записей ---
 
-// TestBatchRankAboveSessions — владелец 2026-12-18: приоритет API-шлюза
-// (batch) всегда выше любых сессий и не зависит от enqueued_at. Сессионная
-// запись поставлена РАНЬШЕ batch-записей — слот получает batch; после
-// освобождения слота — следующая batch-запись (FIFO между клиентами),
-// сессия — последняя. QueueView (ранги) показывает тот же порядок.
-func TestBatchRankAboveSessions(t *testing.T) {
+// TestRealtimeRankAboveSessions — владелец 2026-12-18: запрос API-шлюза
+// идёт к LLM без ожидания сессий. v0.3.62 это обеспечивал класс BATCH
+// (верхний ключ ранга); v0.3.63: уровень API-клиента по умолчанию —
+// REALTIME (верх единой шкалы realtime > high > normal > low > batch),
+// batch — низший (фоновый). Сессионная запись поставлена РАНЬШЕ — слот
+// получает realtime-запись; после освобождения слота — следующая
+// realtime-запись (FIFO между клиентов); сессия — раньше batch-записи.
+// QueueView (ранги) показывает тот же порядок.
+func TestRealtimeRankAboveSessions(t *testing.T) {
 	h := newHarn(t, []ServerView{srv("a", 10, 1)})
 
 	// Сессионная запись — самая ранняя (enqueued_at T0).
@@ -881,55 +884,68 @@ func TestBatchRankAboveSessions(t *testing.T) {
 	h.idlePane("sess", "host")
 	h.enqueueAt("sess", model.ClassNormal, model.NoConstraint, model.QueueModeSubmit, false, h.clk.Now())
 
-	// Две batch-записи API-клиентов — позже (held; псевдо-сессии IDLE —
+	// Две realtime-записи API-клиентов — позже (held; псевдо-сессии IDLE —
 	// форма записи holdAPIPass, как прод api:openclaw).
 	h.addAPISession("api:oc1", "oc1", model.SessionIdle)
 	h.addAPISession("api:oc2", "oc2", model.SessionIdle)
 	h.advance(10 * time.Second)
-	h.enqueueAt("api:oc1", model.ClassBatch, model.NoConstraint, model.QueueModeSubmit, true, h.clk.Now())
-	h.enqueueAt("api:oc2", model.ClassBatch, model.NoConstraint, model.QueueModeSubmit, true, h.clk.Now().Add(time.Second))
+	h.enqueueAt("api:oc1", model.ClassRealtime, model.NoConstraint, model.QueueModeSubmit, true, h.clk.Now())
+	h.enqueueAt("api:oc2", model.ClassRealtime, model.NoConstraint, model.QueueModeSubmit, true, h.clk.Now().Add(time.Second))
+
+	// Batch-запись (низший уровень шкалы) — ранняя: ниже сессии и realtime.
+	h.addSession("bg", "bg", "host", model.SessionQueued, model.ClassBatch, model.NoConstraint)
+	h.enqueueAt("bg", model.ClassBatch, model.NoConstraint, model.QueueModeSubmit, false, h.clk.Now())
 
 	// Стабильность панели сессии (dispatch_stable_sec=2).
 	h.advance(3 * time.Second)
 
-	// Ранги: batch выше сессии; между собой batch — по enqueued_at.
+	// Ранги: realtime выше сессии; сессия выше batch; между собой
+	// realtime — по enqueued_at.
 	view := h.sch.QueueView()
-	if len(view) != 3 {
-		t.Fatalf("QueueView: %d записей, хочу 3", len(view))
+	if len(view) != 4 {
+		t.Fatalf("QueueView: %d записей, хочу 4", len(view))
 	}
-	if view[0].SID != "api:oc1" || view[1].SID != "api:oc2" || view[2].SID != "sess" {
-		t.Fatalf("QueueView: порядок %s/%s/%s, хочу api:oc1/api:oc2/sess",
-			view[0].SID, view[1].SID, view[2].SID)
+	want := []string{"api:oc1", "api:oc2", "sess", "bg"}
+	for i, sid := range want {
+		if view[i].SID != sid {
+			t.Fatalf("QueueView: %s на позиции %d — хочу %s (порядок %s/%s/%s/%s)",
+				view[i].SID, i+1, sid,
+				view[0].SID, view[1].SID, view[2].SID, view[3].SID)
+		}
 	}
 
-	// Выдача: слот получает ранняя batch-запись.
+	// Выдача: слот получает ранняя realtime-запись.
 	h.tick()
 	if l, ok := h.leaseOf("api:oc1"); !ok || l.State != model.LeaseActive {
-		t.Fatalf("batch-запись не получила слот (reason=%q)", h.queueReason("api:oc1"))
+		t.Fatalf("realtime-запись не получила слот (reason=%q)", h.queueReason("api:oc1"))
 	}
 	if _, ok := h.leaseOf("api:oc2"); ok {
-		t.Fatal("вторая batch-запись получила слот вместо первой")
+		t.Fatal("вторая realtime-запись получила слот вместо первой")
 	}
 	if _, ok := h.leaseOf("sess"); ok {
-		t.Fatal("сессия получила слот раньше batch")
+		t.Fatal("сессия получила слот раньше realtime")
 	}
 
-	// Освободили слот — получает следующая batch-запись (FIFO), не сессия.
+	// Освободили слот — получает следующая realtime-запись (FIFO), не сессия.
 	_ = h.st.LeaseRelease("api:oc1", model.ReleaseTurnDone, h.clk.Now())
 	h.advance(3 * time.Second)
 	h.tick()
 	if l, ok := h.leaseOf("api:oc2"); !ok || l.State != model.LeaseActive {
-		t.Fatalf("вторая batch-запись не получила слот (reason=%q)", h.queueReason("api:oc2"))
+		t.Fatalf("вторая realtime-запись не получила слот (reason=%q)", h.queueReason("api:oc2"))
 	}
 	if _, ok := h.leaseOf("sess"); ok {
-		t.Fatal("сессия получила слот раньше второй batch-записи")
+		t.Fatal("сессия получила слот раньше второй realtime-записи")
+	}
+	if _, ok := h.leaseOf("bg"); ok {
+		t.Fatal("batch-запись (низший уровень) получила слот раньше сессии")
 	}
 }
 
-// TestBatchBeatsPriorityNine — «всегда выше ЛЮБЫХ сессий»: сессия с
-// наивысшим приоритетом (9) и ранним enqueued_at уступает слот batch-
-// записи — ключ класса стоит до ключа приоритета.
-func TestBatchBeatsPriorityNine(t *testing.T) {
+// TestRealtimeBeatsPriorityNine — «всегда выше ЛЮБЫХ сессий»: сессия с
+// наивысшим приоритетом (9) и ранним enqueued_at уступает слот
+// realtime-записи API-шлюза — уровень (первичный ключ ранга, v0.3.63)
+// стоит до приоритета (вторичный ключ внутри уровня).
+func TestRealtimeBeatsPriorityNine(t *testing.T) {
 	h := newHarn(t, []ServerView{srv("a", 10, 1)})
 
 	now := h.clk.Now()
@@ -947,14 +963,14 @@ func TestBatchBeatsPriorityNine(t *testing.T) {
 
 	h.addAPISession("api:oc", "oc", model.SessionIdle)
 	h.advance(10 * time.Second)
-	h.enqueueAt("api:oc", model.ClassBatch, model.NoConstraint, model.QueueModeSubmit, true, h.clk.Now())
+	h.enqueueAt("api:oc", model.ClassRealtime, model.NoConstraint, model.QueueModeSubmit, true, h.clk.Now())
 	h.advance(3 * time.Second)
 
 	h.tick()
 	if l, ok := h.leaseOf("api:oc"); !ok || l.State != model.LeaseActive {
-		t.Fatalf("batch не получила слот (reason=%q)", h.queueReason("api:oc"))
+		t.Fatalf("realtime-запись не получила слот (reason=%q)", h.queueReason("api:oc"))
 	}
 	if _, ok := h.leaseOf("hi"); ok {
-		t.Fatal("сессия с приоритетом 9 получила слот раньше batch")
+		t.Fatal("сессия с приоритетом 9 получила слот раньше realtime-записи")
 	}
 }
