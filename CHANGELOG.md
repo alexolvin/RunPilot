@@ -3,6 +3,16 @@
 Формат: [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версии: semver (vMAJOR.MINOR.PATCH), источник — git-тег.
 
+## [v0.3.61] — 2026-12-18
+
+### Исправлено
+- Пустой сегмент пути — `400 BAD_REQUEST` с исходным путём в `detail`
+  (нашёл мост: `GET /api/v1/sessions//peek?n=15` при не переданном `sid`).
+  `http.ServeMux` канонизировал `//` в `/`, запрос попадал на соседний
+  маршрут (`PATCH|DELETE /api/v1/sessions/{t}`) и отвечал `405 Method Not
+  Allowed` без указания причины. Middleware — в `Server.Routes()`, значит
+  и на API-слушателе, и на веб-слушателе; одинарный слэш не затронут.
+
 ## [v0.3.60] — 2026-12-17
 
 ### Добавлено

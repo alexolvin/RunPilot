@@ -462,6 +462,24 @@ func (s *Server) SetServerDrain(fn func(name string, on bool) error) { s.serverD
 // SetProfile — профиль qwen (W6 spawn: окружение/команда агента).
 func (s *Server) SetProfile(p *profiles.Qwen) { s.prof = p }
 
+// emptyPathSegment — внятный отказ при пустом сегменте пути (v0.3.61):
+// клиент не передал параметр («GET /api/v1/sessions//peek?n=15»). ServeMux
+// канонизирует «//» в «/», и такой запрос уходит на соседний маршрут
+// (/api/v1/sessions/peek → PATCH|DELETE /api/v1/sessions/{t}) — внешний
+// клиент получал 405 Method Not Allowed без указания причины. Отказ
+// выдаётся до канонизации, поэтому «параметр пуст» и «sid == peek»
+// различимы.
+func (s *Server) emptyPathSegment(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "//") {
+			httpError(w, http.StatusBadRequest, "BAD_REQUEST",
+				"пустой сегмент пути (параметр не передан): "+r.URL.Path)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // Routes — все операторские/данные маршруты /api/v1/* БЕЗ аутентификации и
 // БЕЗ канала узла (v2 раздел 15.1: веб-слушатель монтирует те же
 // обработчики, что и API-слушатель, с cookie-аутентификацией).
@@ -599,7 +617,9 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/v1/unmanaged/hide", s.handleUnmanagedHide)
 	mux.HandleFunc("POST /api/v1/unmanaged/unhide", s.handleUnmanagedUnhide)
 	mux.HandleFunc("DELETE /api/v1/sessions/{sid}", s.handleSessionDelete)
-	return mux
+	// v0.3.61: пустой сегмент пути — 400 с причиной, а не канонизация
+	// ServeMux («//» → «/») с последующим 405 на соседнем маршруте.
+	return s.emptyPathSegment(mux)
 }
 
 // EnrollHandler — /enroll/<token>/… (14.2): токен в пути — аутентификация.
@@ -636,7 +656,10 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/v1/jobs/{sid}/finish", s.jobsAuth(http.HandlerFunc(s.handleJobFinish)))
 	mux.Handle("POST /api/v1/jobs/{sid}/exec_pgid", s.jobsAuth(http.HandlerFunc(s.handleJobExecPGID)))
 	mux.Handle("/api/v1/", s.auth(s.idempotent(s.Routes())))
-	return mux
+	// Страж — и на внешнем mux: ServeMux чистит путь до маршрутизации,
+	// поэтому вложенный Routes() «//» уже не видит — внешний отдал бы
+	// 307 на очищенный путь, и причина потерялась бы.
+	return s.emptyPathSegment(mux)
 }
 
 // authFailType — тип токена для лога отказа авторизации (W11 доп-3, п.4):

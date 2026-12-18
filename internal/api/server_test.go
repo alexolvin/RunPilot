@@ -532,3 +532,40 @@ func TestRunNonExistentNode(t *testing.T) {
 		t.Fatalf("run host=ghost:osuser: %d %v, хочу 503 NO_NODE", status, m)
 	}
 }
+
+// v0.3.61: пустой сегмент пути (клиент не передал параметр) — 400 с путём
+// в detail. До этого ServeMux канонизировал «//» в «/» и запрос попадал на
+// соседний маршрут (GET /api/v1/sessions/peek → PATCH|DELETE /sessions/{t})
+// — внешний клиент моста видел 405 Method Not Allowed без причины.
+func TestEmptyPathSegmentGivesReason(t *testing.T) {
+	ts, _, _ := testServer(t)
+
+	// http.Get следует за редиректами: до правки здесь был 307 → 405.
+	resp, err := http.Get(ts.URL + "/api/v1/sessions//peek?n=15")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("код = %d, хочу 400", resp.StatusCode)
+	}
+	var body map[string]string
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	if body["code"] != "BAD_REQUEST" ||
+		!strings.Contains(body["detail"], "/api/v1/sessions//peek") {
+		t.Fatalf("тело = %v, хочу BAD_REQUEST с исходным путём в detail", body)
+	}
+
+	// Одинарный слэш — поведение не изменилось: GET на /sessions/{t} не
+	// зарегистрирован (маршрут только PATCH|DELETE) → 405.
+	resp2, err := http.Get(ts.URL + "/api/v1/sessions/peek")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp2.Body.Close()
+	if resp2.StatusCode != http.StatusMethodNotAllowed {
+		t.Fatalf("код = %d, хочу 405 (маршрут {t} без GET)", resp2.StatusCode)
+	}
+}
