@@ -524,7 +524,10 @@ func (s *Scheduler) NodeDrain(host string, on bool) {
 // координатора (до Start). Вызывается после LoadMode/RecoverFromCrash (активных
 // аренд нет — serverDownLocked от DRAINING безопасен):
 //   - пауза планировщика — s.paused (meta) + событие в журнал;
-//   - drain/pause сервера — через applyServerState (шлюз SetState → журнал);
+//   - drain сервера — через applyServerState (шлюз SetState → журнал);
+//   - пауза сервера (v0.3.64) — в списке pause: применяет монитор
+//     (health-автомат должен встать в PAUSED — прилипающее состояние),
+//     вызывающий — см. serve.go;
 //   - drain узла — NodeDrain (→ журнал).
 // Возвращает списки восстановленных (для лога).
 func (s *Scheduler) RestoreOperatorStates(applyServerState func(name string, st model.ServerState)) (drain, pause, nodes []string) {
@@ -540,6 +543,10 @@ func (s *Scheduler) RestoreOperatorStates(applyServerState func(name string, st 
 			applyServerState(name, model.ServerDraining)
 		}
 	}
+	// v0.3.64: только список — применит монитор (см. документацию метода
+	// и serve.go): gw.Servers().SetState без health.SetPaused оставило бы
+	// автомат в UP, и первая же неудачная проба уронила бы сервер в DOWN.
+	pause, _ = s.st.OperatorStates(store.OperatorStateServerPaused)
 	nodes, _ = s.st.OperatorStates(store.OperatorStateNodeDrain)
 	for _, host := range nodes {
 		s.NodeDrain(host, true)

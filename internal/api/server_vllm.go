@@ -20,6 +20,7 @@ import (
 	"runpilot/internal/config"
 	"runpilot/internal/model"
 	"runpilot/internal/proto"
+	"runpilot/internal/store"
 )
 
 
@@ -168,11 +169,24 @@ func (s *Server) serverVllmControl(w http.ResponseWriter, r *http.Request) {
 // pauseServer — v0.3.60: состояние PAUSED/UP через монитор (команды
 // оператора vllm stop/start/switch). Монитор не подключён (тесты, ранний
 // старт координатора) — no-op.
+// v0.3.64: применённая пауза переживает рестарт координатора
+// (operator_state server_paused; восстановление — monitor.Pause при
+// старте, serve.go). Из DRAINING/SLEEPING Pause — no-op (операторский
+// drain важнее): запись не создаётся.
 func (s *Server) pauseServer(name string, on bool) {
 	if s.mon == nil {
 		return
 	}
-	s.mon.Pause(name, on)
+	st, ok := s.mon.Pause(name, on)
+	if !ok {
+		return
+	}
+	if (on && st != model.ServerPaused) || (!on && st == model.ServerPaused) {
+		return
+	}
+	if err := s.store.SetOperatorState(name, store.OperatorStateServerPaused, on); err != nil {
+		s.log.Warn("api: пауза сервера не сохранена", "server", name, "err", err)
+	}
 }
 
 // restoreDrain — снять drain, выставленный switch'ем, при отказе узла:

@@ -304,13 +304,22 @@ func newServeCmd() *cobra.Command {
 				return st.SetOperatorState(name, store.OperatorStateServerDrain, on)
 			})
 			// п.1: восстановить операторские состояния (drain сервера,
-			// drain узла, пауза планировщика) из БД. После LoadMode/Recover
-			// (активных аренд нет) и до Start.
-			if d, _, n := sch.RestoreOperatorStates(func(name string, stt model.ServerState) {
+			// drain узла, пауза планировщика, пауза сервера) из БД. После
+			// LoadMode/Recover (активных аренд нет) и до Start.
+			d, paused, n := sch.RestoreOperatorStates(func(name string, stt model.ServerState) {
 				gw.Servers().SetState(name, stt)
-			}); len(d)+len(n) > 0 {
+			})
+			// v0.3.64: пауза сервера применяется через монитор — health-
+			// автомат должен встать в PAUSED (прилипающее состояние:
+			// пробы его не меняют), иначе первая же неудачная проба уронит
+			// сервер в DOWN и TG снова начнёт напоминать о «DOWN» у
+			// оператора, который сам поставил сервер на паузу.
+			for _, name := range paused {
+				mon.Pause(name, true)
+			}
+			if len(d)+len(paused)+len(n) > 0 {
 				log.Info("serve: восстановлены операторские состояния: server-drain "+strconv.Itoa(len(d))+
-					", node-drain "+strconv.Itoa(len(n)))
+					", server-paused "+strconv.Itoa(len(paused))+", node-drain "+strconv.Itoa(len(n)))
 			}
 
 			var (

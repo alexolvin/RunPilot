@@ -583,6 +583,12 @@ func TestServerVllmStopPausesServer(t *testing.T) {
 	if sink.last != "PAUSED" {
 		t.Fatalf("состояние = %q, хочу PAUSED", sink.last)
 	}
+	// v0.3.64: применённая пауза сохранена (operator_state) — переживёт
+	// рестарт координатора.
+	if paused, err := st.OperatorStates(store.OperatorStateServerPaused); err != nil ||
+		len(paused) != 1 || paused[0] != "srv-vl" {
+		t.Fatalf("operator_state server_paused = %v (err=%v), хочу [srv-vl]", paused, err)
+	}
 	code, m = doJSON(t, http.MethodPost, ts.URL+"/api/v1/servers/srv-vl/vllm",
 		map[string]any{"action": "start", "profile": "p1"})
 	if code != http.StatusOK {
@@ -593,5 +599,10 @@ func TestServerVllmStopPausesServer(t *testing.T) {
 	}
 	if sink.last != "UP" {
 		t.Fatalf("состояние = %q, хочу UP", sink.last)
+	}
+	// v0.3.64: start снял паузу — операторское состояние удалено.
+	if paused, err := st.OperatorStates(store.OperatorStateServerPaused); err != nil ||
+		len(paused) != 0 {
+		t.Fatalf("operator_state server_paused после start = %v (err=%v), хочу пусто", paused, err)
 	}
 }

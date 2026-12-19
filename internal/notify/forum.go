@@ -236,7 +236,10 @@ func (f *Forum) resolveFromEvent(ev model.Event, now time.Time) {
 		}
 		// UP или OVERLOADED (v0.3.59): узел ожил — тема «недоступен»
 		// разрешается; OVERLOADED сам по себе алерт не шлёт.
-		if s, _ := p["state"].(string); name != "" && (s == "UP" || s == "OVERLOADED") {
+		// v0.3.64: PAUSED — модель остановлена оператором: сервер не
+		// «DOWN», тема разрешается и напоминания прекращаются.
+		if s, _ := p["state"].(string); name != "" &&
+			(s == "UP" || s == "OVERLOADED" || s == "PAUSED") {
 			f.resolve("SERVER_DOWN|" + name, now)
 			f.resolve("SLEEPING_WAIT|" + name, now)
 		}
