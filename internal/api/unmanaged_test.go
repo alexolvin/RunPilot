@@ -417,6 +417,193 @@ func TestUnmanagedHideUnhide(t *testing.T) {
 	}
 }
 
+// dialFakeNode — WS-узел, зарегистрированный hello-ом; responder вызывается
+// на каждое входящее сообщение (capture/ответ — на усмотрение теста).
+func dialFakeNode(t *testing.T, ts *httptest.Server, host string, responder func(proto.Msg) proto.Msg) *websocket.Conn {
+	t.Helper()
+	dialer := websocket.Dialer{}
+	conn, _, err := dialer.Dial(wsURL(ts.URL), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	hello := proto.New(proto.KindHello)
+	hello.Host, hello.HostIP = host, "127.0.0.1"
+	if err := conn.WriteJSON(hello); err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		for {
+			var m proto.Msg
+			if err := conn.ReadJSON(&m); err != nil {
+				return
+			}
+			reply := responder(m)
+			if reply.CmdID == "" {
+				continue
+			}
+			reply.Type = proto.KindReply
+			if err := conn.WriteJSON(reply); err != nil {
+				return
+			}
+		}
+	}()
+	return conn
+}
+
+// TestTmuxKillEndpoint — v0.3.65: «Завершить tmux-сессию на узле»
+// (POST /api/v1/tmux/kill). Имя занято tmux-сессией без кодера (контекста у
+// диалога нет) — координатор шлёт kill_session БЕЗ pane_id (по имени), узел
+// отвечает KILLED → 200 {result:"KILLED"}.
+func TestTmuxKillEndpoint(t *testing.T) {
+	ts, _, _, hub := unmanagedTestServer(t)
+	gotKill := make(chan proto.Msg, 4)
+	dialFakeNode(t, ts, "h1", func(m proto.Msg) proto.Msg {
+		if m.Type != proto.KindKillSession {
+			return proto.Msg{}
+		}
+		gotKill <- m
+		reply := proto.New(proto.KindReply)
+		reply.CmdID, reply.Result, reply.Detail = m.CmdID, proto.ResKilled, m.TmuxSession
+		return reply
+	})
+	waitNode(t, hub, "h1")
+	body, _ := json.Marshal(map[string]string{"host": "h1", "name": "OlvinLab"})
+	resp, err := http.Post(ts.URL+"/api/v1/tmux/kill", "application/json", bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var out struct {
+		Result string `json:"result"`
+		Detail string `json:"detail"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusOK || out.Result != "KILLED" || out.Detail != "OlvinLab" {
+		t.Fatalf("tmux/kill: %d %+v, хочу 200 {KILLED, OlvinLab}", resp.StatusCode, out)
+	}
+	select {
+	case km := <-gotKill:
+		if km.PaneID != "" {
+			t.Errorf("kill_session ушёл с pane_id=%q — нужен kill по имени tmux-сессии", km.PaneID)
+		}
+		if km.TmuxSession != "OlvinLab" {
+			t.Errorf("kill_session TmuxSession=%q, хочу OlvinLab", km.TmuxSession)
+		}
+	default:
+		t.Fatal("узел не получил KindKillSession")
+	}
+}
+
+// TestTmuxKillNoNode — узел не подключён → 503 NODE.
+func TestTmuxKillNoNode(t *testing.T) {
+	ts, _, _, _ := unmanagedTestServer(t)
+	status, m := doJSON(t, "POST", ts.URL+"/api/v1/tmux/kill",
+		map[string]string{"host": "ghost", "name": "X"})
+	if status != http.StatusServiceUnavailable || m["code"] != "NODE" {
+		t.Fatalf("tmux/kill ghost: %d %v, хочу 503 NODE", status, m)
+	}
+}
+
+// TestTmuxKillBadRequest — host/name обязательны → 400 BAD_REQUEST.
+func TestTmuxKillBadRequest(t *testing.T) {
+	ts, _, _, _ := unmanagedTestServer(t)
+	status, m := doJSON(t, "POST", ts.URL+"/api/v1/tmux/kill", map[string]string{"host": "h1"})
+	if status != http.StatusBadRequest || m["code"] != "BAD_REQUEST" {
+		t.Fatalf("tmux/kill без name: %d %v, хочу 400 BAD_REQUEST", status, m)
+	}
+}
+
+// TestReleaseOrphanPanes — v0.3.65: сессия GONE (node_lost по таймауту узла),
+// а tmux-панель выжила и всё ещё помечена @runpilot_sid → координатор снимает
+// метку (release_pane). Иначе панель-сирота невидима и в управляемых (сессия
+// GONE), и в «Вне runpilot» (метка есть), и блокирует одноимённый спавн.
+// Панель с живой сессией не тронута; панель с удалённой retention-записью —
+// тоже сирота.
+func TestReleaseOrphanPanes(t *testing.T) {
+	ts, st, srv, hub := unmanagedTestServer(t)
+	gotRelease := make(chan string, 8)
+	dialFakeNode(t, ts, "h1", func(m proto.Msg) proto.Msg {
+		if m.Type != proto.KindReleasePane {
+			return proto.Msg{}
+		}
+		gotRelease <- m.PaneID
+		reply := proto.New(proto.KindReply)
+		reply.CmdID, reply.Result = m.CmdID, proto.ResSent
+		return reply
+	})
+	waitNode(t, hub, "h1")
+	seedSession(t, st, "GONE1", "orphan", "h1", model.SessionIdle)
+	if err := st.SetSessionState("GONE1", model.SessionGone, "", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	seedSession(t, st, "LIVE1", "live", "h1", model.SessionIdle)
+	srv.applyPanes("h1", []proto.Pane{
+		{PaneID: "%7", SID: "GONE1", State: "UNKNOWN"},
+		{PaneID: "%8", SID: "LIVE1", State: "IDLE"},
+		{PaneID: "%9", SID: "DELETED", State: "UNKNOWN"}, // запись удалена retention
+	})
+	// Сироты %7 и %9 → release_pane (порядок — по списку панелей); %8 — нет.
+	for _, want := range []string{"%7", "%9"} {
+		select {
+		case got := <-gotRelease:
+			if got != want {
+				t.Fatalf("release_pane ушёл на %q, хочу %q", got, want)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("release_pane для %q не пришёл узлу", want)
+		}
+	}
+	select {
+	case got := <-gotRelease:
+		t.Fatalf("лишний release_pane: %q (живая сессия не сирота)", got)
+	case <-time.After(300 * time.Millisecond):
+	}
+}
+
+// TestCmdCloseGoneSurvivedPane — v0.3.65: «Закрыть» GONE-сессию (node_lost) с
+// выжившей панелью — панель убита (до правки CmdClose выходил рано и панель
+// оставалась сиротой, блокируя одноимённый спавн).
+func TestCmdCloseGoneSurvivedPane(t *testing.T) {
+	ts, st, srv, hub := unmanagedTestServer(t)
+	killed := make(chan proto.Msg, 4)
+	dialFakeNode(t, ts, "h1", func(m proto.Msg) proto.Msg {
+		if m.Type != proto.KindKillSession {
+			return proto.Msg{}
+		}
+		killed <- m
+		reply := proto.New(proto.KindReply)
+		reply.CmdID, reply.Result, reply.Detail = m.CmdID, proto.ResKilled, m.PaneID
+		return reply
+	})
+	waitNode(t, hub, "h1")
+	seedSession(t, st, "CL3", "close3", "h1", model.SessionIdle)
+	if err := st.SetSessionState("CL3", model.SessionGone, "", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	hub.SetPane("h1", proto.Pane{PaneID: "%70", SID: "CL3", State: "UNKNOWN"})
+	out, err := srv.newExecutor().Close(context.Background(), "CL3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Code != "OK" {
+		t.Fatalf("Close GONE с панелью: %+v, хочу OK", out)
+	}
+	select {
+	case km := <-killed:
+		if km.PaneID != "%70" || km.SID != "CL3" {
+			t.Errorf("kill_session: pane=%q sid=%q, хочу %%70/CL3", km.PaneID, km.SID)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("узел не получил kill_session для GONE-сессии с панелью")
+	}
+	if _, ok := hub.PaneBySID("CL3"); ok {
+		t.Fatal("снимок панели остался после close")
+	}
+}
+
 // TestUnmanagedKill — «Завершить»: узел шлёт KindKillCoderPane → KILLED.
 func TestUnmanagedKill(t *testing.T) {
 	ts, _, _, hub := unmanagedTestServer(t)

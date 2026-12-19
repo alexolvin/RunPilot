@@ -252,6 +252,43 @@ func (s *Server) handleSpawn(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// handleTmuxKill — POST /api/v1/tmux/kill {host, name}: «Завершить tmux-сессию
+// на узле» из диалога «Сессия уже существует» (v0.3.65). Имя занято tmux-
+// сессией без кодера (панель-сирота: сессия RunPilot завершена по таймауту
+// узла, метка снята — в списке «Вне runpilot» панели нет, контекста у
+// диалога нет). Узел убивает tmux-сессию по имени (kill_session без pane_id);
+// сессии нет — GONE (нечего убивать). Диалог после успеха повторяет спавн.
+func (s *Server) handleTmuxKill(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		Host string `json:"host"`
+		Name string `json:"name"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&b); err != nil || b.Host == "" || b.Name == "" {
+		httpError(w, http.StatusBadRequest, "BAD_REQUEST", "host и name обязательны")
+		return
+	}
+	if _, ok := s.hub.Node(b.Host); !ok {
+		httpError(w, http.StatusServiceUnavailable, "NODE", "узел не подключён")
+		return
+	}
+	m := proto.New(proto.KindKillSession)
+	m.TmuxSession = b.Name // PaneID пуст — kill_session по имени (v0.3.65)
+	rep, err := s.dispatchToNodeTimeout(r.Context(), b.Host, m, nodeCmdTimeout)
+	if err != nil {
+		httpError(w, http.StatusBadGateway, "NODE_UNAVAILABLE", err.Error())
+		return
+	}
+	switch rep.Result {
+	case proto.ResKilled:
+		s.log.Info("api: tmux/kill: сессия узла завершена", "node", b.Host, "tmux", b.Name)
+		writeJSON(w, map[string]string{"result": "KILLED", "detail": rep.Detail})
+	case proto.ResPaneGone:
+		writeJSON(w, map[string]string{"result": "GONE"})
+	default:
+		httpError(w, http.StatusBadGateway, rep.Result, rep.Detail)
+	}
+}
+
 // handleNameCheck — GET /api/v1/sessions/name-check?name= (автодополнение).
 func (s *Server) handleNameCheck(w http.ResponseWriter, r *http.Request) {
 	name := r.URL.Query().Get("name")

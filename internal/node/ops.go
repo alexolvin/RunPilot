@@ -387,7 +387,27 @@ func (n *Node) respawn(ctx context.Context, socket string, m proto.Msg) (*Reply,
 // Принадлежность сверяет verifyPane (SID + имя tmux-сессии) — чужую сессию
 // не трогаем. Сбой kill-session — честный KILL_FAILED (не PANE_GONE):
 // координатор не засчитает удаление как успех.
+//
+// v0.3.65: kill по ИМЕНИ tmux-сессии (PaneID пуст) — диалог «Сессия уже
+// существует»: мешающая сессия может быть без @runpilot_sid (панель-сирота
+// после release_pane) и по pane_id не находиться. Сокет — опросом настроенных
+// сокетов; сессии нет ни на одном → PANE_GONE (нечего убивать — координатор
+// засчитывает как успех).
 func (n *Node) killSession(ctx context.Context, m proto.Msg) (*Reply, error) {
+	if m.PaneID == "" {
+		for _, socket := range n.cfg.Node.TmuxSockets {
+			if _, err := n.ex.Output(ctx, "tmux",
+				tmuxArgs(socket, "has-session", "-t", "="+m.TmuxSession)...); err != nil {
+				continue
+			}
+			if _, err := n.ex.Output(ctx, "tmux",
+				tmuxArgs(socket, "kill-session", "-t", "="+m.TmuxSession)...); err != nil {
+				return &Reply{CmdID: m.CmdID, Result: ResKillFailed, Detail: err.Error()}, nil
+			}
+			return &Reply{CmdID: m.CmdID, Result: proto.ResKilled, Detail: m.TmuxSession}, nil
+		}
+		return &Reply{CmdID: m.CmdID, Result: ResPaneGone}, nil
+	}
 	socket, info, found := n.findKillPane(ctx, m)
 	if !found {
 		return &Reply{CmdID: m.CmdID, Result: ResPaneGone}, nil

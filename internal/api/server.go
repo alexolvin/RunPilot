@@ -496,6 +496,9 @@ func (s *Server) Routes() http.Handler {
 	// v2 (W6, 13.2): новая сессия из веба + проверка имени.
 	mux.HandleFunc("POST /api/v1/sessions/spawn", s.handleSpawn)
 	mux.HandleFunc("GET /api/v1/sessions/name-check", s.handleNameCheck)
+	// v0.3.65: «Завершить tmux-сессию на узле» — из диалога «Сессия уже
+	// существует», когда имя занято tmux-сессией без кодера (контекста нет).
+	mux.HandleFunc("POST /api/v1/tmux/kill", s.handleTmuxKill)
 	mux.HandleFunc("GET /api/v1/state", s.handleState)
 	mux.HandleFunc("GET /api/v1/sessions", s.handleSessions)
 	mux.HandleFunc("GET /api/v1/sessions/{sid}/why", s.handleWhy)
@@ -1398,6 +1401,7 @@ func (s *Server) applyPanes(nodeID string, panes []proto.Pane) {
 		}
 	}
 	s.reconcilePanesWithStore(nodeID, panes)
+	s.releaseOrphanPanes(nodeID, panes)
 }
 
 // reconcilePanesWithStore — полная сверка с БД: сессия (PANE, не GONE)
@@ -1432,6 +1436,54 @@ func (s *Server) reconcilePanesWithStore(nodeID string, panes []proto.Pane) {
 		s.log.Warn("api: node: сверка с БД: панели не найдены → GONE",
 			"node", nodeID, "count", gone)
 	}
+}
+
+// releaseOrphanPanes — v0.3.65: сессия GONE (или удалена retention), а панель
+// узла ещё помечена @runpilot_sid. Так возникает после node_lost: узел
+// отсутствовал ≥ node_lost_gone_sec — координатор завершил сессии («узел
+// evidently перезагружен, панели мертвы»), но tmux-панели выжили (инцидент
+// владельца 2026-12-18: vzu5-big). Метка остаётся вечно — панель невидима и
+// в управляемых (сессия GONE), и в «Вне runpilot» (метка есть), и блокирует
+// спавн одноимённой сессии (TMUX_SESSION_EXISTS без контекста). Снимаем
+// метку (release_pane, 5.4): панель с живым кодером переходит в «Вне
+// runpilot» (принимается), панель без кодера просто перестаёт быть сиротой
+// (узел пошлёт pane_gone — снимок снят). Диспетчим асинхронно: метка снята —
+// в следующем полном списке панели уже нет, повтор не нужен; сбой — повтор
+// в следующем цикле (идемпотентно).
+func (s *Server) releaseOrphanPanes(nodeID string, panes []proto.Pane) {
+	var orphans []proto.Pane
+	for _, p := range panes {
+		if p.SID == "" {
+			continue
+		}
+		rec, err := s.store.GetSession(p.SID)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			continue // сбой БД — не решаем, что метка сиротская
+		}
+		if err == nil && rec.State != model.SessionGone {
+			continue // сессия жива — метка на месте
+		}
+		orphans = append(orphans, p)
+	}
+	if len(orphans) == 0 {
+		return
+	}
+	go func() {
+		for _, p := range orphans {
+			m := proto.New(proto.KindReleasePane)
+			m.PaneID = p.PaneID
+			ctx, cancel := context.WithTimeout(context.Background(), nodeCmdTimeout)
+			_, err := s.hub.DispatchToNode(ctx, nodeID, m)
+			cancel()
+			if err != nil {
+				s.log.Warn("api: release_pane: сиротская метка не снята",
+					"node", nodeID, "pane", p.PaneID, "err", err.Error())
+				continue
+			}
+			s.log.Info("api: release_pane: сиротская метка снята (сессия GONE)",
+				"node", nodeID, "pane", p.PaneID, "sid", p.SID)
+		}
+	}()
 }
 
 // onPaneCaptureFailed — узел сообщил о capture_failed (N подряд): координатор

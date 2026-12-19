@@ -485,6 +485,50 @@ func TestKillSession(t *testing.T) {
 	}
 }
 
+// TestKillSessionByName — v0.3.65: kill по имени tmux-сессии (PaneID пуст):
+// has-session находит сокет → kill-session → KILLED. Диалог «Сессия уже
+// существует» убивает мешающую сессию без панели-метки.
+func TestKillSessionByName(t *testing.T) {
+	ex := &fakeExec{}
+	ex.respond = func(name string, args ...string) (string, error) {
+		if strings.Contains(strings.Join(args, " "), "has-session") {
+			return "", nil // сессия есть
+		}
+		return "", nil
+	}
+	n := newTestNode(t, ex)
+	m := proto.New(proto.KindKillSession)
+	m.CmdID = "c1"
+	m.TmuxSession = "OlvinLab"
+	rep, _ := n.Handle(context.Background(), m)
+	if rep.Result != proto.ResKilled || rep.Detail != "OlvinLab" {
+		t.Fatalf("Result=%q Detail=%q, хочу KILLED/OlvinLab", rep.Result, rep.Detail)
+	}
+	if !ex.callContains("kill-session", "OlvinLab") {
+		t.Error("kill-session не вызван с именем сессии")
+	}
+}
+
+// TestKillSessionByNameNotFound — сессии нет ни на одном сокете → PANE_GONE
+// (нечего убивать; координатор засчитывает как успех).
+func TestKillSessionByNameNotFound(t *testing.T) {
+	ex := &fakeExec{}
+	ex.respond = func(name string, args ...string) (string, error) {
+		return "", errors.New("no session")
+	}
+	n := newTestNode(t, ex)
+	m := proto.New(proto.KindKillSession)
+	m.CmdID = "c1"
+	m.TmuxSession = "ghost"
+	rep, _ := n.Handle(context.Background(), m)
+	if rep.Result != ResPaneGone {
+		t.Fatalf("Result=%q, хочу PANE_GONE", rep.Result)
+	}
+	if ex.callContains("kill-session", "ghost") {
+		t.Error("kill-session вызван без has-session-попадания")
+	}
+}
+
 // TestKillSessionSIDMismatch — координатор несёт SID, а панель принадлежит
 // другой сессии (tmux-рестарт, %0 повторно выдана): узел отказывается убивать.
 func TestKillSessionSIDMismatch(t *testing.T) {

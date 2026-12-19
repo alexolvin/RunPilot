@@ -8,6 +8,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 	"unicode/utf8"
@@ -16,6 +17,7 @@ import (
 	"runpilot/internal/launchcmd"
 	"runpilot/internal/model"
 	"runpilot/internal/proto"
+	"runpilot/internal/store"
 )
 
 // operatorKey — ключ контекста с идентификатором оператора (ставит эндпоинт).
@@ -109,33 +111,49 @@ func (s *Server) CmdApprove(ctx context.Context, sid, option string) (command.Ou
 // CmdClose — закрытие сессии (5.4): owned-сессия → kill tmux-сессии на узле,
 // затем GONE. Панели в hub нет (потерянная: координатор перезапускался) —
 // GONE без операции узла.
+//
+// v0.3.65: GONE-сессия (или запись, удалённая retention) с выжившей панелью
+// — «Закрыть» обязано завершить и панель: node_lost завершает сессию по
+// таймауту узла, а tmux-панель выживает и блокирует одноимённый спавн.
 func (s *Server) CmdClose(ctx context.Context, sid string) (command.Outcome, error) {
 	rec, err := s.store.GetSession(sid)
-	if err != nil {
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return command.Outcome{Code: "NOT_FOUND", Text: "сессия не найдена"}, nil
 	}
-	if rec.State == model.SessionGone {
-		return command.Outcome{Code: "OK", Text: "сессия уже закрыта"}, nil
+	if out, handled := s.killPaneOfSID(ctx, sid); handled {
+		return out, nil
 	}
-	if p, ok := s.hub.PaneBySID(sid); ok {
-		key := model.PaneKeyOf(p.Host, p.Pane.PaneID)
-		m := proto.New(proto.KindKillSession)
-		m.PaneID, m.SID, m.TmuxSession = p.Pane.PaneID, sid, p.Pane.Session
-		cctx, cancel := context.WithTimeout(ctx, nodeCmdTimeout)
-		defer cancel()
-		reply, err := s.hub.Dispatch(cctx, key, m)
-		if err != nil {
-			return command.Outcome{Code: "DISPATCH", Text: err.Error()}, nil
-		}
-		switch reply.Result {
-		case proto.ResKilled, proto.ResPaneGone:
-			s.hub.DropPane(key)
-			s.sched.PaneGone(key, sid)
-			return command.Outcome{Code: "OK", Text: "закрыта: " + reply.Detail}, nil
-		default:
-			return command.Outcome{Code: reply.Result, Text: "не удалось закрыть: " + reply.Detail}, nil
-		}
+	if err == nil && rec.State != model.SessionGone {
+		// Живая сессия без панели (потерянная) — GONE без операции узла.
+		s.sched.PaneGone(model.PaneKey{}, sid)
+		return command.Outcome{Code: "OK", Text: "закрыта (панель отсутствовала)"}, nil
 	}
-	s.sched.PaneGone(model.PaneKey{}, sid)
-	return command.Outcome{Code: "OK", Text: "закрыта (панель отсутствовала)"}, nil
+	return command.Outcome{Code: "OK", Text: "сессия уже закрыта"}, nil
+}
+
+// killPaneOfSID — kill_session на узле для панели сессии sid (5.4): панель
+// есть в hub → убита tmux-сессия, снимок снят. handled=false — панели в hub
+// нет (решает вызывающий: GONE или PaneGone).
+func (s *Server) killPaneOfSID(ctx context.Context, sid string) (command.Outcome, bool) {
+	p, ok := s.hub.PaneBySID(sid)
+	if !ok {
+		return command.Outcome{}, false
+	}
+	key := model.PaneKeyOf(p.Host, p.Pane.PaneID)
+	m := proto.New(proto.KindKillSession)
+	m.PaneID, m.SID, m.TmuxSession = p.Pane.PaneID, sid, p.Pane.Session
+	cctx, cancel := context.WithTimeout(ctx, nodeCmdTimeout)
+	defer cancel()
+	reply, err := s.hub.Dispatch(cctx, key, m)
+	if err != nil {
+		return command.Outcome{Code: "DISPATCH", Text: err.Error()}, true
+	}
+	switch reply.Result {
+	case proto.ResKilled, proto.ResPaneGone:
+		s.hub.DropPane(key)
+		s.sched.PaneGone(key, sid)
+		return command.Outcome{Code: "OK", Text: "закрыта: " + reply.Detail}, true
+	default:
+		return command.Outcome{Code: reply.Result, Text: "не удалось закрыть: " + reply.Detail}, true
+	}
 }
