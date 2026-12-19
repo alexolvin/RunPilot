@@ -486,6 +486,9 @@ func (n *Node) coderInPane(ctx context.Context, socket, paneID string) bool {
 // штатный выход кодера, контекст разговора теряется (вебо предупреждает);
 // 3) ожидание выхода (таймаут → принудительно); 4) respawn-pane -k с
 // окружением профиля + @runpilot_sid.
+//
+// v0.3.66: UNKNOWN без кодера в панели (bash-обёртка — кодер завершился) —
+// шаги 2–3 пропускаются (выходить не к кому), сразу шаг 4.
 func (n *Node) adopt(ctx context.Context, m proto.Msg) (*Reply, error) {
 	socket, ok := n.socketFor(m.PaneID)
 	if !ok {
@@ -503,25 +506,32 @@ func (n *Node) adopt(ctx context.Context, m proto.Msg) (*Reply, error) {
 	if err != nil {
 		return &Reply{CmdID: m.CmdID, Result: ResPaneGone}, nil
 	}
-	if st != detect.Idle {
+	// v0.3.66: кодера в панели нет — bash-обёртка после завершения кодера
+	// (инцидент владельца 2026-12-18: vzu5-big %7 OlvinLab). Выходить
+	// не к кому: шаги quit/submit/ожидание пропускаются, сразу respawn.
+	// BUSY/PROMPT/WAIT_UI по-прежнему не прерываются (guard ТЗ).
+	noCoder := st == detect.Unknown && !n.coderInPane(ctx, socket, m.PaneID)
+	if st != detect.Idle && !noCoder {
 		return &Reply{CmdID: m.CmdID, Result: proto.ResNotIdle, Detail: st.String()}, nil
 	}
-	// Штатный выход кодера: quit_text (побайто) + submit-клавиша профиля.
-	if _, err := n.ex.Output(ctx, "tmux", tmuxArgs(socket, "send-keys", "-t", m.PaneID, "-l", n.prof.QuitText)...); err != nil {
-		return &Reply{CmdID: m.CmdID, Result: "ADOPT_FAILED", Detail: "send-keys: " + err.Error()}, nil
-	}
-	if _, err := n.ex.Output(ctx, "tmux", tmuxArgs(socket, "send-keys", "-t", m.PaneID, n.prof.SubmitKeys)...); err != nil {
-		return &Reply{CmdID: m.CmdID, Result: "ADOPT_FAILED", Detail: "submit: " + err.Error()}, nil
-	}
-	deadline := n.clk.Now().Add(adoptQuitWait)
-	for n.clk.Now().Before(deadline) {
-		if !n.coderInPane(ctx, socket, m.PaneID) {
-			break
+	if !noCoder {
+		// Штатный выход кодера: quit_text (побайто) + submit-клавиша профиля.
+		if _, err := n.ex.Output(ctx, "tmux", tmuxArgs(socket, "send-keys", "-t", m.PaneID, "-l", n.prof.QuitText)...); err != nil {
+			return &Reply{CmdID: m.CmdID, Result: "ADOPT_FAILED", Detail: "send-keys: " + err.Error()}, nil
 		}
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-time.After(adoptPoll):
+		if _, err := n.ex.Output(ctx, "tmux", tmuxArgs(socket, "send-keys", "-t", m.PaneID, n.prof.SubmitKeys)...); err != nil {
+			return &Reply{CmdID: m.CmdID, Result: "ADOPT_FAILED", Detail: "submit: " + err.Error()}, nil
+		}
+		deadline := n.clk.Now().Add(adoptQuitWait)
+		for n.clk.Now().Before(deadline) {
+			if !n.coderInPane(ctx, socket, m.PaneID) {
+				break
+			}
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(adoptPoll):
+			}
 		}
 	}
 	// Перезапуск панели с окружением профиля (та же механика, что respawn).

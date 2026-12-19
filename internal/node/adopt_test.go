@@ -99,6 +99,43 @@ func TestAdoptNotIdle(t *testing.T) {
 	}
 }
 
+// TestAdoptNoCoderRespawns — v0.3.66: UNKNOWN и кодера в панели нет
+// (bash-обёртка — кодер завершился) → штатный выход пропускается, панель
+// сразу пересоздаётся (respawn-pane -k + @runpilot_sid) → ADOPTED.
+// Сценарий владельца 2026-12-19: «Подключить к RunPilot» для %7 OlvinLab
+// на vzu5-big — до правки adopt отдавал NOT_IDLE «UNKNOWN».
+func TestAdoptNoCoderRespawns(t *testing.T) {
+	const paneID = "%34"
+	psOut := "1\t0\t0\t999999\t/sbin/init\n4243\t1\t1000\t50\tbash\n"
+	paneOut := paneLine("OlvinLab", paneID, 4243, "bash", 0, "", "", "~/proj")
+	bashScreen := "user@vzu5-big:~/OlvinLab$\n"
+	ex := &fakeExec{respond: scanRespond(psOut, paneOut, bashScreen)}
+	n := newTestNode(t, ex)
+	seedUnmanaged(t, n, PaneInfo{PaneID: paneID})
+
+	m := proto.New(proto.KindAdopt)
+	m.CmdID = "c1"
+	m.PaneID = paneID
+	m.SID = "NEWSID"
+	m.Env = map[string]string{"OPENAI_API_KEY": "runpilot"}
+	rep, err := n.Handle(context.Background(), m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Result != proto.ResAdopted {
+		t.Fatalf("Result = %q, хочу ADOPTED", rep.Result)
+	}
+	if ex.callContains("send-keys") {
+		t.Error("send-keys при отсутствии кодера не нужен (выходить не к кому)")
+	}
+	if !ex.callContains("respawn-pane", "-k", paneID) {
+		t.Error("нет respawn-pane -k")
+	}
+	if !ex.callContains("set-option", "@runpilot_sid", "NEWSID") {
+		t.Error("не поставлен @runpilot_sid")
+	}
+}
+
 // TestAdoptManaged — панель уже с @runpilot_sid → MANAGED.
 func TestAdoptManaged(t *testing.T) {
 	const paneID = "%32"

@@ -23,6 +23,8 @@ import (
 // «Перезапустить под runpilot» (8.3 X1). Узел: quit_text + submit (операторский
 // ввод), ожидание выхода кодера, respawn-pane -k с окружением профиля и
 // @runpilot_sid. Контекст разговора кодера теряется (вебо предупреждает).
+// Панель без кодера (UNKNOWN) — v0.3.66: узел выход пропускает и сразу
+// пересоздаёт панель (NOT_IDLE остаётся для работающего кодера).
 func (s *Server) handleAdopt(w http.ResponseWriter, r *http.Request) {
 	host := r.PathValue("host")
 	paneID := r.PathValue("pane_id")
