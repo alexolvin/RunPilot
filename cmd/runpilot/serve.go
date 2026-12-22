@@ -294,21 +294,32 @@ func newServeCmd() *cobra.Command {
 			} else if held > 0 {
 				log.Warn("serve: восстановление: " + strconv.Itoa(held) + " удержаний → resume")
 			}
+			// v0.3.68 (ТЗ 2.2): «Пауза» заменяет DRAINING — состояние меняет
+			// только монитор; маршрут /drain и команда CLI ставят паузу.
+			// Пауза переживает рестарт (operator_state server_paused).
 			srv.SetServerDrain(func(name string, on bool) error {
-				if on {
-					gw.Servers().SetState(name, model.ServerDraining)
-				} else {
-					gw.Servers().SetState(name, model.ServerUp)
+				state, found := mon.Pause(name, on)
+				if !found {
+					return nil
 				}
-				// п.1: drain сервера переживает рестарт.
-				return st.SetOperatorState(name, store.OperatorStateServerDrain, on)
+				// Персист в обе стороны (как pauseServer, v0.3.64): снятая
+				// пауза не должна возвращаться рестартом координатора; при
+				// отсутствии перехода (SLEEPING/MODEL_OFF — no-op) пишем
+				// только наложение паузы.
+				if (on && state != model.ServerPaused) || (!on && state == model.ServerPaused) {
+					return nil
+				}
+				return st.SetOperatorState(name, store.OperatorStateServerPaused, on)
 			})
-			// п.1: восстановить операторские состояния (drain сервера,
-			// drain узла, пауза планировщика, пауза сервера) из БД. После
-			// LoadMode/Recover (активных аренд нет) и до Start.
-			d, paused, n := sch.RestoreOperatorStates(func(name string, stt model.ServerState) {
-				gw.Servers().SetState(name, stt)
+			// v0.3.68 (ТЗ 2.2/2.3): MODEL_OFF/UP по факту модели — тоже через
+			// монитор (единственный источник состояния сервера).
+			srv.SetServerModelOff(func(name string, loaded bool) {
+				mon.ModelLoaded(name, loaded)
 			})
+			// п.1: восстановить операторские состояния (пауза сервера,
+			// drain узла, пауза планировщика) из БД. После LoadMode/Recover
+			// (активных аренд нет) и до Start.
+			paused, n := sch.RestoreOperatorStates()
 			// v0.3.64: пауза сервера применяется через монитор — health-
 			// автомат должен встать в PAUSED (прилипающее состояние:
 			// пробы его не меняют), иначе первая же неудачная проба уронит
@@ -317,9 +328,9 @@ func newServeCmd() *cobra.Command {
 			for _, name := range paused {
 				mon.Pause(name, true)
 			}
-			if len(d)+len(paused)+len(n) > 0 {
-				log.Info("serve: восстановлены операторские состояния: server-drain "+strconv.Itoa(len(d))+
-					", server-paused "+strconv.Itoa(len(paused))+", node-drain "+strconv.Itoa(len(n)))
+			if len(paused)+len(n) > 0 {
+				log.Info("serve: восстановлены операторские состояния: server-paused "+strconv.Itoa(len(paused))+
+					", node-drain "+strconv.Itoa(len(n)))
 			}
 
 			var (

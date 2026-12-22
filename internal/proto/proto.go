@@ -126,6 +126,11 @@ const (
 	// v0.3.0 этап 3: узел читает у локального прокси запросы в работе и их
 	// абонентов (model=- — пробы/health, не абонент) → карточка сервера.
 	KindProxyLoad Kind = "proxy_load"
+	// v0.3.68 (ТЗ 2.3): состояние модели по факту — узел с gpu_server
+	// сообщает LOADED/LOADING/UNLOADED/UNKNOWN; источник истины — факт, а не
+	// последняя команда (загрузка/выгрузка командой vllm видна так же, как из
+	// веба).
+	KindModelFact Kind = "model_fact"
 	// EXEC-корень мёртв без finish (kill -9/падение): узел хоста сообщил, что
 	// PID корня исчез или время старта не совпало (SID + PID). Координатор
 	// снимает аренду + ведёт сессию в GONE (T17: слот свободен ≤ 3 с).
@@ -184,6 +189,7 @@ var AllKinds = map[Kind]bool{
 	KindHello: true, KindPanes: true, KindPane: true, KindPaneGone: true, KindGPU: true,
 	KindReply: true, KindAgentExit: true, KindNodeHealth: true, KindDirs: true,
 	KindUpdateStatus: true, KindExternal: true, KindUnmanaged: true, KindProxyLoad: true,
+	KindModelFact: true,
 	KindExecRootDead: true,
 	KindDispatch:     true, KindSendKeys: true, KindCapture: true,
 	KindPaste: true, KindApprove: true, KindCompress: true,
@@ -275,6 +281,13 @@ type Msg struct {
 	InFlight int      `json:"in_flight,omitempty"`
 	External int      `json:"external,omitempty"`
 	Tenants  []string `json:"tenants,omitempty"`
+
+	// model_fact (v0.3.68, ТЗ 2.3): состояние модели сервера по факту —
+	// VllmModelState (LOADED/LOADING/UNLOADED/UNKNOWN) и VllmModelDetail —
+	// пояснение для страницы сервера («апстрим не отвечает», текст ошибки
+	// docker). Механика сервера — m.Server (имя сервера узла).
+	VllmModelState string `json:"vllm_model_state,omitempty"`
+	VllmModelDetail string `json:"vllm_model_detail,omitempty"`
 
 	// reply
 	CmdID  string `json:"cmd_id,omitempty"`

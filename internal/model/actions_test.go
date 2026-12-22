@@ -103,12 +103,13 @@ func TestDisabledActionHasReason(t *testing.T) {
 }
 
 // v0.3.0 этап 3: sleep доступно из UP/DOWN, wake — только из SLEEPING.
-// v0.3.59: OVERLOADED — как UP (drain и sleep доступны, wake — нет).
-// v0.3.60: PAUSED — все четыре действия недоступны.
+// v0.3.59: OVERLOADED — как UP (pause и sleep доступны, wake — нет).
+// v0.3.68 (ТЗ 2.6): PAUSED — «Снять с паузы» включено, остальное off;
+// MODEL_OFF — все четыре off (пауза без загруженной модели бессмысленна).
 func TestServerSleepWakeEnabledByState(t *testing.T) {
 	up := enabledSet(ServerActions(ServerUp))
-	if !up["sleep"] || up["wake"] {
-		t.Errorf("UP: sleep должен быть enabled, wake disabled: %v", up)
+	if !up["sleep"] || up["wake"] || !up["pause"] || up["unpause"] {
+		t.Errorf("UP: sleep и pause enabled, wake и unpause disabled: %v", up)
 	}
 	down := enabledSet(ServerActions(ServerDown))
 	if !down["sleep"] || down["wake"] {
@@ -119,13 +120,15 @@ func TestServerSleepWakeEnabledByState(t *testing.T) {
 		t.Errorf("SLEEPING: wake enabled, sleep disabled: %v", sleep)
 	}
 	over := enabledSet(ServerActions(ServerOverloaded))
-	if !over["sleep"] || !over["drain"] || over["wake"] {
-		t.Errorf("OVERLOADED: sleep и drain enabled, wake disabled: %v", over)
+	if !over["sleep"] || !over["pause"] || over["wake"] {
+		t.Errorf("OVERLOADED: sleep и pause enabled, wake disabled: %v", over)
 	}
-	// v0.3.60: PAUSED — модель не запущена: drain не в выдаче, restore не
-	// DRAINING, sleep/wake — машина не спит; все четыре действия off.
 	paused := enabledSet(ServerActions(ServerPaused))
-	if paused["drain"] || paused["restore"] || paused["sleep"] || paused["wake"] {
-		t.Errorf("PAUSED: действий не ожидается: %v", paused)
+	if !paused["unpause"] || paused["pause"] || paused["sleep"] || paused["wake"] {
+		t.Errorf("PAUSED: только unpause: %v", paused)
+	}
+	modelOff := enabledSet(ServerActions(ServerModelOff))
+	if modelOff["pause"] || modelOff["unpause"] || modelOff["sleep"] || modelOff["wake"] {
+		t.Errorf("MODEL_OFF: действий не ожидается: %v", modelOff)
 	}
 }

@@ -27,7 +27,7 @@ func containsStr(a []string, x string) bool {
 func TestOperatorStatesPersistAndRestore(t *testing.T) {
 	h := newHarn(t, []ServerView{srv("a", 10, 1), srv("b", 5, 1)})
 
-	// --- установка всех четырёх видов операторских состояний ---
+	// --- установка всех видов операторских состояний ---
 	// 1) пауза планировщика (meta.scheduler_paused).
 	h.sch.Pause(true)
 	if on, _ := h.st.SchedulerPaused(); !on {
@@ -38,11 +38,11 @@ func TestOperatorStatesPersistAndRestore(t *testing.T) {
 	if hosts, _ := h.st.OperatorStates(store.OperatorStateNodeDrain); !containsStr(hosts, "host1") {
 		t.Fatal("drain узла не сохранён в БД")
 	}
-	// 3) drain сервера (как делает колбэк serve.go).
-	if err := h.st.SetOperatorState("a", store.OperatorStateServerDrain, true); err != nil {
+	// 3) пауза серверов (v0.3.68 ТЗ 2.7: server_drain заменён на
+	// server_paused — один вид; пишет и колбэк serve.go, и pauseServer).
+	if err := h.st.SetOperatorState("a", store.OperatorStateServerPaused, true); err != nil {
 		t.Fatal(err)
 	}
-	// 4) пауза сервера (как пишет pauseServer в api — v0.3.64).
 	if err := h.st.SetOperatorState("b", store.OperatorStateServerPaused, true); err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,6 @@ func TestOperatorStatesPersistAndRestore(t *testing.T) {
 	}
 
 	// --- «рестарт»: новый планировщик на той же БД ---
-	applied := map[string]model.ServerState{}
 	sch2 := New(Options{
 		Cfg: h.cfg, Store: h.st, Clk: h.clk, Servers: h.srv, Panes: h.panes,
 		Dispatch: func(ctx context.Context, key model.PaneKey, m proto.Msg) (proto.Msg, error) {
@@ -68,19 +67,14 @@ func TestOperatorStatesPersistAndRestore(t *testing.T) {
 		Reload: func() error { return h.st.LoadWorkingInto(h.cfg) },
 	})
 	_ = sch2.LoadMode()
-	d, p, n := sch2.RestoreOperatorStates(func(name string, st model.ServerState) {
-		applied[name] = st
-	})
+	p, n := sch2.RestoreOperatorStates()
 
 	// --- проверки восстановления ---
 	if m := sch2.Mode(); m != string(model.ModePaused) {
 		t.Fatalf("пауза планировщика не восстановлена: Mode()=%s", m)
 	}
-	if applied["a"] != model.ServerDraining {
-		t.Fatalf("drain сервера a не восстановлен: %q", applied["a"])
-	}
-	if !containsStr(d, "a") || !containsStr(p, "b") || !containsStr(n, "host1") {
-		t.Fatalf("списки восстановления неверны: d=%v p=%v n=%v", d, p, n)
+	if !containsStr(p, "a") || !containsStr(p, "b") || !containsStr(n, "host1") {
+		t.Fatalf("списки восстановления неверны: p=%v n=%v", p, n)
 	}
 	if !sch2.nodeDrain["host1"] {
 		t.Fatal("nodeDrain не применён к host1 после восстановления")

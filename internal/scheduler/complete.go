@@ -679,8 +679,11 @@ func (s *Scheduler) goneLocked(sess store.SessionRecord, now time.Time) {
 
 // tickDependencyAndPin — переходы из очереди, не зависящие от выдачи:
 //   - --after: зависимость в HOLD/GONE → HOLD(DEPENDENCY_FAILED);
-//   - pin: сервер DOWN/DRAINING дольше pin_unavailable_sec →
+//   - pin: сервер DOWN дольше pin_unavailable_sec →
 //     HOLD(PIN_UNAVAILABLE) + уведомление (не вечный пропуск).
+//     v0.3.68 ТЗ 2.5: пауза и MODEL_OFF в HOLD не переводят — сессия
+//     ждёт с причиной pin_paused/pin_model_off, загрузку запускает
+//     владелец.
 func (s *Scheduler) tickDependencyAndPin(now time.Time) {
 	entries, err := s.st.QueueList()
 	if err != nil {
@@ -703,7 +706,8 @@ func (s *Scheduler) tickDependencyAndPin(now time.Time) {
 		}
 		if e.Constraint.Kind == model.ConstraintPin {
 			v, ok := s.viewOf(e.Constraint.Server)
-			if ok && !v.State.Assignable() {
+			if ok && !v.State.Assignable() &&
+				v.State != model.ServerPaused && v.State != model.ServerModelOff {
 				if since, ok := s.downSince[e.Constraint.Server]; ok &&
 					now.Sub(since) >= s.pinUnavailable() {
 					_ = s.st.QueueDelete(e.SID)

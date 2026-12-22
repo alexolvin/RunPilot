@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"sync"
 	"time"
 
 	"runpilot/internal/api"
@@ -30,9 +31,19 @@ func (a standServers) List() []scheduler.ServerView { return a.views }
 // «удаляются»/исчезают в /state, как в продакшн (реестр шлюза + монитор).
 // Метрики (KV/Gen/GPU) не хранятся в таблице server — их несёт монитор;
 // в стенде это фиксированный срез met (только для сидированных серверов).
+//
+// state/health — роли монитора стенда (v0.3.68 ТЗ 2.2/2.3): в продакшн
+// состояние сервера ставит только monitor.Monitor (пауза — SetPaused,
+// факт загрузки модели — ModelLoaded); у стенда монитора нет, его роль
+// выполняет wireStandServerState (main.go) на том же автомате
+// model.ServerHealth. Инициализация — по срезу met (серверы стартуют в
+// том состоянии, в котором их засидировал сценарий).
 type dbServers struct {
 	st  *store.Store
 	met map[string]scheduler.ServerView
+	mu     sync.Mutex
+	state  map[string]model.ServerState
+	health map[string]model.ServerHealth
 }
 
 func (d *dbServers) List() []scheduler.ServerView {
@@ -51,10 +62,64 @@ func (d *dbServers) List() []scheduler.ServerView {
 			v.GPUPct = m.GPUPct
 			v.GPUCards, v.State = m.GPUCards, m.State
 		}
+		// Состояние, поставленное ролью монитора стенда (пауза/факт модели),
+		// перекрывает сид.
+		if st := d.stateOf(s.Name); st != "" {
+			v.State = st
+		}
 		out = append(out, v)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Priority > out[j].Priority })
 	return out
+}
+
+// stateOf — текущее состояние сервера (роль монитора стенда; "" — не
+// задано, в /state идёт сид или состояние по умолчанию).
+func (d *dbServers) stateOf(name string) model.ServerState {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.state[name]
+}
+
+// setModelLoaded — роль монитора стенда (v0.3.68 ТЗ 2.2/2.3): переход
+// MODEL_OFF ↔ UP по факту загрузки модели. Автомат — тот же
+// model.ServerHealth, что и в продакшн (monitor.ModelLoaded). Возвращает
+// состояние и флаг смены (false — перехода не было).
+func (d *dbServers) setModelLoaded(name string, loaded bool) (model.ServerState, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	h := d.healthLocked(name)
+	h, changed := h.SetModelOff(!loaded)
+	if !changed {
+		return h.State, false
+	}
+	d.health[name] = h
+	d.state[name] = h.State
+	return h.State, true
+}
+
+// setPaused — роль монитора стенда (v0.3.68 ТЗ 2.2): пауза сервера /
+// снятие с паузы (автомат — monitor.Pause).
+func (d *dbServers) setPaused(name string, on bool) (model.ServerState, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	h := d.healthLocked(name)
+	h, changed := h.SetPaused(on)
+	if !changed {
+		return h.State, false
+	}
+	d.health[name] = h
+	d.state[name] = h.State
+	return h.State, true
+}
+
+// healthLocked — автомат сервера; отсутствует — по текущему состоянию
+// /state (серверы стартуют в состоянии сценария). Вызывается под mu.
+func (d *dbServers) healthLocked(name string) model.ServerHealth {
+	if h, ok := d.health[name]; ok {
+		return h
+	}
+	return model.ServerHealth{State: d.state[name]}
 }
 
 // noopPanes — планировщик стенда не тикает (статичный срез); снимки панелей
@@ -172,8 +237,14 @@ func seedNormal(st *store.Store, hub *api.Hub, now time.Time) *dbServers {
 		srvView(nSrvTwo, nTwoPrio, nTwoSlots, model.ServerUp, nTwoKV, nTwoGen, nTwoGPU),
 	}
 	met := make(map[string]scheduler.ServerView, len(views))
+	// Роль монитора стенда (v0.3.68 ТЗ 2.2/2.3): автоматы серверов стартуют
+	// в состоянии сценария — пауза и факт модели меняют их дальше.
+	state := make(map[string]model.ServerState, len(views))
+	health := make(map[string]model.ServerHealth, len(views))
 	for _, v := range views {
 		met[v.Name] = v
+		state[v.Name] = v.State
+		health[v.Name] = model.ServerHealth{State: v.State}
 	}
 	// Серверы в таблице server (БД): CRUD веб-API (мастер/удаление, J6)
 	// отражается в /state через dbServers.List.
@@ -239,7 +310,7 @@ func seedNormal(st *store.Store, hub *api.Hub, now time.Time) *dbServers {
 
 	seedTurns(st, now, nTurnN, []string{nSrvOne, nSrvTwo})
 	seedEvents(st, now, nEventN, views)
-	return &dbServers{st: st, met: met}
+	return &dbServers{st: st, met: met, state: state, health: health}
 }
 
 func queueWait(i int) time.Duration { return time.Duration(nEventStepSec*(i+nSlotStep)) * time.Second }

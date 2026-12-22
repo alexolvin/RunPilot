@@ -795,6 +795,41 @@ func TestS13PinUnavailable(t *testing.T) {
 	}
 }
 
+// S13b (v0.3.68 ТЗ 2.5): pin:srv2, сервер на паузе или без загруженной
+// модели — сессия ждёт в очереди с причиной pin_paused/pin_model_off и в
+// HOLD(PIN_UNAVAILABLE) не переходит даже дольше pin_unavailable_sec
+// (загрузку запускает владелец, сама модель не загружается).
+func TestS13bPinPausedModelOff(t *testing.T) {
+	h := newHarn(t, []ServerView{srv("aaa", 100, 1), srv("srv2", 50, 1)})
+	h.addSession("E", "E", "host", model.SessionQueued, model.ClassNormal,
+		model.Constraint{Kind: model.ConstraintPin, Server: "srv2"})
+	h.idlePane("E", "host")
+	h.enqueue("E", model.ClassNormal, model.Constraint{Kind: model.ConstraintPin, Server: "srv2"}, model.QueueModeSubmit)
+	h.advance(3 * time.Second)
+	// Пауза дольше pin_unavailable_sec — HOLD не возникает, причина своя.
+	h.srv.set("srv2", model.ServerPaused)
+	h.sch.ServerState("srv2", model.ServerPaused)
+	h.advance(20 * time.Second)
+	h.tick()
+	if got := h.queueReason("E"); got != model.ReasonPinPaused {
+		t.Fatalf("S13b: reason=%q, хочу pin_paused", got)
+	}
+	if st := h.sessionState("E"); st != model.SessionQueued {
+		t.Fatalf("S13b: state=%s, хочу QUEUED (в HOLD не переходим)", st)
+	}
+	// MODEL_OFF — та же очередь, своя причина.
+	h.srv.set("srv2", model.ServerModelOff)
+	h.sch.ServerState("srv2", model.ServerModelOff)
+	h.advance(20 * time.Second)
+	h.tick()
+	if got := h.queueReason("E"); got != model.ReasonPinModelOff {
+		t.Fatalf("S13b: reason=%q, хочу pin_model_off", got)
+	}
+	if st := h.sessionState("E"); st != model.SessionQueued {
+		t.Fatalf("S13b: state=%s, хочу QUEUED", st)
+	}
+}
+
 // --- S14 ---
 
 // S14: снимок со свежим received_at → допустима; старше snapshot_max_age →

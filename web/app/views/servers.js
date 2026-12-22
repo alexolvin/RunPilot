@@ -8,7 +8,7 @@ import { get, post, patch, del } from '../api.js';
 import { T } from '../i18n/index.js';
 import { HTTP, W6, VLLM } from '../constants.js';
 import { stateColorVar } from '../state-style.js';
-import { serverStateLabel, fmtPct, fmtTokS, fmtW } from '../labels.js';
+import { serverStateLabel, fmtPct, fmtTokS, fmtW, fmtTime } from '../labels.js';
 import { ServerCard } from '../components/server-card.js';
 import { OptionsDropdown } from '../components/options-dropdown.js';
 import { Sparkline } from '../components/sparkline.js';
@@ -108,8 +108,8 @@ function ServerDetail({ name }) {
     <div style=${{ marginTop: 'var(--space-5)' }} class="detail-actions">
       <${Button} variant="secondary" label=${T.servers.edit} onClick=${() => setEdit(true)} />
       <${Button} variant="secondary"
-        label=${server.state === 'DRAINING' ? T.servers.undrain : T.servers.drain}
-        title=${server.state === 'DRAINING' ? '' : T.servers.drainTip}
+        label=${server.state === 'PAUSED' ? T.servers.undrain : T.servers.drain}
+        title=${server.state === 'PAUSED' ? '' : T.servers.drainTip}
         onClick=${() => toggleDrain(name, server.state)} />
       <${Button} variant="danger" label=${T.servers.delTitle} onClick=${() => setDel(true)} />
     </div>
@@ -121,15 +121,19 @@ function ServerDetail({ name }) {
 // --- Фаза 1 объединения: управление моделью сервера скриптом vllm ---
 // Статус — GET /servers/<name>/vllm (профили config.yaml узла, активный
 // профиль, вывод скрипта status); действия — POST того же маршрута.
-// start/stop guard'ятся API (409 SERVER_BUSY при активных ходах),
-// autostop разрешён всегда; ошибка действия — тост с причиной API.
-// Фаза 4: профиль, отличный от активного, запускает switch (drain-then-
-// switch на стороне API); пока сервер в DRAINING — кнопки запуска
-// заблокированы и показана подсказка (идёт перезагрузка модели).
+// start/stop/switch guard'ятся API (409 SERVER_BUSY при активных ходах;
+// на паузу и снятие паузы guard не действует — A1.4), autostop разрешён
+// всегда; ошибка действия — тост с причиной API.
 // v0.3.68: оформление по предложениям владельца 2026-12-22 — содержимое
 // в карточке (.card .vllm-card), единая сетка подписей/контролов
 // (.sc-dl--grid), группы строк с разделителем, бейдж статуса с точкой
 // без имени модели, «Остановить» — danger; детали — в CSS-комментарии.
+// v0.3.68 (ТЗ 2.6): три рабочих состояния — «Работает» и «Пауза» дают
+// «Сменить модель» (другой профиль) и «Выгрузить модель»; «Модель не
+// загружена» — «Загрузить модель» с выбором профиля; во время загрузки
+// (факт LOADING) — подпись «загружается» и время, кнопки неактивны.
+// «Активный» — профиль загруженной модели, иначе — «Последний профиль»;
+// «Исполнитель» — имя узла и доступ к docker (ошибка docker — текстом).
 function VllmSection({ name, state }) {
   const [st, setSt] = useState(null);
   const [err, setErr] = useState('');
@@ -154,7 +158,24 @@ function VllmSection({ name, state }) {
       })
       .catch(() => setErr('network'));
   };
-  useEffect(() => { load(); }, [name]);
+  // Зависимость — и от состояния сервера (v0.3.68 ТЗ 2.6): переход
+  // MODEL_OFF ↔ UP меняет набор кнопок и строку «Активный / Последний
+  // профиль», поэтому статус перечитываем на смену состояния (строка —
+  // примитива, SSE-пуш servers новой ссылкой эффект не перезапускает).
+  useEffect(() => { load(); }, [name, state]);
+
+  // Опрос во время загрузки и на «Модель не загружена» (ТЗ 2.6): факт
+  // LOADING приходит с узла и состояния сервера не меняет (SSE-события
+  // нет) — карточка узнаёт о загрузке только своим запросом. Без опроса
+  // «загружается» висело бы до ручного «Обновить», и загрузка, начатая
+  // из терминала vllm, карточке не была видна.
+  const fact0 = st ? st.model_state : '';
+  const poll = fact0 === 'LOADING' || state === 'MODEL_OFF';
+  useEffect(() => {
+    if (!poll) return undefined;
+    const t = setInterval(load, VLLM.loadingPollMs);
+    return () => clearInterval(t);
+  }, [poll, name]);
 
   const act = (action, body, label) => {
     setBusy(action);
@@ -193,14 +214,25 @@ function VllmSection({ name, state }) {
   const minutesNum = Number(minutes);
   const minutesOk = minutes !== '' && Number.isInteger(minutesNum)
     && minutesNum >= 0 && minutesNum <= VLLM.autostopMaxMin;
-  // Фаза 4: switch — выбранный профиль не равен активному и активный есть
-  // (запуск остановленного сервера остаётся start). DRAINING — сервер выведен
-  // из выдачи (switch или оператор): запуск заблокирован до возврата в UP.
+  // v0.3.68 (ТЗ 2.2/2.3/2.6): источник истины — факт с узла (model_state),
+  // а не последняя команда. Загрузка (LOADING) блокирует кнопки модели и
+  // даёт подпись «загружается» со временем; «Модель не загружена» —
+  // «Загрузить модель»; «Сменить модель» — только когда выбран другой
+  // профиль (на загруженной модели менять нечего).
+  const fact = (st && st.model_state) || '';
+  const loading = fact === 'LOADING';
+  const loaded = !!(st && st.active_loaded);
   const active = (st && st.active) || '';
+  const modelNode = (st && st.model_node) || '';
+  const modelDetail = (st && st.model_state_detail) || '';
   const switching = profile !== '' && active !== '' && profile !== active;
-  const draining = state === 'DRAINING';
-  const primaryLabel = switching ? T.servers.vllmSwitch : T.servers.vllmStart;
+  const modelOff = state === 'MODEL_OFF';
+  const primaryLabel = modelOff
+    ? (switching ? T.servers.vllmSwitch : T.servers.vllmLoad)
+    : T.servers.vllmSwitch;
   const primaryBusy = switching ? 'switch' : 'start';
+  const primaryDisabled = busy !== '' || profile === '' || loading
+    || (!modelOff && !switching);
 
   const refreshBtn = html`<${Button} variant="secondary" label=${T.servers.vllmRefresh}
     onClick=${load} />`;
@@ -231,8 +263,26 @@ function VllmSection({ name, state }) {
               </dd></div>
               <div><dt>${T.servers.vllmStatus}</dt><dd>
                 <${Badge} dot
-                  tone=${st.active ? 'var(--color-success)' : 'var(--color-text-muted)'}
-                  label=${st.active ? T.servers.vllmStatusOn : T.servers.vllmStatusOff} />
+                  tone=${loaded ? 'var(--color-success)'
+                    : (loading ? 'var(--color-warning)' : 'var(--color-text-muted)')}
+                  label=${loaded ? T.servers.vllmStatusOn
+                    : (loading ? T.servers.vllmLoading : T.servers.vllmStatusOff)} />
+                ${loading && st.model_state_at
+                  ? html`<div class="field-err field-hint">${fmtTime(st.model_state_at)}</div>`
+                  : null}
+                ${loading && modelDetail
+                  ? html`<div class="field-err field-hint">${modelDetail}</div>`
+                  : null}
+              </dd></div>
+              <div><dt>${loaded ? T.servers.vllmActive : T.servers.vllmLastProfile}</dt><dd>
+                ${active || T.units.none}
+              </dd></div>
+              <div><dt>${T.servers.vllmExecutor}</dt><dd>
+                ${modelNode
+                  ? html`${modelNode} · ${fact === 'UNKNOWN'
+                      ? (modelDetail || T.units.none)
+                      : T.servers.vllmExecutorDockerOk}`
+                  : T.units.none}
               </dd></div>
             </div>
             <div class="sc-dl-group">
@@ -264,31 +314,30 @@ function VllmSection({ name, state }) {
           <div class="detail-actions">
             <${Button} variant="primary" label=${primaryLabel}
               loading=${busy === primaryBusy}
-              disabled=${busy !== '' || profile === '' || draining}
-              title=${draining ? T.servers.vllmSwitchHint : ''}
+              disabled=${primaryDisabled}
+              title=${loading ? T.servers.vllmLoading : ''}
               onClick=${() => act(primaryBusy,
                 switching ? { action: 'switch', profile } : { action: 'start', profile },
                 primaryLabel)} />
             <${Button} variant="danger" label=${T.servers.vllmStop}
-              loading=${busy === 'stop'} disabled=${busy !== ''}
+              loading=${busy === 'stop'} disabled=${busy !== '' || loading || modelOff}
               onClick=${() => act('stop', { action: 'stop' }, T.servers.vllmStop)} />
             <${Button} variant="secondary" label=${T.servers.vllmAutostop}
               loading=${busy === 'autostop'} disabled=${busy !== '' || !minutesOk}
               title=${minutesOk ? '' : T.servers.vllmMinutesErr}
               onClick=${() => act('autostop', { action: 'autostop', minutes: minutesNum }, T.servers.vllmAutostop)} />
           </div>
-          ${draining
-            ? html`<div class="field-err field-hint">${T.servers.vllmSwitchHint}</div>`
-            : null}
           ${st.status ? html`<pre class="code-block">${st.status}</pre>` : null}
         </div>`}
     </div>
   </${Section}>`;
 }
 
-// --- Дренаж: вывести сервер из выдачи (идущие ходы доделываются) ---
+// --- Пауза: вывести сервер из выдачи (идущие ходы доделываются) ---
+// v0.3.68 (ТЗ 2.2): «Пауза» заменяет DRAINING; маршрут /drain и команда CLI
+// продолжают работать и ставят паузу.
 function toggleDrain(name, state) {
-  const on = state !== 'DRAINING';
+  const on = state !== 'PAUSED';
   post('/api/v1/servers/' + encodeURIComponent(name) + '/drain', { on })
     .then((r) => {
       if (r.ok) {

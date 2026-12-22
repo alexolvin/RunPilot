@@ -189,7 +189,7 @@ func (s *Scheduler) eligible(e model.QueueEntry, sess store.SessionRecord,
 		if sv.Name != e.Constraint.Server {
 			pv, ok := s.viewOf(e.Constraint.Server)
 			// prefer: s = X, либо ожидание ≥ prefer_wait_sec, либо
-			// X в DOWN/DRAINING.
+			// X в DOWN/PAUSED.
 			if ok && pv.State.Assignable() &&
 				now.Sub(e.EnqueuedAt) < s.preferWait() {
 				return false
@@ -239,18 +239,26 @@ func (s *Scheduler) primaryReason(e model.QueueEntry, sess store.SessionRecord,
 	}
 	free := freeNames(slots)
 
-	// pin: сервер DOWN/DRAINING — pin_down; UP, но слотов нет —
+	// pin (v0.3.68 ТЗ 2.5): сервер на паузе — pin_paused; без загруженной
+	// модели — pin_model_off; DOWN/прочее — pin_down; UP, но слотов нет —
 	// pin_mismatch.
 	if e.Constraint.Kind == model.ConstraintPin {
 		pv, ok := s.viewOf(e.Constraint.Server)
 		if ok && !pv.State.Assignable() {
+			reason := model.ReasonPinDown
+			switch pv.State {
+			case model.ServerPaused:
+				reason = model.ReasonPinPaused
+			case model.ServerModelOff:
+				reason = model.ReasonPinModelOff
+			}
 			remain := time.Duration(0)
 			if since, ok := s.downSince[e.Constraint.Server]; ok {
 				if rem := s.pinUnavailable() - now.Sub(since); rem > 0 {
 					remain = rem
 				}
 			}
-			return model.ReasonPinDown, map[string]any{
+			return reason, map[string]any{
 				"pin": e.Constraint.Server, "state": string(pv.State),
 				"pin_unavailable_in_sec": int(remain.Seconds()),
 			}

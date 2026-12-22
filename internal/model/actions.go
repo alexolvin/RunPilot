@@ -50,10 +50,14 @@ func SessionActions(st SessionState, hold HoldReason) []Action {
 }
 
 // ServerActions — действия сервера по его состоянию (v2 15.2).
+//
+// v0.3.68 (ТЗ 2.6): drain/restore заменены на pause/unpause — «Пауза» и
+// «Снять с паузы» (состояние DRAINING заменено на PAUSED). Маршрут
+// /drain и команда CLI продолжают работать и ставят паузу.
 func ServerActions(st ServerState) []Action {
 	return []Action{
-		a("drain", st.Assignable(), "сервер не в выдаче"),
-		a("restore", st == ServerDraining, "сервер уже в выдаче"),
+		a("pause", st.Assignable(), "сервер не в выдаче"),
+		a("unpause", st == ServerPaused, "сервер не на паузе"),
 		// v0.3.0 этап 3: сон/пробуждение машины прокси (SLEEPING ≠ DOWN).
 		a("sleep", st.Assignable() || st == ServerDown, "доступно только из UP/OVERLOADED/DOWN"),
 		a("wake", st == ServerSleeping, "сервер не спит"),

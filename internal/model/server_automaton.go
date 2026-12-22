@@ -40,9 +40,9 @@ func (h ServerHealth) Observe(healthy bool, downAfter, upAfter int) (ServerHealt
 // slow=true при ответе медленнее monitor.health_slow_sec (владелец
 // 2026-12-17). UP + slow подряд upAfter раз → OVERLOADED («Перегружен» —
 // эндпоинт отстаёт, узел работает); DOWN/OVERLOADED + быстрый успех
-// upAfter подряд → UP. DRAINING — прилипающее (как в Observe); PAUSED —
-// прилипающее: модель не запущена, 502 гейта ожидаем, пробы состояние не
-// меняют (v0.3.60). slowMs — время ответа при slow=true (для лога
+// upAfter подряд → UP. SLEEPING, PAUSED и MODEL_OFF — прилипающие: пробы
+// состояние не меняют, поэтому пауза переживает временную недоступность
+// сервера (ТЗ v0.3.68 2.2). slowMs — время ответа при slow=true (для лога
 // вызывающего).
 func (h ServerHealth) ObserveSlow(healthy bool, slow bool, downAfter, upAfter int, slowMs int64) (ServerHealth, bool) {
 	if h.State == ServerSleeping {
@@ -51,10 +51,11 @@ func (h ServerHealth) ObserveSlow(healthy bool, slow bool, downAfter, upAfter in
 		}
 		return h, false
 	}
-	if h.State == ServerPaused {
-		// v0.3.60: модель не запущена — 502 гейта ожидаем, пробы состояние
-		// не меняют (как у SLEEPING). Возврат в UP — только SetPaused(false)
-		// (успешные start/switch).
+	if h.State == ServerPaused || h.State == ServerModelOff {
+		// v0.3.60 (PAUSED) и v0.3.68 (MODEL_OFF): 502 гейта ожидаем, пробы
+		// состояние не меняют (как у SLEEPING). Возврат в UP — только
+		// SetPaused(false) / SetModelOff(false) (команда владельца или
+		// загрузка модели).
 		return h, false
 	}
 	if healthy {
@@ -88,7 +89,7 @@ func (h ServerHealth) ObserveSlow(healthy bool, slow bool, downAfter, upAfter in
 	h.OKStreak = 0
 	h.OKSlow = 0
 	h.FailStreak++
-	if (h.State == ServerUp || h.State == ServerOverloaded || h.State == ServerDraining) && h.FailStreak >= downAfter {
+	if (h.State == ServerUp || h.State == ServerOverloaded) && h.FailStreak >= downAfter {
 		return ServerHealth{State: ServerDown}, true
 	}
 	return h, false
@@ -115,27 +116,35 @@ func (h ServerHealth) SetSleeping(on bool) (ServerHealth, bool) {
 	return ServerHealth{State: ServerUp}, true
 }
 
-// SetDraining — команда оператора: UP ↔ DRAINING (раздел 4).
-// Health-серии сохраняются; из DRAINING health-отказ также ведёт в DOWN,
-// восстановление из DOWN возвращает в UP (документировано в ARCHITECTURE.md).
-func (h ServerHealth) SetDraining(on bool) (ServerHealth, bool) {
-	target := ServerDraining
-	if !on {
-		target = ServerUp
+// SetModelOff — факт загрузки модели (v0.3.68, ТЗ 2.2/2.3): единственная
+// точка перехода MODEL_OFF ↔ UP. on=true — модель не загружена
+// (выгружена или загружается): любое состояние → MODEL_OFF. on=false —
+// модель загружена: MODEL_OFF → UP («после загрузки или смены модели
+// сервер всегда "Работает"», ТЗ 2.2); из прочих состояний — no-op.
+//
+// Переход в MODEL_OFF снимает паузу (ТЗ 2.2: «выгрузка модели на паузе
+// снимает паузу») — PAUSED сам по себе не сохраняется: состояние одно,
+// MODEL_OFF его перезаписывает.
+func (h ServerHealth) SetModelOff(on bool) (ServerHealth, bool) {
+	if on {
+		if h.State == ServerModelOff {
+			return h, false
+		}
+		return ServerHealth{State: ServerModelOff}, true
 	}
-	if h.State == target {
+	if h.State != ServerModelOff {
 		return h, false
 	}
-	h.State = target
-	return h, true
+	return ServerHealth{State: ServerUp}, true
 }
 
-// SetPaused — команда оператора: модель сервера остановлена/запущена
-// (v0.3.60, кнопка «Остановить» в блоке «Модель сервера»). on=true:
-// UP/OVERLOADED/DOWN → PAUSED (модель не запущена; сервер не алертит,
-// в выдачу не берётся). on=false: PAUSED → UP (успешные start/switch;
-// следующие пробы подтвердят живость). Серия здоровья при снятии
-// сбрасывается. Из SLEEPING/DRAINING/QUARANTINED и прочих — no-op.
+// SetPaused — команда владельца: сервер на паузе / с паузы (v0.3.60,
+// v0.3.68 ТЗ 2.2 — «Пауза» вместо DRAINING). on=true: UP/OVERLOADED/DOWN →
+// PAUSED (модель загружена, новых аренд нет, идущие ходы доделываются).
+// on=false: PAUSED → UP (следующие пробы подтвердят живость). Серия
+// здоровья при снятии сбрасывается. Из SLEEPING/MODEL_OFF/QUARANTINED и
+// прочих — no-op (пауза без загруженной модели бессмысленна: её снимает
+// загрузка).
 func (h ServerHealth) SetPaused(on bool) (ServerHealth, bool) {
 	if on {
 		if h.State == ServerPaused {

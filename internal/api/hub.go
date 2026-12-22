@@ -103,6 +103,23 @@ type ProxyLoadInfo struct {
 	At       time.Time
 }
 
+// ModelStateInfo — состояние модели сервера по факту (v0.3.68, ТЗ 2.3):
+// Fact — LOADED/LOADING/UNLOADED/UNKNOWN, Node — узел-исполнитель, который
+// сообщил факт (строка «Исполнитель», ТЗ 2.6), Detail — пояснение для
+// страницы сервера (в том числе текст ошибки docker при UNKNOWN). At —
+// время приёма координатором.
+//
+// Факт НЕ снимается при обрыве узла: состояние сервера от него не зависит
+// критично (пауза и MODEL_OFF переживают обрыв — ТЗ 2.2), а узел
+// переподключится и сообщит заново.
+type ModelStateInfo struct {
+	Server string
+	Node   string
+	Fact   model.ModelFact
+	Detail string
+	At     time.Time
+}
+
 // NodeHealthView — здоровье узла (N9/N10, 14.4): проблемы, расхождение часов
 // с координатором, место на диске, версия qwen — для страницы узла и [WARN].
 type NodeHealthView struct {
@@ -128,6 +145,7 @@ type Hub struct {
 	gpus      map[string]*GPUInfo              // server → последняя телеметрия
 	proxyLoads map[string]*ProxyLoadInfo       // server → нагрузка прокси (v0.3.0)
 	proxyNode  map[string]string               // server → nodeID (кто шлёт proxy_load)
+	modelStates map[string]*ModelStateInfo      // server → состояние модели по факту (v0.3.68)
 	unmanaged map[model.PaneKey]*PaneInfo      // ключ панели → отцепленная панель (узел удалён, J7)
 	// unmanagedLive — живые UNMANAGED-панели по узлам (8.3 X1): полный
 	// список каждого цикла узла; в отличие от unmanaged (J7) узлы онлайн.
@@ -157,6 +175,7 @@ func NewHub(clk clock.Clock) *Hub {
 		gpus:            map[string]*GPUInfo{},
 		proxyLoads:      map[string]*ProxyLoadInfo{},
 		proxyNode:       map[string]string{},
+		modelStates:     map[string]*ModelStateInfo{},
 		unmanaged:       map[model.PaneKey]*PaneInfo{},
 		unmanagedLive:   map[string][]proto.UnmanagedPane{},
 		healths:         map[string]*NodeHealthView{},
@@ -259,6 +278,38 @@ func (h *Hub) ProxyLoad(server string) (ProxyLoadInfo, bool) {
 	cp := *v
 	cp.Tenants = append([]string(nil), v.Tenants...)
 	return cp, true
+}
+
+// SetModelState — сообщение model_fact узла (v0.3.68, ТЗ 2.3): server →
+// состояние модели по факту; node — узел-исполнитель (строка «Исполнитель»,
+// ТЗ 2.6). Возвращает ПРЕЖДНОЕ состояние модели сервера ("" — факта
+// координатор ещё не видел): по смене факта вызывающий определяет, загрузка
+// это или выгрузка.
+func (h *Hub) SetModelState(server, node string, fact model.ModelFact, detail string) model.ModelFact {
+	if server == "" {
+		return ""
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	prev := model.ModelFact("")
+	if old, ok := h.modelStates[server]; ok {
+		prev = old.Fact
+	}
+	h.modelStates[server] = &ModelStateInfo{
+		Server: server, Node: node, Fact: fact, Detail: detail, At: h.clk.Now(),
+	}
+	return prev
+}
+
+// ModelState — последнее состояние модели сервера по факту.
+func (h *Hub) ModelState(server string) (ModelStateInfo, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	v, ok := h.modelStates[server]
+	if !ok {
+		return ModelStateInfo{}, false
+	}
+	return *v, true
 }
 
 // NewCmdID — уникальный идентификатор команды.

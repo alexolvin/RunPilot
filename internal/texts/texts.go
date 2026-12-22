@@ -88,11 +88,13 @@ func classLabels() []Enum {
 }
 
 // serverLabels — отображаемые состояния сервера (v2 раздел 3.2).
+// v0.3.68 (ТЗ 2.1/2.2): UP — «Работает»; «Пауза» заменяет DRAINING;
+// MODEL_OFF — «Модель не загружена».
 func serverLabels() []Enum {
 	return []Enum{
-		{Code: "UP", Label: "Доступен"},
-		{Code: "DRAINING", Label: "Обслуживание"},
+		{Code: "UP", Label: "Работает"},
 		{Code: "PAUSED", Label: "Пауза"},
+		{Code: "MODEL_OFF", Label: "Модель не загружена"},
 		{Code: "QUARANTINED", Label: "Карантин"},
 		{Code: "DOWN", Label: "Недоступен"},
 		{Code: "OVERLOADED", Label: "Перегружен"},
@@ -163,6 +165,8 @@ func ineligibleText() map[string]string {
 		model.ReasonWaitUI:         "Служебный экран кодера",
 		model.ReasonPinMismatch:    "Не совпадает закрепление",
 		model.ReasonPinDown:        "Закреплённый сервер недоступен",
+		model.ReasonPinPaused:      "Сервер на паузе",
+		model.ReasonPinModelOff:    "Модель не загружена",
 		model.ReasonPreferWait:     "Ждём предпочитаемый сервер",
 		model.ReasonAccept:         "Сервер не принимает класс",
 		model.ReasonCooldown:       "Слоты в паузе",

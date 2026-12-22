@@ -43,12 +43,13 @@ var (
 	vllmGateLog = "/var/log/vllm-gate/access.log"
 )
 
-// vllmProfiles — имена профилей из config.yaml узла. Разбор через дерево
-// yaml.Node: конфиг сервера содержит дублирующийся ключ профиля (python-yaml
-// на сервере берёт последний — узел не должен на этом падать), обход узлов
-// собирает ключи без ошибки дублей; повторные имена отсеиваются (список для
-// UI — без дублей).
-func vllmProfiles() ([]string, error) {
+// vllmConfigValue — значение ключа верхнего уровня config.yaml узла;
+// nil — ключа нет (ошибка только на чтении/разборе файла).
+//
+// Разбор через дерево yaml.Node: конфиг сервера содержит дублирующийся ключ
+// профиля (python-yaml на сервере берёт последний — узел не должен на этом
+// падать), обход узлов собирает ключи без ошибки дублей.
+func vllmConfigValue(name string) (*yaml.Node, error) {
 	data, err := os.ReadFile(vllmConfigPath)
 	if err != nil {
 		return nil, err
@@ -61,13 +62,38 @@ func vllmProfiles() ([]string, error) {
 	if root.Kind == yaml.DocumentNode && len(root.Content) > 0 {
 		root = root.Content[0]
 	}
+	for i := 0; i+1 < len(root.Content); i += yamlPairStep {
+		if root.Content[i].Value == name {
+			return root.Content[i+1], nil
+		}
+	}
+	return nil, nil
+}
+
+// vllmConfigScalar — значение вложенного ключа узла yaml.Node
+// (parent[ key ] → строка); "" — ключа нет.
+func vllmConfigScalar(parent *yaml.Node, key string) string {
+	if parent == nil {
+		return ""
+	}
+	for j := 0; j+1 < len(parent.Content); j += yamlPairStep {
+		if strings.TrimSpace(parent.Content[j].Value) == key {
+			return strings.TrimSpace(parent.Content[j+1].Value)
+		}
+	}
+	return ""
+}
+
+// vllmProfiles — имена профилей из config.yaml узла (без дублей; повторные
+// имена отсеиваются — список для UI).
+func vllmProfiles() ([]string, error) {
+	prof, err := vllmConfigValue("profiles")
+	if err != nil {
+		return nil, err
+	}
 	var names []string
 	seen := map[string]bool{}
-	for i := 0; i+1 < len(root.Content); i += yamlPairStep {
-		if root.Content[i].Value != "profiles" {
-			continue
-		}
-		prof := root.Content[i+1]
+	if prof != nil {
 		for j := 0; j+1 < len(prof.Content); j += yamlPairStep {
 			name := strings.TrimSpace(prof.Content[j].Value)
 			if name != "" && !seen[name] {
@@ -78,6 +104,36 @@ func vllmProfiles() ([]string, error) {
 	}
 	sort.Strings(names)
 	return names, nil
+}
+
+// vllmGateUpstream — адрес апстрима vLLM из config.yaml (gate.upstream,
+// например "127.0.0.1:8005"). Тот же адрес, куда шлёт запросы гейт
+// (deploy/vllm-gate.py): состояние модели определяется мимо гейта.
+func vllmGateUpstream() string {
+	gate, err := vllmConfigValue("gate")
+	if err != nil {
+		return ""
+	}
+	return vllmConfigScalar(gate, "upstream")
+}
+
+// vllmProfileContainer — имя docker-контейнера профиля
+// (profiles.<имя>.container); "" — поля в конфиге нет.
+func vllmProfileContainer(profile string) string {
+	prof, err := vllmConfigValue("profiles")
+	if err != nil {
+		return ""
+	}
+	if prof == nil {
+		return ""
+	}
+	for j := 0; j+1 < len(prof.Content); j += yamlPairStep {
+		if strings.TrimSpace(prof.Content[j].Value) != profile {
+			continue
+		}
+		return vllmConfigScalar(prof.Content[j+1], "container")
+	}
+	return ""
 }
 
 // vllmActiveProfile — активный профиль узла (файл state/default, пишет

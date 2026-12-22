@@ -575,26 +575,23 @@ func (s *Scheduler) NodeDrain(host string, on bool) {
 
 // RestoreOperatorStates — п.1: восстановить операторские состояния при старте
 // координатора (до Start). Вызывается после LoadMode/RecoverFromCrash (активных
-// аренд нет — serverDownLocked от DRAINING безопасен):
+// аренд нет — serverDownLocked безопасен):
 //   - пауза планировщика — s.paused (meta) + событие в журнал;
-//   - drain сервера — через applyServerState (шлюз SetState → журнал);
 //   - пауза сервера (v0.3.64) — в списке pause: применяет монитор
 //     (health-автомат должен встать в PAUSED — прилипающее состояние),
 //     вызывающий — см. serve.go;
 //   - drain узла — NodeDrain (→ журнал).
+//
+// v0.3.68 (ТЗ 2.2/2.7): вида server_drain больше нет — DRAINING заменён на
+// PAUSED, поэтому запись одна (operator_state server_paused) и
+// applyServerState не нужен: состояние меняет только монитор.
 // Возвращает списки восстановленных (для лога).
-func (s *Scheduler) RestoreOperatorStates(applyServerState func(name string, st model.ServerState)) (drain, pause, nodes []string) {
+func (s *Scheduler) RestoreOperatorStates() (pause, nodes []string) {
 	if on, _ := s.st.SchedulerPaused(); on {
 		s.mu.Lock()
 		s.paused = true
 		s.mu.Unlock()
 		s.event(model.KindMode, "", "", map[string]any{"mode": string(model.ModePaused), "restored": true})
-	}
-	drain, _ = s.st.OperatorStates(store.OperatorStateServerDrain)
-	for _, name := range drain {
-		if applyServerState != nil {
-			applyServerState(name, model.ServerDraining)
-		}
 	}
 	// v0.3.64: только список — применит монитор (см. документацию метода
 	// и serve.go): gw.Servers().SetState без health.SetPaused оставило бы
@@ -604,7 +601,7 @@ func (s *Scheduler) RestoreOperatorStates(applyServerState func(name string, st 
 	for _, host := range nodes {
 		s.NodeDrain(host, true)
 	}
-	return drain, pause, nodes
+	return pause, nodes
 }
 
 // ServerState — смена состояния сервера (шлюз/монитор).
@@ -617,10 +614,11 @@ func (s *Scheduler) ServerState(name string, st model.ServerState) {
 		delete(s.downSince, name)
 	}
 	s.event(model.KindServerState, "", name, map[string]any{"server": name, "state": string(st)})
-	// DRAINING не снимает идущие ходы (оператор вывел сервер из выдачи, чтобы
+	// PAUSED не снимает идущие ходы (владелец поставил паузу, чтобы
 	// доделать текущие; DOWN/QUARANTINED — снимают). OVERLOADED — то же:
-	// сервер жив, только отстаёт (v0.3.59).
-	if st != model.ServerDraining && st != model.ServerOverloaded {
+	// сервер жив, только отстаёт (v0.3.59). MODEL_OFF — снимает: модели нет,
+	// доделать ходы она не может (v0.3.68).
+	if st != model.ServerPaused && st != model.ServerOverloaded {
 		s.serverDownLocked(name, now)
 	}
 	fn := s.onStatus

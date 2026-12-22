@@ -31,8 +31,11 @@ func serverNotifKind(state string) (kind, severity string) {
 	case "KEY_MISSING":
 		// v2 (S11): «Переменная … не задана» — CRIT.
 		return "server_key", "CRIT"
-	case "DRAINING":
-		return "server_drain", "INFO"
+	case "PAUSED", "MODEL_OFF":
+		// v0.3.68 (ТЗ 2.4): пауза и выгрузка модели из RunPilot тревогу
+		// не поднимают (выгрузка без команды — разовое уведомление в
+		// onModelFact, не состояние).
+		return "", ""
 	case "DISABLED":
 		return "server_disabled", "INFO"
 	default: // REMOVING
@@ -53,6 +56,9 @@ func (s *Server) deriveNotifications(now time.Time) []store.Notification {
 			continue
 		}
 		kind, sev := serverNotifKind(sr.State)
+		if kind == "" {
+			continue
+		}
 		items = append(items, store.Notification{
 			Key: kind + ":" + sr.Name, Severity: sev, Kind: kind,
 			Server: sr.Name,

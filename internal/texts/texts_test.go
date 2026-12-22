@@ -13,6 +13,8 @@ var allIneligible = []string{
 	model.ReasonPause, model.ReasonNotBefore, model.ReasonAfterWait,
 	model.ReasonStaleSnapshot, model.ReasonNotIdle, model.ReasonOperatorTyping,
 	model.ReasonWaitUI, model.ReasonPinMismatch, model.ReasonPinDown,
+	// v0.3.68 (ТЗ 2.5): pin на сервере на паузе / без загруженной модели.
+	model.ReasonPinPaused, model.ReasonPinModelOff,
 	model.ReasonPreferWait, model.ReasonAccept, model.ReasonCooldown,
 	model.ReasonExternal, model.ReasonNoUpServer, model.ReasonNodeDrain,
 	model.ReasonHeldOK,
@@ -98,9 +100,10 @@ func TestMetaWhyMapsComplete(t *testing.T) {
 }
 
 // TestServerStateLabels — подписи отображаемых состояний сервера (3.2).
+// v0.3.68 (ТЗ 2.1/2.2): DRAINING заменён на MODEL_OFF.
 func TestServerStateLabels(t *testing.T) {
 	d := Meta("test", "NORMAL")
-	for _, code := range []string{"UP", "DRAINING", "PAUSED", "QUARANTINED", "DOWN",
+	for _, code := range []string{"UP", "PAUSED", "MODEL_OFF", "QUARANTINED", "DOWN",
 		"MODEL_PROBLEM", "KEY_MISSING", "DISABLED", "REMOVING"} {
 		found := false
 		for _, e := range d.Servers {

@@ -5,10 +5,12 @@ package api
 // команда KindVllmControl уходит узлу на машине сервера (узлы RunPilot стоят
 // на обеих GPU-серверах), узел исполняет фиксированные команды
 // /usr/local/bin/vllm (раздел 10 ТЗ — без оболочки; аргументы валидируются
-// на узле). Фаза 4 (владелец 2026-12-14, «начинай фазы 3-4»): действие
-// switch — сквозное переключение профиля из UI: сервер выводится из выдачи
-// (DRAINING), узлу уходит start, drain снимается только после готовности
-// гейта (/health healthy), иначе сервер вернулся бы в выдачу с 502.
+// на узле).
+//
+// v0.3.68 (ТЗ 2.2/2.3): состояние сервера определяет факт с узла
+// (onModelFact), а не команда — загрузка и выгрузка командой vllm в
+// терминале видны так же, как из веба; switch больше не выводит сервер из
+// выдачи, смена модели проходит через MODEL_OFF с подписью «загружается».
 
 import (
 	"context"
@@ -27,6 +29,11 @@ import (
 // serverVllmStatus — GET /api/v1/servers/{name}/vllm: профили config.yaml
 // узла, активный профиль, вывод скрипта status, состояние watchdog autostop
 // (минуты из флага + vllm-autostop.service — дисплей фазы 2).
+//
+// v0.3.68 (ТЗ 2.3/2.6): model_state/model_state_at/model_state_detail —
+// состояние модели по факту с узла; active_loaded — профиль выбран загруженной
+// моделью (иначе это «последний профиль», ТЗ 2.6); model_node — узел-
+// исполнитель (строка «Исполнитель», ТЗ 2.6).
 func (s *Server) serverVllmStatus(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	c, err := s.store.GetServer(name)
@@ -43,15 +50,26 @@ func (s *Server) serverVllmStatus(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusBadGateway, "VLLM_FAILED", rep.Detail)
 		return
 	}
+	ms, hasMS := s.hub.ModelState(name)
+	modelState, modelStateAt, modelStateDetail, modelNode := "", time.Time{}, "", ""
+	if hasMS {
+		modelState, modelStateAt, modelStateDetail = string(ms.Fact), ms.At, ms.Detail
+		modelNode = ms.Node
+	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{
-		"server":           name,
-		"profiles":         rep.VllmProfiles,
-		"active":           rep.VllmActive,
-		"status":           rep.VllmStatus,
-		"autostop_minutes": rep.VllmAutostopMinutes,
-		"autostop_service": rep.VllmAutostopService,
-		"last_request_ts":  rep.VllmLastRequestTs,
+		"server":            name,
+		"profiles":          rep.VllmProfiles,
+		"active":            rep.VllmActive,
+		"active_loaded":     hasMS && ms.Fact == model.ModelLoaded && rep.VllmActive != "",
+		"status":            rep.VllmStatus,
+		"autostop_minutes":  rep.VllmAutostopMinutes,
+		"autostop_service":  rep.VllmAutostopService,
+		"last_request_ts":   rep.VllmLastRequestTs,
+		"model_state":       modelState,
+		"model_state_at":    modelStateAt,
+		"model_state_detail": modelStateDetail,
+		"model_node":        modelNode,
 	})
 }
 
@@ -59,9 +77,13 @@ func (s *Server) serverVllmStatus(w http.ResponseWriter, r *http.Request) {
 // {"action": "start"|"stop"|"autostop"|"switch", "profile": "...", "minutes": N}.
 // start/stop/switch — только без активных ходов (иначе оборвём сессию на
 // середине модели — 409 SERVER_BUSY); autostop разрешён всегда (запросы не
-// трогает). switch (фаза 4) — drain-then-switch: сервер в DRAINING на время
-// перезагрузки модели, drain снимается после готовности гейта.
-// v0.3.60: stop ставит сервер в PAUSED («Пауза»), start/switch снимают.
+// трогает).
+//
+// v0.3.68 (ТЗ 2.2): выгрузка/загрузка модели и пауза — разные вещи.
+// Состояние меняет факт с узла (onModelFact): stop → MODEL_OFF,
+// start/switch → LOADING, затем UP. Отдельного вывода сервера из выдачи на
+// время switch нет — смена модели проходит через MODEL_OFF с подписью
+// «загружается».
 func (s *Server) serverVllmControl(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	var body struct {
@@ -118,61 +140,47 @@ func (s *Server) serverVllmControl(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	// Фаза 4: switch — drain-then-switch. Сервер выводится из выдачи
-	// (DRAINING); drain снимает watchSwitchReady после готовности гейта.
-	// Если оператор уже вывел сервер — его drain не трогаем: переключение
-	// его не снимает (иначе сняли бы чужой операторский drain).
+	// v0.3.68 (ТЗ 2.2): switch — та же загрузка, что и start: узел понимает
+	// start/stop/autostop/status, отдельного вывода из выдачи нет.
 	nodeAction := body.Action
-	drained := false
 	if body.Action == "switch" {
-		nodeAction = "start" // узел понимает start/stop/autostop/status
-		if s.serverReg != nil && s.serverReg.StateOf(name) != model.ServerDraining &&
-			s.serverDrain != nil {
-			if err := s.serverDrain(name, true); err != nil {
-				httpError(w, http.StatusInternalServerError, "DRAIN_FAILED", err.Error())
-				return
-			}
-			drained = true
-		}
+		nodeAction = "start"
 	}
 	rep, err := s.dispatchVllm(r.Context(), c, nodeAction, body.Profile, body.Minutes)
 	if err != nil {
-		s.restoreDrain(name, drained, "ошибка узла")
 		httpError(w, http.StatusBadGateway, "NODE_UNREACHABLE", err.Error())
 		return
 	}
 	if rep.Result != proto.ResVllmOK {
-		s.restoreDrain(name, drained, "отказ узла")
 		httpError(w, http.StatusBadGateway, "VLLM_FAILED", rep.Detail)
 		return
 	}
-	// v0.3.60 (владелец): stop — сервер в PAUSED («Пауза», синяя точка:
-	// модель не запущена, исключение из выдачи); start/switch — возврат
-	// в UP. Монитор — единственный источник состояния (sink → gateway).
+	// v0.3.68 (ТЗ 2.2/2.4): состояние придёт фактом с узла; здесь —
+	// ожидание (для уведомления при расхождении) и снятие паузы на
+	// загрузку (после загрузки сервер всегда «Работает»).
 	switch body.Action {
 	case "stop":
-		s.pauseServer(name, true)
+		s.markModelCmd(name, model.ModelUnloaded)
 	case "start", "switch":
+		s.markModelCmd(name, model.ModelLoaded)
 		s.pauseServer(name, false)
-	}
-	if drained {
-		go s.watchSwitchReady(name)
+		go s.watchModelLoad(name)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{
 		"server": name, "action": body.Action,
 		"result": rep.Result, "detail": rep.Detail,
-		"drained": drained,
 	})
 }
 
-// pauseServer — v0.3.60: состояние PAUSED/UP через монитор (команды
-// оператора vllm stop/start/switch). Монитор не подключён (тесты, ранний
-// старт координатора) — no-op.
+// pauseServer — v0.3.60: состояние PAUSED/UP через монитор (команда
+// владельца vllm start/switch снимает паузу — после загрузки сервер всегда
+// «Работает», ТЗ 2.2). Монитор не подключён (тесты, ранний старт
+// координатора) — no-op.
 // v0.3.64: применённая пауза переживает рестарт координатора
 // (operator_state server_paused; восстановление — monitor.Pause при
-// старте, serve.go). Из DRAINING/SLEEPING Pause — no-op (операторский
-// drain важнее): запись не создаётся.
+// старте, serve.go). Из MODEL_OFF/SLEEPING Pause — no-op: пауза без
+// загруженной модели бессмысленна, её снимает загрузка.
 func (s *Server) pauseServer(name string, on bool) {
 	if s.mon == nil {
 		return
@@ -186,20 +194,6 @@ func (s *Server) pauseServer(name string, on bool) {
 	}
 	if err := s.store.SetOperatorState(name, store.OperatorStateServerPaused, on); err != nil {
 		s.log.Warn("api: пауза сервера не сохранена", "server", name, "err", err)
-	}
-}
-
-// restoreDrain — снять drain, выставленный switch'ем, при отказе узла:
-// модель не перезагружалась, сервер возвращается в выдачу. Ошибки снимания
-// логируются, а не проглатываются (сервер останется в DRAINING — оператор
-// снимет drain вручную).
-func (s *Server) restoreDrain(name string, drained bool, cause string) {
-	if !drained {
-		return
-	}
-	if err := s.serverDrain(name, false); err != nil {
-		s.log.Warn("api: vllm switch: drain не снят после отказа",
-			"server", name, "cause", cause, "err", err)
 	}
 }
 
@@ -229,36 +223,6 @@ func (s *Server) waitMachineUp(name string, ctx context.Context) bool {
 	}
 }
 
-// watchSwitchReady — дождаться готовности гейта и снять drain после
-// успешного switch: `vllm start` отдаёт управление до загрузки модели
-// (docker compose up -d detached), снять drain сразу — значит вернуть
-// сервер с 502 в выдачу. Опрос /health до healthy либо таймаута; по
-// таймауту сервер остаётся в DRAINING (модель могла не подняться — drain
-// снимает оператор вручную).
-func (s *Server) watchSwitchReady(name string) {
-	deadline := time.Now().Add(vllmSwitchWatchTimeout)
-	tick := time.NewTicker(vllmSwitchPollInterval)
-	defer tick.Stop()
-	for range tick.C {
-		ctx, cancel := context.WithTimeout(context.Background(), vllmSwitchProbeTimeout)
-		ok := s.serverReg != nil && s.serverReg.HealthOK(name, ctx)
-		cancel()
-		if ok {
-			if err := s.serverDrain(name, false); err != nil {
-				s.log.Warn("api: vllm switch: drain не снят после готовности",
-					"server", name, "err", err)
-			} else {
-				s.log.Info("api: vllm switch: модель готова, drain снят", "server", name)
-			}
-			return
-		}
-		if time.Now().After(deadline) {
-			s.log.Warn("api: vllm switch: модель не готова за таймаут, сервер оставлен в DRAINING",
-				"server", name)
-			return
-		}
-	}
-}
 
 // dispatchVllm — команда KindVllmControl узлу сервера. Разрешение узла —
 // gpuNodeFor (телеметрия GPU-сервера, иначе HostIP апстрима): узел стоит на

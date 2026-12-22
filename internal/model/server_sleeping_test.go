@@ -18,10 +18,10 @@ func TestSetSleepingFromUpAndDown(t *testing.T) {
 	if !changed2 || h2.State != ServerSleeping {
 		t.Fatalf("DOWN → sleep: %v changed=%v", h2.State, changed2)
 	}
-	// Из DRAINING сон не ставится.
-	dr := ServerHealth{State: ServerDraining}
+	// Из MODEL_OFF сон не ставится (v0.3.68: сервер не в выдаче).
+	dr := ServerHealth{State: ServerModelOff}
 	if _, c := dr.SetSleeping(true); c {
-		t.Fatal("DRAINING → sleep не должен менять состояние")
+		t.Fatal("MODEL_OFF → sleep не должен менять состояние")
 	}
 	// Из OVERLOADED сон ставится (v0.3.59).
 	ov := ServerHealth{State: ServerOverloaded}

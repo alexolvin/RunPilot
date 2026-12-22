@@ -99,8 +99,8 @@ await page.waitForTimeout(2000);
 const enSrv = await page.evaluate(() => {
   const t = document.body.innerText;
   return {
-    enBadge: /Available|Unreachable|Draining|Quarantined|Paused|Removing|Disabled/.test(t),
-    ruLeak: ['Доступен', 'Недоступен', 'Обслуживание', 'Карантин', 'Отключён'].filter((w) => t.includes(w)),
+    enBadge: /Running|Unreachable|Model not loaded|Quarantined|Paused|Removing|Disabled/.test(t),
+    ruLeak: ['Работает', 'Недоступен', 'Модель не загружена', 'Карантин', 'Отключён'].filter((w) => t.includes(w)),
   };
 });
 results.push({ page: 'servers (EN)', ...enSrv });

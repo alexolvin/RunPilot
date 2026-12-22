@@ -164,30 +164,82 @@ func TestServerHealthUpDown(t *testing.T) {
 	}
 }
 
-func TestServerHealthDraining(t *testing.T) {
+// v0.3.68 (ТЗ 2.1/2.2): MODEL_OFF — «Модель не загружена». Ставится фактом
+// с узла (SetModelOff(true) из любого состояния), возврат в UP — только
+// загрузка модели (SetModelOff(false)); health-пробы состояние не меняют.
+func TestServerHealthModelOff(t *testing.T) {
 	const downAfter, upAfter = 3, 2
 	h := NewServerHealth()
-	h, changed := h.SetDraining(true)
-	if h.State != ServerDraining || !changed {
-		t.Fatalf("UP → DRAINING: %s, %v", h.State, changed)
+	h, changed := h.SetModelOff(true)
+	if h.State != ServerModelOff || !changed {
+		t.Fatalf("UP → MODEL_OFF: %s, %v", h.State, changed)
 	}
-	// Health-отказ из DRAINING ведёт в DOWN.
-	for i := 0; i < downAfter; i++ {
+	// Повторный факт — no-op.
+	h, changed = h.SetModelOff(true)
+	if h.State != ServerModelOff || changed {
+		t.Fatalf("повторный SetModelOff(true): %s, changed=%v", h.State, changed)
+	}
+	// Пробы (неудача, быстрый/медленный успех) состояние не меняют.
+	for _, c := range []struct{ healthy, slow bool }{
+		{false, false}, {true, false}, {true, true},
+	} {
+		h, _ = h.ObserveSlow(c.healthy, c.slow, downAfter, upAfter, 5000)
+		if h.State != ServerModelOff {
+			t.Fatalf("MODEL_OFF + проба (healthy=%v, slow=%v): %s", c.healthy, c.slow, h.State)
+		}
+	}
+	// Загрузка модели: MODEL_OFF → UP («после загрузки сервер всегда
+	// "Работает"», ТЗ 2.2).
+	h, changed = h.SetModelOff(false)
+	if h.State != ServerUp || !changed {
+		t.Fatalf("MODEL_OFF → UP: %s, changed=%v", h.State, changed)
+	}
+	// Из UP загрузка не меняет состояние.
+	h, changed = h.SetModelOff(false)
+	if h.State != ServerUp || changed {
+		t.Fatalf("повторный SetModelOff(false) из UP: %s, changed=%v", h.State, changed)
+	}
+}
+
+// v0.3.68 (ТЗ 2.2): выгрузка модели на паузе снимает паузу — MODEL_OFF
+// перезаписывает PAUSED; обратный переход (загрузка) ведёт в UP, а не в
+// паузу.
+func TestServerHealthModelOffClearsPause(t *testing.T) {
+	h, _ := NewServerHealth().SetPaused(true)
+	h, changed := h.SetModelOff(true)
+	if h.State != ServerModelOff || !changed {
+		t.Fatalf("PAUSED → MODEL_OFF: %s, changed=%v", h.State, changed)
+	}
+	h, changed = h.SetModelOff(false)
+	if h.State != ServerUp || !changed {
+		t.Fatalf("MODEL_OFF → UP (пауза не восстановилась): %s, changed=%v", h.State, changed)
+	}
+}
+
+// v0.3.68 (ТЗ 2.2): пауза переживает временную недоступность сервера —
+// DOWN → UP не снимает её (в отличие от прежнего DRAINING, который обходил
+// автомат монитора и снимался циклом DOWN→UP).
+func TestServerHealthPauseSurvivesDownUp(t *testing.T) {
+	const downAfter, upAfter = 3, 2
+	h, _ := NewServerHealth().SetPaused(true)
+	// Пауза прилипает: неудачные пробы не ведут в DOWN.
+	for i := 0; i < downAfter*2; i++ {
 		h, _ = h.Observe(false, downAfter, upAfter)
 	}
-	if h.State != ServerDown {
-		t.Fatalf("DRAINING + %d неудач: %s", downAfter, h.State)
+	if h.State != ServerPaused {
+		t.Fatalf("PAUSED + %d неудач: %s", downAfter*2, h.State)
 	}
-	// Восстановление из DOWN возвращает в UP.
+	// Пауза, поставленная на DOWN-сервере, тоже переживает восстановление.
+	down := ServerHealth{State: ServerDown}
+	down, _ = down.SetPaused(true)
+	if down.State != ServerPaused {
+		t.Fatalf("DOWN → PAUSED: %s", down.State)
+	}
 	for i := 0; i < upAfter; i++ {
-		h, _ = h.Observe(true, downAfter, upAfter)
+		down, _ = down.Observe(true, downAfter, upAfter)
 	}
-	if h.State != ServerUp {
-		t.Fatalf("DOWN + %d удач: %s", upAfter, h.State)
-	}
-	h, changed = h.SetDraining(false)
-	if h.State != ServerUp || changed {
-		t.Fatalf("повторный undrain из UP: %s, %v", h.State, changed)
+	if down.State != ServerPaused {
+		t.Fatalf("PAUSED + %d удач: %s (пауза не должна сниматься)", upAfter, down.State)
 	}
 }
 
@@ -249,11 +301,11 @@ func TestServerHealthOverloaded(t *testing.T) {
 	if h.State != ServerDown {
 		t.Fatalf("OVERLOADED + %d неудач: %s", downAfter, h.State)
 	}
-	// DRAINING прилипает: медленные успехи не берут в OVERLOADED.
-	dr, _ := NewServerHealth().SetDraining(true)
+	// v0.3.68: MODEL_OFF прилипает — медленные успехи не берут в OVERLOADED.
+	dr, _ := NewServerHealth().SetModelOff(true)
 	dr, _ = dr.ObserveSlow(true, true, downAfter, upAfter, 5000)
-	if dr.State != ServerDraining {
-		t.Fatalf("DRAINING + медленный успех: %s", dr.State)
+	if dr.State != ServerModelOff {
+		t.Fatalf("MODEL_OFF + медленный успех: %s", dr.State)
 	}
 	// SLEEPING: живой медленный проб снимает сон в UP (сон — одним ответом).
 	h = ServerHealth{State: ServerSleeping}
@@ -274,9 +326,9 @@ func TestServerHealthOverloaded(t *testing.T) {
 	}
 }
 
-// v0.3.60: PAUSED — «Пауза» (кнопка «Остановить»): операторная команда.
+// v0.3.60: PAUSED — «Пауза» (команда владельца): операторная команда.
 // UP/OVERLOADED/DOWN → PAUSED; PAUSED → UP только SetPaused(false) со
-// сбросом серии; из SLEEPING/DRAINING — no-op.
+// сбросом серии; из SLEEPING/MODEL_OFF — no-op.
 func TestServerHealthPaused(t *testing.T) {
 	h, changed := NewServerHealth().SetPaused(true)
 	if h.State != ServerPaused || !changed {
@@ -295,8 +347,9 @@ func TestServerHealthPaused(t *testing.T) {
 	if h.FailStreak != 0 || h.OKStreak != 0 {
 		t.Fatalf("серия не сброшена: %+v", h)
 	}
-	// Из SLEEPING/DRAINING пауза не ставится (no-op).
-	for _, st := range []ServerState{ServerSleeping, ServerDraining} {
+	// Из SLEEPING/MODEL_OFF пауза не ставится (no-op): без загруженной
+	// модели паузу снимает загрузка (ТЗ 2.2).
+	for _, st := range []ServerState{ServerSleeping, ServerModelOff} {
 		hh := ServerHealth{State: st}
 		hh, changed = hh.SetPaused(true)
 		if hh.State != st || changed {

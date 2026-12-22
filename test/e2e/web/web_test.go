@@ -23,6 +23,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -51,6 +52,8 @@ const (
 var (
 	chromeFlag = flag.String("chrome", "/usr/bin/google-chrome", "путь к Chrome/Chromium")
 	outFlag    = flag.String("out", "docs/evidence/W4/control", "каталог evidence (пусто — не писать)")
+	// timeRe — время ЧЧ:ММ(:СС) в DOM (fmtTime: локальное ЧЧ:ММ:SS).
+	timeRe = regexp.MustCompile(`\d{2}:\d{2}`)
 )
 
 var (
@@ -161,6 +164,25 @@ func startStand(t *testing.T, scenario string) string {
 	return ""
 }
 
+// e2eViewport — вьюпорт вкладки: env RP_E2E_VIEWPORT («WxH», например
+// 390x844 / 1280x800 — ТЗ П7), иначе десктоп 1440×900.
+func e2eViewport() (int, int) {
+	s := os.Getenv("RP_E2E_VIEWPORT")
+	if s == "" {
+		return 1440, 900
+	}
+	parts := strings.SplitN(s, "x", 2)
+	if len(parts) != 2 {
+		return 1440, 900
+	}
+	w, errW := strconv.Atoi(parts[0])
+	h, errH := strconv.Atoi(parts[1])
+	if errW != nil || errH != nil || w <= 0 || h <= 0 {
+		return 1440, 900
+	}
+	return w, h
+}
+
 // openApp — новая вкладка: логин + переход на страницу + догрузка (SSE).
 func openApp(t *testing.T, webURL, page string) *rod.Page {
 	t.Helper()
@@ -169,7 +191,8 @@ func openApp(t *testing.T, webURL, page string) *rod.Page {
 		t.Fatalf("вкладка: %v", err)
 	}
 	t.Cleanup(func() { _ = pg.Close() })
-	pg.MustSetViewport(1440, 900, 1, false)
+	vw, vh := e2eViewport()
+	pg.MustSetViewport(vw, vh, 1, false)
 	pg.MustEvalOnNewDocument(observerJS)
 
 	pg.MustNavigate(webURL + "/web/login")
@@ -1373,4 +1396,312 @@ func TestControl7NodeDownLabel(t *testing.T) {
 		"label": want,
 	})
 	t.Logf("CONTROL 7: узел=%s подпись=%q — обрыв/возврат OK", run.Host, want)
+}
+
+// --- v0.3.68 (ТЗ 2.1–2.6): три рабочих состояния сервера ---
+
+// fakeModelNode — узел-исполнитель сервера (ТЗ 2.3/2.6/3.2): после hello
+// шлёт телеметрию GPU (координатор по ней находит исполнителя команд vllm)
+// и состояние модели по факту (KindModelFact), отвечает VLLM_OK на
+// KindVllmControl (профили config.yaml) и записывает последние команды.
+//
+// Состояние модели меняет тест (sendFact) — как это делает настоящий узел:
+// docker-контейнер активного профиля и ответ апстрима гейта.
+type fakeModelNode struct {
+	conn   *websocket.Conn
+	server string
+	wmu    sync.Mutex // запись в соединение (sendFact + ответы на команды)
+	cmu    sync.Mutex
+	cmds   []runpilotproto.Msg // все команды vllm_control (по порядку)
+	fact   string
+	detail string
+}
+
+// sawCmd — узел получал команду (action, profile): load() карточки после
+// каждой команды шлёт status, поэтому «последняя команда» гоняется —
+// проверяем по журналу.
+func (f *fakeModelNode) sawCmd(action, profile string) bool {
+	f.cmu.Lock()
+	defer f.cmu.Unlock()
+	for _, m := range f.cmds {
+		if m.VllmAction == action && m.VllmProfile == profile {
+			return true
+		}
+	}
+	return false
+}
+
+// sendFact — состояние модели по факту (переход определяет координатор).
+func (f *fakeModelNode) sendFact(fact, detail string) {
+	f.cmu.Lock()
+	f.fact, f.detail = fact, detail
+	f.cmu.Unlock()
+	f.wmu.Lock()
+	defer f.wmu.Unlock()
+	m := runpilotproto.New(runpilotproto.KindModelFact)
+	m.Server = f.server
+	m.VllmModelState = fact
+	m.VllmModelDetail = detail
+	_ = f.conn.WriteJSON(m)
+}
+
+// lastCmd — последняя команда координатора узлу (пустой Msg — не было).
+func (f *fakeModelNode) lastCmd() runpilotproto.Msg {
+	f.cmu.Lock()
+	defer f.cmu.Unlock()
+	if len(f.cmds) == 0 {
+		return runpilotproto.Msg{}
+	}
+	return f.cmds[len(f.cmds)-1]
+}
+
+// cmdsSnapshot — журнал команд (action/profile) для сообщений об ошибке.
+func (f *fakeModelNode) cmdsSnapshot() []map[string]string {
+	f.cmu.Lock()
+	defer f.cmu.Unlock()
+	out := make([]map[string]string, 0, len(f.cmds))
+	for _, m := range f.cmds {
+		out = append(out, map[string]string{"action": m.VllmAction, "profile": m.VllmProfile})
+	}
+	return out
+}
+
+func startFakeModelNode(t *testing.T, webURL, host, server string) *fakeModelNode {
+	t.Helper()
+	ws := "ws" + strings.TrimPrefix(webURL, "http") + "/api/v1/node"
+	hdr := http.Header{}
+	hdr.Set("Authorization", "Bearer "+token)
+	conn, resp, err := websocket.DefaultDialer.Dial(ws, hdr)
+	if err != nil {
+		status := 0
+		if resp != nil {
+			status = resp.StatusCode
+		}
+		t.Fatalf("фейковый узел: dial (%d): %v", status, err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	hello := runpilotproto.New(runpilotproto.KindHello)
+	hello.Host = host
+	hello.HostIP = "127.0.0.1" // удалённый адрес соединения — петлевой стенд
+	if err := conn.WriteJSON(hello); err != nil {
+		t.Fatalf("фейковый узел: hello: %v", err)
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	var cfg runpilotproto.Msg
+	if err := conn.ReadJSON(&cfg); err != nil {
+		t.Fatalf("фейковый узел: config после hello: %v", err)
+	}
+	if cfg.Type != runpilotproto.KindConfig {
+		t.Fatalf("фейковый узел: первый ответ = %s, хочу config", cfg.Type)
+	}
+	_ = conn.SetReadDeadline(time.Time{})
+	f := &fakeModelNode{conn: conn, server: server}
+	// Телеметрия GPU: узел объявляет сервер (node.gpu_server) — gpuNodeFor
+	// находит по ней исполнителя (ТЗ 3.2: подбор первого узла по IP убран).
+	gpu := runpilotproto.New(runpilotproto.KindGPU)
+	gpu.Server = server
+	gpu.Cards = []runpilotproto.GPUCard{{Index: 0, UtilPercent: 7, TempC: 51, PowerW: 180}}
+	if err := conn.WriteJSON(gpu); err != nil {
+		t.Fatalf("фейковый узел: gpu: %v", err)
+	}
+	go func() {
+		for {
+			var m runpilotproto.Msg
+			if err := conn.ReadJSON(&m); err != nil {
+				return
+			}
+			if m.Type != runpilotproto.KindVllmControl {
+				continue
+			}
+			f.cmu.Lock()
+			f.cmds = append(f.cmds, m)
+			detail := f.detail
+			f.cmu.Unlock()
+			f.wmu.Lock()
+			r := runpilotproto.New(runpilotproto.KindReply)
+			r.CmdID = m.CmdID
+			r.Result = runpilotproto.ResVllmOK
+			r.Detail = detail
+			r.VllmProfiles = []string{"qwen4-35b-u", "qwen4-30b"}
+			r.VllmActive = "qwen4-35b-u"
+			r.VllmStatus = "vllm: профиль qwen4-35b-u, контейнер vllm-qwen4-35b-u"
+			r.VllmAutostopMinutes = 30
+			r.VllmAutostopService = "active"
+			err := conn.WriteJSON(r)
+			f.wmu.Unlock()
+			if err != nil {
+				return
+			}
+		}
+	}()
+	return f
+}
+
+// TestControl8ServerModelStates — v0.3.68 ТЗ 2.1–2.6 (браузерная
+// верификация): три рабочих состояния сервера («Работает», «Пауза»,
+// «Модель не загружена»), переход по факту с узла, подпись «загружается»
+// со временем, кнопка «Загрузить модель», «Активный» только у загруженной
+// модели (иначе — «Последний профиль»), строка «Исполнитель».
+func TestControl8ServerModelStates(t *testing.T) {
+	webURL := startStand(t, "normal")
+	pg := openApp(t, webURL, "servers")
+	requireOnline(t, pg)
+
+	// srv-02 — сервер без активных ходов (иначе команды модели 409
+	// SERVER_BUSY); узел-исполнитель — отдельное соединение (node-01
+	// занят сессиями сценария).
+	const srv = "srv-02"
+	const modelNode = "node-gpu"
+	node := startFakeModelNode(t, webURL, modelNode, srv)
+	pg.MustEval(fmt.Sprintf("() => { location.hash = '#/servers/%s'; }", srv))
+	time.Sleep(1200 * time.Millisecond)
+
+	// --- ассерты DOM/API ---
+	// srvState — состояние сервера из /state (сырой код состояния;
+	// ServerRow — строчные ключи name/state).
+	srvState := func() string {
+		b := evalJSON(t, pg, fmt.Sprintf(
+			`() => (async()=>{const r=await fetch('/api/v1/state');const d=await r.json();`+
+				`const s=(d.servers||[]).find((x)=>x.name===%q);return s?s.state:'NO_SERVER';})()`, srv))
+		return string(b)
+	}
+	// headBadge — бейдж состояния в шапке карточки сервера.
+	headBadge := func() string {
+		b := evalJSON(t, pg, `() => {const e=document.querySelector('.detail-head .badge');`+
+			`return e?e.textContent:'';}`)
+		return string(b)
+	}
+	// rowDD — содержимое ячейки строки .sc-dl--grid по подписи (dt).
+	// Строки — .sc-dl > div > div (группа .sc-dl-group → строка dt/dd).
+	rowDD := func(label string) string {
+		b := evalJSON(t, pg, fmt.Sprintf(
+			`() => {const rows=Array.from(document.querySelectorAll('.sc-dl > div > div'));`+
+				`const r=rows.find((x)=>{const d=x.querySelector('dt');`+
+				`return d&&d.textContent===%q;});`+
+				`if(!r)return 'NO_FIELD';const dd=r.querySelector('dd');return dd?dd.textContent:'';}`, label))
+		return string(b)
+	}
+	// btn — [найдена, неактивна] по точному тексту кнопки.
+	btn := func(label string) (bool, bool) {
+		b := evalJSON(t, pg, fmt.Sprintf(
+			`() => {const e=Array.from(document.querySelectorAll('button')).find(`+
+				`(x)=>x.textContent.trim()===%q);`+
+				`return e?JSON.stringify([true, e.disabled]):'null';}`, label))
+		var out [2]bool
+		_ = json.Unmarshal([]byte(string(b)), &out)
+		return out[0], out[1]
+	}
+	clickBtn := func(label string) bool {
+		v, err := pg.Eval(fmt.Sprintf(
+			`() => {const e=Array.from(document.querySelectorAll('button')).find(`+
+				`(x)=>x.textContent.trim()===%q);`+
+				`if(!e||e.disabled)return 'NO';e.click();return 'OK';}`, label))
+		return err == nil && v.Value.Str() == "OK"
+	}
+	// waitFor — опрос до 15 с (SSE + асинхронный факт узла).
+	waitFor := func(cond func() bool) bool {
+		deadline := time.Now().Add(15 * time.Second)
+		for time.Now().Before(deadline) {
+			if cond() {
+				return true
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+		return false
+	}
+	// waitState — состояние сервера в /state и бейдж в шапке.
+	waitState := func(state, badge string) {
+		if !waitFor(func() bool { return srvState() == state && headBadge() == badge }) {
+			t.Fatalf("состояние сервера: /state=%q бейдж=%q, хочу %q/%q",
+				srvState(), headBadge(), state, badge)
+		}
+	}
+
+	// 1. UNLOADED — «Модель не загружена»: кнопки «Загрузить модель»
+	// активна, «Выгрузить модель» неактивна; профиль — «Последний
+	// профиль» (ТЗ 2.6); «Исполнитель» — имя узла.
+	node.sendFact("UNLOADED", "")
+	waitState("MODEL_OFF", "Модель не загружена")
+	if !waitFor(func() bool {
+		return strings.Contains(rowDD("Исполнитель"), modelNode)
+	}) {
+		t.Fatalf("строка «Исполнитель»: %q, хочу содержать %q", rowDD("Исполнитель"), modelNode)
+	}
+	if dd := rowDD("Последний профиль"); !strings.Contains(dd, "qwen4-35b-u") {
+		t.Fatalf("«Последний профиль» = %q, хочу содержать qwen4-35b-u", dd)
+	}
+	if rowDD("Активный") != "NO_FIELD" {
+		t.Fatalf("без загруженной модели строка «Активный» есть: %q", rowDD("Активный"))
+	}
+	if found, disabled := btn("Загрузить модель"); !found || disabled {
+		t.Fatalf("кнопка «Загрузить модель»: найдена=%v неактивна=%v, хочу true/false; кнопки: %s",
+			found, disabled, string(evalJSON(t, pg,
+				`() => JSON.stringify(Array.from(document.querySelectorAll('button')).map((x)=>({t:x.textContent.trim(),d:x.disabled,ti:x.title})))`)))
+	}
+	if found, disabled := btn("Выгрузить модель"); !found || !disabled {
+		t.Fatalf("кнопка «Выгрузить модель»: найдена=%v неактивна=%v, хочу true/true", found, disabled)
+	}
+
+	// 2. Команда «Загрузить модель» → узел-исполнитель получает start с
+	// профилем (ТЗ 3.2); факт LOADING — подпись «загружается» и время,
+	// кнопки модели неактивны (ТЗ 2.6).
+	if !clickBtn("Загрузить модель") {
+		t.Fatal("клик «Загрузить модель» не сработал")
+	}
+	if !waitFor(func() bool { return node.sawCmd("start", "qwen4-35b-u") }) {
+		t.Fatalf("узлу нет команды start с профилем; журнал: %+v", node.cmdsSnapshot())
+	}
+	node.sendFact("LOADING", "апстрим http://127.0.0.1:8004 не отвечает")
+	if !waitFor(func() bool { return strings.Contains(rowDD("Статус"), "загружается") }) {
+		t.Fatalf("строка «Статус» = %q, хочу содержать «загружается»", rowDD("Статус"))
+	}
+	if dd := rowDD("Статус"); !timeRe.MatchString(dd) {
+		t.Fatalf("строка «Статус» = %q, хочу время ЧЧ:ММ:СС рядом с «загружается»", dd)
+	}
+	if found, disabled := btn("Загрузить модель"); !found || !disabled {
+		t.Fatalf("во время загрузки «Загрузить модель»: найдена=%v неактивна=%v, хочу true/true", found, disabled)
+	}
+
+	// 3. LOADED — «Работает» (ТЗ 2.2: после загрузки сервер всегда
+	// работает), «Активный» — профиль загруженной модели.
+	node.sendFact("LOADED", "")
+	waitState("UP", "Работает")
+	if !waitFor(func() bool { return strings.Contains(rowDD("Активный"), "qwen4-35b-u") }) {
+		t.Fatalf("строка «Активный» = %q, хочу содержать qwen4-35b-u", rowDD("Активный"))
+	}
+	if found, disabled := btn("Выгрузить модель"); !found || disabled {
+		t.Fatalf("кнопка «Выгрузить модель»: найдена=%v неактивна=%v, хочу true/false", found, disabled)
+	}
+
+	// 4. «Пауза» — кнопка внизу карточки: состояние PAUSED, кнопка
+	// становится «Снять с паузы» (ТЗ 2.6).
+	if !clickBtn("Пауза") {
+		t.Fatal("клик «Пауза» не сработал")
+	}
+	waitState("PAUSED", "Пауза")
+	if found, disabled := btn("Снять с паузы"); !found || disabled {
+		t.Fatalf("кнопка «Снять с паузы»: найдена=%v неактивна=%v, хочу true/false", found, disabled)
+	}
+
+	// 5. Выгрузка на паузе (ТЗ 2.2): stop → UNLOADED → «Модель не
+	// загружена», пауза снята; загрузка возвращает «Работает».
+	if !clickBtn("Выгрузить модель") {
+		t.Fatal("клик «Выгрузить модель» не сработал")
+	}
+	if !waitFor(func() bool { return node.sawCmd("stop", "") }) {
+		t.Fatalf("узлу нет команды stop; журнал: %+v", node.cmdsSnapshot())
+	}
+	node.sendFact("UNLOADED", "")
+	waitState("MODEL_OFF", "Модель не загружена")
+	node.sendFact("LOADED", "")
+	waitState("UP", "Работает")
+
+	checkConsole(t, pg)
+	writeEvidence(t, "control8_server_model_states.json", map[string]any{
+		"server": srv, "node": modelNode,
+		"cmds":     node.cmdsSnapshot(),
+		"states":   []string{"MODEL_OFF", "UP", "PAUSED", "MODEL_OFF", "UP"},
+		"final_state": srvState(), "final_badge": headBadge(),
+	})
+	t.Logf("CONTROL 8: сервер=%s узел=%s — MODEL_OFF/LOADING/UP/PAUSED OK", srv, modelNode)
 }

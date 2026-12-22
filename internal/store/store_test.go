@@ -43,9 +43,9 @@ func TestMigrateAndSchemaVersion(t *testing.T) {
 	// 030_node_settings, 031_session_settings, 032_api_client_allowed_models,
 	// 033_session_model, 034_class_realtime_rename, 035_session_node_lost,
 	// 036_session_node_lost_resume_sent, 037_session_gone_reason,
-	// 038_adopt_fields.
-	if v != 38 {
-		t.Fatalf("schema_version = %d, ждём 38", v)
+	// 038_adopt_fields, 039_server_paused_rename.
+	if v != 39 {
+		t.Fatalf("schema_version = %d, ждём 39", v)
 	}
 	// Повторное открытие — идемпотентно.
 	if err := s.Close(); err != nil {
@@ -91,8 +91,8 @@ func TestOpenIdempotent(t *testing.T) {
 		t.Fatalf("повторное Open: %v", err)
 	}
 	defer func() { _ = s2.Close() }()
-	if v, _ := s2.SchemaVersion(); v != 38 {
-		t.Fatalf("schema_version после повторного Open = %d (хотим 38)", v)
+	if v, _ := s2.SchemaVersion(); v != 39 {
+		t.Fatalf("schema_version после повторного Open = %d (хотим 39)", v)
 	}
 }
 
@@ -133,6 +133,48 @@ func TestMigration038AdoptFields(t *testing.T) {
 	}
 	if rec.PaneID != "" || rec.QwenSessionID != "" {
 		t.Fatalf("pane_id/qwen_session_id не восстанавливаются: %+v", rec)
+	}
+}
+
+// TestMigration039ServerPausedRename — 039_server_paused_rename (v0.3.68,
+// ТЗ 2.7): прежние записи server_paused удалены (состояние модели определит
+// узел), записи server_drain переименованы в server_paused (пауза переживает
+// рестарт координатора). Одна транзакция (applyOneMigration).
+func TestMigration039ServerPausedRename(t *testing.T) {
+	s, path := openTest(t)
+	// Записи «до миграции»: старый server_paused («модель остановлена») и
+	// server_drain (DRAINING).
+	if err := s.SetOperatorState("old-paused", OperatorStateServerPaused, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetOperatorState("drained", OperatorStateServerDrain, true); err != nil {
+		t.Fatal(err)
+	}
+	// Откатить 039 и перезапустить миграцию (как рабочая БД → v0.3.68).
+	if _, err := s.db.Exec(`DELETE FROM schema_version WHERE version >= 39`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s2, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s2.Close() })
+	paused, err := s2.OperatorStates(OperatorStateServerPaused)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(paused) != 1 || paused[0] != "drained" {
+		t.Fatalf("server_paused = %v, хочу [drained] (старая запись удалена, drain переименован)", paused)
+	}
+	drains, err := s2.OperatorStates(OperatorStateServerDrain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(drains) != 0 {
+		t.Fatalf("server_drain = %v, хочу пусто (вид переименован)", drains)
 	}
 }
 

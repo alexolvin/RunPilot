@@ -245,6 +245,14 @@ func (w *WSClient) session(ctx context.Context) (bool, error) {
 		go func() { ch <- w.node.RunProxyLoad(connCtx, send) }()
 		proxyDone = ch
 	}
+	// model_fact (v0.3.68, ТЗ 2.3): состояние модели по факту — источник
+	// истины для состояния сервера (MODEL_OFF ↔ UP).
+	var modelDone <-chan error
+	if w.node.ModelFactEnabled() {
+		ch := make(chan error, 1)
+		go func() { ch <- w.node.RunModelFact(connCtx, send) }()
+		modelDone = ch
+	}
 
 	readErr := func(err error) (bool, error) {
 		cancelConn()
@@ -254,6 +262,9 @@ func (w *WSClient) session(ctx context.Context) (bool, error) {
 		}
 		if proxyDone != nil {
 			<-proxyDone
+		}
+		if modelDone != nil {
+			<-modelDone
 		}
 		<-writerDone
 		return established, err

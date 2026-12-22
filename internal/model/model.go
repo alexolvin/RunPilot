@@ -66,10 +66,6 @@ const (
 	// идущие не отцепляются; DOWN-алерт не шлётся; в UP возвращается
 	// после upAfter быстрых проб подряд.
 	ServerOverloaded ServerState = "OVERLOADED"
-	// Оператор выводит сервер из выдачи: новые ходы не выдаются, идущие
-	// доделываются. Обратимо командой «В выдачу». Sticky: health-серии не
-	// сбрасывают в UP.
-	ServerDraining ServerState = "DRAINING"
 	// v2 (S11): key_env не задана в окружении службы — сервер не годится.
 	ServerKeyMissing ServerState = "KEY_MISSING"
 	// v2 (S7/S8): модель недоступна (заданная не найдена / несколько при auto).
@@ -89,16 +85,47 @@ const (
 	// не берётся (модель не отвечает — 502 гейта ожидаема). Прилипающее:
 	// health-пробы состояние не меняют (как SLEEPING). Снимается только
 	// успешными start/switch (Monitor.Pause из serverVllmControl).
+	//
+	// v0.3.68 (ТЗ 2.1/2.2): «Пауза» — модель загружена, владелец поставил
+	// паузу. Аренд нет, идущие ходы доделываются. Прилипающее состояние
+	// меняет только монитор, поэтому пауза переживает рестарт
+	// координатора, обрыв узла и временную недоступность сервера (цикл
+	// DOWN→UP её не снимает). Заменён прежний DRAINING; прежний PAUSED
+	// («модель остановлена») переехал в MODEL_OFF.
 	ServerPaused ServerState = "PAUSED"
+	// v0.3.68 (ТЗ 2.1): «Модель не загружена» — модель выгружена или
+	// загружается. Аренд нет (модель не отвечает — 502 гейта ожидаем).
+	// Прилипающее: ставится фактом с узла (ModelFact, ТЗ 2.3), health-пробы
+	// состояние не меняют. Возврат в UP — только загрузка модели
+	// (Monitor.ModelLoaded(false)); выгрузка модели на паузе снимает паузу.
+	ServerModelOff ServerState = "MODEL_OFF"
 )
 
 // Assignable — сервер участвует в выдаче аренды: UP или OVERLOADED
 // (отстаёт, но работает — новые ходы выдаются, идущие доделываются).
-// DRAINING — намерение оператора (новые ходы не выдаются); остальные
+// PAUSED/MODEL_OFF — намерение владельца (новых аренд нет); остальные
 // состояния в выдачу не годятся.
 func (s ServerState) Assignable() bool {
 	return s == ServerUp || s == ServerOverloaded
 }
+
+// ModelFact — состояние модели сервера по факту (v0.3.68, ТЗ 2.3): узел
+// с gpu_server определяет его по контейнеру активного профиля и ответу
+// апстрима гейта. Источник истины — факт, а не последняя команда: загрузка
+// и выгрузка командой vllm в терминале видны так же, как из веба.
+type ModelFact string
+
+const (
+	// ModelLoaded — контейнер активного профиля работает, апстрим отвечает.
+	ModelLoaded ModelFact = "LOADED"
+	// ModelLoading — контейнер запущен, апстрим ещё не отвечает.
+	ModelLoading ModelFact = "LOADING"
+	// ModelUnloaded — контейнера активного профиля нет (модель выгружена).
+	ModelUnloaded ModelFact = "UNLOADED"
+	// ModelUnknown — не определить (нет доступа к docker). Состояние
+	// сервера не меняет.
+	ModelUnknown ModelFact = "UNKNOWN"
+)
 
 // FaultClass — класс отказа сервера (раздел 7.1 С4/С5/С6): классифицируется
 // по телу ответа (шаблон) и коду HTTP.
@@ -545,6 +572,10 @@ const (
 	ReasonWaitUI         = "wait_ui"
 	ReasonPinMismatch    = "pin_mismatch"
 	ReasonPinDown        = "pin_down"
+	// v0.3.68 (ТЗ 2.5): закреплённый сервер на паузе или без загруженной
+	// модели — сессия ждёт с причиной, а не уходит в HOLD(PIN_UNAVAILABLE).
+	ReasonPinPaused   = "pin_paused"
+	ReasonPinModelOff = "pin_model_off"
 	ReasonPreferWait     = "prefer_wait"
 	ReasonAccept         = "accept"
 	ReasonCooldown       = "cooldown"

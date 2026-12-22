@@ -56,9 +56,19 @@ type Server struct {
 	// update-команде узлу для детекта отката (W12).
 	buildTimeUnix int64
 
-	// serverDrain — drain/undrain сервера (runpilot server drain); ставится из
-	// serve.go (шлюз меняет состояние, планировщик — через OnChange).
+	// serverDrain — пауза сервера (runpilot server drain; v0.3.68 ТЗ 2.2:
+	// маршрут /drain и команда CLI ставят паузу); ставится из serve.go
+	// (монитор — единственный источник состояния сервера).
 	serverDrain func(name string, on bool) error
+	// serverModelOff — состояние MODEL_OFF/UP по факту модели (v0.3.68,
+	// ТЗ 2.3): ставится из serve.go (монитор). nil (тесты) — no-op.
+	serverModelOff func(name string, loaded bool)
+	// modelCmdMu + modelCmd — ожидаемое состояние модели от команды
+	// RunPilot (v0.3.68, ТЗ 2.4): сервер → LOADED (start/switch) или
+	// UNLOADED (stop). Уведомление поднимается только если факт разошёлся
+	// с ожиданием (выгрузка без команды RunPilot).
+	modelCmdMu sync.Mutex
+	modelCmd   map[string]model.ModelFact
 	// serverReg — реестр серверов в работе (W6 CRUD): AddOrUpdate/Remove.
 	serverReg serverReg
 
@@ -281,6 +291,7 @@ func NewServer(cfg *config.Config, st *store.Store, hub *Hub, clk clock.Clock, l
 		idemCache:      map[string]idemRec{},
 		idemMaxAge:     idemCacheTTL,
 		warnedVer:      map[string]bool{},
+		modelCmd:       map[string]model.ModelFact{},
 		// enroll auto_install: hostname → tailscale-IP (MagicDNS может быть выкл).
 		resolveHost: resolveTailnetHost,
 	}
@@ -455,9 +466,14 @@ func (s *Server) maybePushPoolConfig() {
 	s.log.Info("api: смена пула — пуш config узлам", "sig", sig)
 }
 
-// SetServerDrain — drain/undrain сервера (Э5); шлюз меняет состояние,
-// планировщик узнаёт через Servers.OnChange.
+// SetServerDrain — пауза/снятие с паузы сервера (Э5); состояние меняет
+// монитор, планировщик узнаёт через Servers.OnChange (v0.3.68 ТЗ 2.2).
 func (s *Server) SetServerDrain(fn func(name string, on bool) error) { s.serverDrain = fn }
+
+// SetServerModelOff — переход MODEL_OFF ↔ UP по факту загрузки модели
+// (v0.3.68, ТЗ 2.3): ставится из serve.go (монитор — единственный источник
+// состояния сервера).
+func (s *Server) SetServerModelOff(fn func(name string, loaded bool)) { s.serverModelOff = fn }
 
 // SetProfile — профиль qwen (W6 spawn: окружение/команда агента).
 func (s *Server) SetProfile(p *profiles.Qwen) { s.prof = p }
@@ -1323,6 +1339,10 @@ func (s *Server) handleNodeWS(w http.ResponseWriter, r *http.Request) {
 			// v0.3.0 этап 3 / v0.3.1: узел читает у прокси /metrics (in_flight,
 			// external) и access.log (tenants).
 			s.hub.SetProxyLoad(nodeID, m.Server, m.InFlight, m.External, m.Tenants)
+		case proto.KindModelFact:
+			// v0.3.68 (ТЗ 2.3): состояние модели сервера по факту — источник
+			// истины для MODEL_OFF ↔ UP.
+			s.onModelFact(m.Server, nodeID, model.ModelFact(m.VllmModelState), m.VllmModelDetail)
 		case proto.KindExternal:
 			// 8.2: внешние кодеры вне tmux/runpilot.
 			s.applyExternals(nodeID, m.Externals)
@@ -1654,6 +1674,8 @@ func (s *Server) ApplyNodeMsg(nodeID string, m proto.Msg) {
 		s.hub.SetGPU(m.Server, nodeID, m.Cards)
 	case proto.KindProxyLoad:
 		s.hub.SetProxyLoad(nodeID, m.Server, m.InFlight, m.External, m.Tenants)
+	case proto.KindModelFact:
+		s.onModelFact(m.Server, nodeID, model.ModelFact(m.VllmModelState), m.VllmModelDetail)
 	case proto.KindExternal:
 		s.applyExternals(nodeID, m.Externals)
 	case proto.KindAgentExit, proto.KindNodeHealth, proto.KindUpdateStatus,

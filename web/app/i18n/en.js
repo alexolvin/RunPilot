@@ -608,12 +608,12 @@ export const T = {
     delAfterDesc: 'wait for active turns to finish',
     delActive: 'Active turns exist — the server will be marked "Removing" and disappear after they finish.',
     delConfirm: 'Delete',
-    // Drain: take the server out of issuance (running turns finish).
-    drain: 'Disable',
-    undrain: 'Enable',
+    // v0.3.68 (ТЗ 2.2): pause replaces DRAINING — the /drain route keeps working.
+    drain: 'Pause',
+    undrain: 'Resume',
     drainTip: 'No new turns are issued; running ones finish',
-    drained: 'Server disabled',
-    undrained: 'Server enabled',
+    drained: 'Server paused',
+    undrained: 'Server resumed',
     // v0.3.0 B6: proxy tenants + gateway log.
     proxyAbonents: (n) => 'Proxy tenants (' + n + ' working)',
     tenantRP: 'RunPilot: ',
@@ -628,7 +628,7 @@ export const T = {
     vllmStatusOn: 'Active',
     vllmStatusOff: 'Off',
     vllmStart: 'Start',
-    vllmStop: 'Stop',
+    vllmStop: 'Unload model',
     vllmAutostop: 'Autostop',
     vllmAutostopState: 'Autostop watchdog',
     vllmAutostopOff: 'off',
@@ -644,9 +644,15 @@ export const T = {
     vllmLoadErr: 'Failed to load status',
     vllmRefresh: 'Refresh',
     vllmEmpty: 'No profiles on the node',
-    // Merge phase 4: end-to-end profile switch (drain-then-switch).
-    vllmSwitch: 'Switch',
-    vllmSwitchHint: 'server out of rotation: model reloading, drain lifts once it is ready',
+    // v0.3.68 (ТЗ 2.6): switch model; load when no model; loading caption;
+    // executor row; active profile only when loaded, else last profile.
+    vllmSwitch: 'Switch model',
+    vllmLoad: 'Load model',
+    vllmLoading: 'loading',
+    vllmExecutor: 'Executor',
+    vllmExecutorDockerOk: 'docker available',
+    vllmActive: 'Active',
+    vllmLastProfile: 'Last profile',
   },
 
   // Nodes screen (11.7) + connect/delete (W6, 14/5.3).
@@ -877,9 +883,9 @@ export const T = {
       resume: 'Resume',
     },
     servers: {
-      UP: 'Available',
-      DRAINING: 'Draining',
+      UP: 'Running',
       PAUSED: 'Paused',
+      MODEL_OFF: 'Model not loaded',
       QUARANTINED: 'Quarantined',
       DOWN: 'Unreachable',
       MODEL_PROBLEM: 'Model undefined',

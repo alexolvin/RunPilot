@@ -164,6 +164,16 @@ const (
 	vllmMaxAutostopMin = 1440
 	// yamlPairStep — шаг обхода дерева yaml.Node (пара ключ-значение).
 	yamlPairStep = 2
+	// model_fact (v0.3.68, ТЗ 2.3): docker-команда состояния контейнера
+	// активного профиля и проба апстрима гейта (адрес из gate.upstream).
+	dockerBin              = "docker"
+	dockerNamesStateFormat = "{{.Names}}\t{{.State}}"
+	dockerStateRunning     = "running"
+	dockerStateExited      = "exited"
+	modelFactProbeTimeout  = 5 * time.Second
+	modelFactURLScheme     = "http://"
+	modelFactHealthPath    = "/health"
+	modelFactBodyMax       = 1 << 16
 	// Предложение C: телеметрия autostop — хвост access.log гейта, который
 	// читаем (лог не читается целиком); раскладка строки журнала:
 	// {ISO} {ip} model={алиас|-} {METHOD} {путь} {статус}; время — локальное

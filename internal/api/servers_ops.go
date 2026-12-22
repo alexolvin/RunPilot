@@ -522,7 +522,7 @@ func (s *Server) serverOpUseModel(w http.ResponseWriter, r *http.Request, name s
 }
 
 // serverOpDisable — disable/enable сервера (раздел 7.1): disable — из выдачи
-// (DRAINING), enable — в выдачу (UP).
+// (PAUSED), enable — в выдачу (UP). v0.3.68: PAUSED заменяет DRAINING.
 func (s *Server) serverOpDisable(w http.ResponseWriter, name string, off bool) {
 	if s.serverDrain != nil {
 		if err := s.serverDrain(name, off); err != nil {
@@ -538,6 +538,9 @@ func (s *Server) serverOpDisable(w http.ResponseWriter, name string, off bool) {
 	json.NewEncoder(w).Encode(map[string]string{"server": name, "state": st})
 }
 
+// serverOpDrain — маршрут /drain и CLI `server drain|undrain` ставят паузу
+// (v0.3.68 ТЗ 2.2: состояние меняет монитор; прежний DRAINING заменён на
+// PAUSED).
 func (s *Server) serverOpDrain(w http.ResponseWriter, name string, on bool) {
 	if s.serverDrain != nil {
 		if err := s.serverDrain(name, on); err != nil {
@@ -546,9 +549,9 @@ func (s *Server) serverOpDrain(w http.ResponseWriter, name string, on bool) {
 		}
 	}
 	w.Header().Set("Content-Type", "application/json")
-	st := "drain снят"
+	st := "пауза снята"
 	if on {
-		st = "drain"
+		st = "пауза"
 	}
 	json.NewEncoder(w).Encode(map[string]string{"server": name, "state": st})
 }

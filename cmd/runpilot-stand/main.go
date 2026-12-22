@@ -147,6 +147,7 @@ func main() {
 		sch.SetModeForced("SAFE_MODE")
 	}
 	srv.SetScheduler(sch)
+	wireStandServerState(servers, srv, sch, st)
 	// Те же маршруты /api/v1/*, что и у runpilot, но cookie-аутентификация + CSRF.
 	webSrv := web.New(cfg, st, srv.Routes(), clk, log)
 	webSrv.SetToken(token)
@@ -223,6 +224,44 @@ func main() {
 
 	<-ctx.Done()
 	log.Info("stand: остановлен")
+}
+
+// wireStandServerState — роль монитора стенда (v0.3.68 ТЗ 2.2/2.3).
+//
+// В продакшн состояние сервера меняет ТОЛЬКО монитор: pauseServer →
+// mon.Pause, факт модели → mon.ModelLoaded, каждый переход → sink →
+// sch.ServerState → событие KIND_SERVER_STATE → SSE → веб. У стенда
+// монитора нет, поэтому те же переходы делает CONTROL-слой на том же
+// автомате model.ServerHealth (dbServers.setModelLoaded/setPaused) и
+// пишет состояние тем же sch.ServerState — контракт для веба
+// (SSE-событие {server, state}) не отличается от продакшн.
+//
+// Сценарии со статичным срезом (standServers) состояния не меняют: у них
+// нет ни таблицы server, ни живых узлов.
+func wireStandServerState(servers scheduler.Servers, srv *api.Server,
+	sch *scheduler.Scheduler, st *store.Store) {
+	d, ok := servers.(*dbServers)
+	if !ok {
+		return
+	}
+	srv.SetServerDrain(func(name string, on bool) error {
+		state, changed := d.setPaused(name, on)
+		if changed {
+			sch.ServerState(name, state)
+		}
+		// Пауза переживает рестарт (ТЗ 2.2) — персист в обе стороны, как
+		// serverDrain в serve.go.
+		if !changed || (on && state != model.ServerPaused) || (!on && state == model.ServerPaused) {
+			return nil
+		}
+		return st.SetOperatorState(name, store.OperatorStateServerPaused, on)
+	})
+	srv.SetServerModelOff(func(name string, loaded bool) {
+		state, changed := d.setModelLoaded(name, loaded)
+		if changed {
+			sch.ServerState(name, state)
+		}
+	})
 }
 
 // registerControl — служебные точки CONTROL W4 (петлевой, same-origin для

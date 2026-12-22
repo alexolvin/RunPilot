@@ -14,6 +14,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -31,11 +33,16 @@ import (
 
 // fakeVllmNode — узел на WS: пишет команды vllm_control в got, отвечает
 // VLLM_OK с профилями (паттерн dialFakeGPUNode). fail — ответить
-// VLLM_FAILED (фаза 4: тест восстановления drain при отказе узла).
+// VLLM_FAILED (фаза 4: тест отказа узла). v0.3.68: sendModelFact —
+// сообщение model_fact (ТЗ 2.3: состояние модели по факту с узла).
+// wmu — запись в соединение: ответ узла (фоновый горутин) и sendModelFact
+// (тест) — два писателя в одну conn; gorilla требует одного писателя.
 type fakeVllmNode struct {
+	t    *testing.T
 	conn *websocket.Conn
 	got  chan proto.Msg
 	fail bool
+	wmu  sync.Mutex
 }
 
 func dialFakeVllmNode(t *testing.T, ts *httptest.Server) *fakeVllmNode {
@@ -46,10 +53,13 @@ func dialFakeVllmNode(t *testing.T, ts *httptest.Server) *fakeVllmNode {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { conn.Close() })
-	f := &fakeVllmNode{conn: conn, got: make(chan proto.Msg, 8)}
+	f := &fakeVllmNode{t: t, conn: conn, got: make(chan proto.Msg, 8)}
 	hello := proto.New(proto.KindHello)
 	hello.Host, hello.HostIP = "h1", "127.0.0.1"
-	if err := conn.WriteJSON(hello); err != nil {
+	f.wmu.Lock()
+	err = conn.WriteJSON(hello)
+	f.wmu.Unlock()
+	if err != nil {
 		t.Fatal(err)
 	}
 	go func() {
@@ -76,7 +86,10 @@ func dialFakeVllmNode(t *testing.T, ts *httptest.Server) *fakeVllmNode {
 			reply.VllmAutostopService = "active"
 			// Предложение C: телеметрия — unix-время последнего запроса.
 			reply.VllmLastRequestTs = 1765786550
-			if err := conn.WriteJSON(reply); err != nil {
+			f.wmu.Lock()
+			err := conn.WriteJSON(reply)
+			f.wmu.Unlock()
+			if err != nil {
 				return
 			}
 		}
@@ -94,6 +107,36 @@ func (f *fakeVllmNode) wait(t *testing.T) proto.Msg {
 		t.Fatal("vllm_control не пришёл узлу")
 		return proto.Msg{}
 	}
+}
+
+// sendModelFact — сообщение model_fact узла (v0.3.68 ТЗ 2.3: состояние
+// модели по факту с узла, а не по последней команде).
+func (f *fakeVllmNode) sendModelFact(state, detail string) {
+	f.t.Helper()
+	m := proto.New(proto.KindModelFact)
+	m.Server = "srv-vl"
+	m.VllmModelState = state
+	m.VllmModelDetail = detail
+	f.wmu.Lock()
+	err := f.conn.WriteJSON(m)
+	f.wmu.Unlock()
+	if err != nil {
+		f.t.Fatalf("model_fact не отправлен: %v", err)
+	}
+}
+
+// waitForServerState — дождаться перехода состояния сервера в sink
+// (монитор пишет из read-цикла WS узла — асинхронно).
+func waitForServerState(t *testing.T, s *vllmPauseSink, want string) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if s.state() == want {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("состояние сервера не стало %s (осталось %s)", want, s.state())
 }
 
 // createVllmServer — сервер в БД + телеметрия GPU на узел h1 + узел на WS.
@@ -241,8 +284,7 @@ func TestServerVllmControlBusyGuard(t *testing.T) {
 	if code != http.StatusConflict || m["code"] != "SERVER_BUSY" {
 		t.Fatalf("stop при активных ходах: %d %v, хочу 409 SERVER_BUSY", code, m)
 	}
-	// Фаза 4: switch при активных ходах — тот же guard (drain не выставлен:
-	// отказ до диспатча).
+	// Фаза 4: switch при активных ходах — тот же guard (отказ до диспатча).
 	code, m = doJSON(t, http.MethodPost, ts.URL+"/api/v1/servers/srv-vl/vllm",
 		map[string]any{"action": "switch", "profile": "p1"})
 	if code != http.StatusConflict || m["code"] != "SERVER_BUSY" {
@@ -256,7 +298,8 @@ func TestServerVllmControlBusyGuard(t *testing.T) {
 }
 
 // doJSONFull — POST JSON; статус и полное тело (map[string]any): doJSON
-// достаёт только code/detail/sid, а switch-тестам нужно поле drained.
+// достаёт только code/detail/sid, а switch-тестам нужно всё тело (v0.3.68:
+// проверить, что поля drained в ответе больше нет).
 func doJSONFull(t *testing.T, method, url string, body any) (int, map[string]any) {
 	t.Helper()
 	data, _ := json.Marshal(body)
@@ -277,9 +320,9 @@ func doJSONFull(t *testing.T, method, url string, body any) (int, map[string]any
 	return out.StatusCode, m
 }
 
-// apiFakeVllmReg — serverReg для тестов switch (фаза 4): состояние
-// реестра и готовность гейта. health — atomic: читается горупиной
-// watchSwitchReady параллельно с тестом. Предложение D: polls — счётчик
+// apiFakeVllmReg — serverReg для тестов switch: состояние реестра и
+// готовность гейта (health — интерфейс serverReg; v0.3.68: watchSwitchReady
+// удалён, при switch health не читается). Предложение D: polls — счётчик
 // вызовов StateOf (тест проверяет, что цикл ожидания состояния прошёл),
 // flipAfter — с (flipAfter+1)-го вызова возвращать ServerUp (симуляция
 // пробуждения машины).
@@ -303,8 +346,8 @@ func (f *apiFakeVllmReg) HealthOK(string, context.Context) bool {
 }
 
 // vllmSwitchEnv — координатор + узел на WS + сервер в БД с телеметрией GPU
-// и journal drain'ов (serverReg + serverDrain подставлены). Темпы
-// наблюдения готовности — константы (5 с): тесты ждут реальный тик.
+// и journal drain'ов (serverReg + serverDrain подставлены; v0.3.68:
+// switch drain не выставляет — журнал нужен, чтобы это проверить).
 // Пятый возврат — *Server: тесты предложения D подменяют wolSend.
 func vllmSwitchEnv(t *testing.T) (*httptest.Server, *fakeVllmNode, *apiFakeVllmReg, chan bool, *Server) {
 	t.Helper()
@@ -339,43 +382,52 @@ func vllmSwitchEnv(t *testing.T) (*httptest.Server, *fakeVllmNode, *apiFakeVllmR
 	return ts, f, reg, drainCh, srv
 }
 
-// Фаза 4: switch — drain on до диспатча, узлу уходит start с профилем,
-// после готовности гейта (health) drain снят watchSwitchReady.
-func TestServerVllmSwitchDrainThenSwitch(t *testing.T) {
-	ts, f, reg, drainCh, _ := vllmSwitchEnv(t)
+// v0.3.68 (ТЗ 2.2): switch — та же загрузка, что и start: узлу уходит
+// start с профилем; сервер из выдачи не выводится (drain'а и поля
+// "drained" больше нет). Состояние модели приходит фактом с узла (ТЗ 2.3)
+// и видно в статусе: active_loaded — только у загруженной модели (ТЗ 2.6).
+func TestServerVllmSwitchSendsStart(t *testing.T) {
+	ts, f, _, drainCh, _ := vllmSwitchEnv(t)
 	code, m := doJSONFull(t, http.MethodPost, ts.URL+"/api/v1/servers/srv-vl/vllm",
 		map[string]any{"action": "switch", "profile": "p2"})
 	if code != http.StatusOK {
 		t.Fatalf("POST vllm switch = %d %v, хочу 200", code, m)
 	}
-	if m["drained"] != true || m["action"] != "switch" {
-		t.Fatalf("ответ = %v, хочу action=switch drained=true", m)
+	if m["action"] != "switch" {
+		t.Fatalf("ответ = %v, хочу action=switch", m)
+	}
+	if _, ok := m["drained"]; ok {
+		t.Fatalf("ответ = %v, поле drained должно быть удалено", m)
 	}
 	if got := f.wait(t); got.VllmAction != "start" || got.VllmProfile != "p2" {
 		t.Fatalf("узлу = %+v, хочу start/p2", got)
 	}
 	select {
 	case on := <-drainCh:
-		if !on {
-			t.Fatal("первый журнал drain = false, хочу true (drain до диспатча)")
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("drain on не выставлен")
+		t.Fatalf("журнал drain = %v, хочу пусто (switch не выводит из выдачи)", on)
+	case <-time.After(300 * time.Millisecond):
 	}
-	reg.health.Store(true)
-	select {
-	case on := <-drainCh:
-		if on {
-			t.Fatal("второй журнал drain = true, хочу false (drain снят после готовности)")
+	f.sendModelFact(string(model.ModelLoaded), "")
+	var out map[string]any
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		getJSON(t, ts.URL+"/api/v1/servers/srv-vl/vllm", &out)
+		if out["model_state"] == "LOADED" {
+			break
 		}
-	case <-time.After(2*vllmSwitchPollInterval + time.Second):
-		t.Fatal("drain не снят после готовности гейта")
+		if time.Now().After(deadline) {
+			t.Fatalf("model_state = %v, хочу LOADED", out["model_state"])
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if out["active_loaded"] != true {
+		t.Fatalf("active_loaded = %v, хочу true", out["active_loaded"])
 	}
 }
 
-// Фаза 4: отказ узла при switch — 502 VLLM_FAILED и восстановленный drain
-// (сервер возвращается в выдачу: модель не перезагружалась).
-func TestServerVllmSwitchNodeFailRestoresDrain(t *testing.T) {
+// v0.3.68: отказ узла при switch — 502 VLLM_FAILED; сервер из выдачи не
+// выводился, восстанавливать нечего (журнал drain пуст).
+func TestServerVllmSwitchNodeFail(t *testing.T) {
 	ts, f, _, drainCh, _ := vllmSwitchEnv(t)
 	f.fail = true
 	code, m := doJSON(t, http.MethodPost, ts.URL+"/api/v1/servers/srv-vl/vllm",
@@ -383,42 +435,66 @@ func TestServerVllmSwitchNodeFailRestoresDrain(t *testing.T) {
 	if code != http.StatusBadGateway || m["code"] != "VLLM_FAILED" {
 		t.Fatalf("switch при отказе узла: %d %v, хочу 502 VLLM_FAILED", code, m)
 	}
-	var journal []bool
-	deadline := time.Now().Add(2 * time.Second)
-	for len(journal) < 2 && time.Now().Before(deadline) {
-		select {
-		case on := <-drainCh:
-			journal = append(journal, on)
-		case <-time.After(50 * time.Millisecond):
-		}
-	}
-	if len(journal) != 2 || journal[0] != true || journal[1] != false {
-		t.Fatalf("журнал drain = %v, хочу [true false] (выставлен и восстановлен)", journal)
+	select {
+	case on := <-drainCh:
+		t.Fatalf("журнал drain = %v, хочу пусто", on)
+	case <-time.After(300 * time.Millisecond):
 	}
 }
 
-// Фаза 4: сервер уже в DRAINING (оператор) — switch не трогает его drain:
-// ни drain on, ни последующий drain off (наблюдение готовности не запускается).
-func TestServerVllmSwitchAlreadyDraining(t *testing.T) {
-	ts, f, reg, drainCh, _ := vllmSwitchEnv(t)
-	reg.state = model.ServerDraining
-	reg.health.Store(true)
+// v0.3.68 (ТЗ 2.2): сервер на паузе — switch снимает паузу (команда
+// владельца снимает её: после загрузки сервер всегда «Работает») и
+// диспатчит загрузку; узел получает start с профилем.
+func TestServerVllmSwitchUnpausesServer(t *testing.T) {
+	dbDir := t.TempDir()
+	st, err := store.Open(filepath.Join(dbDir, "runpilot.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	cfg := config.Defaults()
+	cfg.Servers = []config.Server{{
+		Name:      "srv-vl",
+		Slots:     3,
+		HealthURL: "http://10.9.9.9:8004/health",
+		Upstreams: config.Upstreams{OpenAI: config.UpstreamOpenAI{URL: "http://10.9.9.9:8004"}},
+	}}
+	clk := clock.NewReal()
+	hub := NewHub(clk)
+	srv := NewServer(cfg, st, hub, clk, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+	hub.SetGPU("srv-vl", "h1", []proto.GPUCard{{Index: 0, PowerW: 10}})
+	f := dialFakeVllmNode(t, ts)
+	if err := st.UpsertServer(config.Server{
+		Name:      "srv-vl",
+		Slots:     3,
+		Upstreams: config.Upstreams{OpenAI: config.UpstreamOpenAI{URL: "http://10.9.9.9:8004"}},
+	}, clk.Now()); err != nil {
+		t.Fatal(err)
+	}
+	sink := &vllmPauseSink{}
+	mon := monitor.New(cfg, clk,
+		func(context.Context, string, string) ([]byte, int, error) {
+			return []byte("ok"), 200, nil
+		},
+		vllmPauseExt{}, sink, vllmPauseInfl{},
+		slog.New(slog.NewTextHandler(io.Discard, nil)))
+	srv.SetMonitor(mon)
+	if st0, ok := mon.Pause("srv-vl", true); !ok || st0 != model.ServerPaused {
+		t.Fatalf("пауза не применена: %q %v", st0, ok)
+	}
+	waitForServerState(t, sink, "PAUSED")
+
 	code, m := doJSONFull(t, http.MethodPost, ts.URL+"/api/v1/servers/srv-vl/vllm",
 		map[string]any{"action": "switch", "profile": "p2"})
 	if code != http.StatusOK {
 		t.Fatalf("POST vllm switch = %d %v, хочу 200", code, m)
 	}
-	if m["drained"] != false {
-		t.Fatalf("drained = %v, хочу false (чужой drain не снимается)", m["drained"])
+	if got := f.wait(t); got.VllmAction != "start" || got.VllmProfile != "p2" {
+		t.Fatalf("узлу = %+v, хочу start/p2", got)
 	}
-	if got := f.wait(t); got.VllmAction != "start" {
-		t.Fatalf("узлу = %+v, хочу start", got)
-	}
-	select {
-	case on := <-drainCh:
-		t.Fatalf("журнал drain = %v, хочу пусто (drain оператора не тронут)", on)
-	case <-time.After(300 * time.Millisecond):
-	}
+	waitForServerState(t, sink, "UP")
 }
 
 // wakeEnv — окружение предложения D: быстрый темп пробуждения (vllmWake* —
@@ -521,9 +597,19 @@ func TestServerVllmNoNode(t *testing.T) {
 
 // v0.3.60: фэйки монитора для теста паузы (sink/ext/infl — интерфейсы
 // monitor.ServerStateSink / ExternalSetter / InflightCounter).
-type vllmPauseSink struct{ last string }
+// v0.3.68: last — atomic.Value: монитор пишет из read-цикла WS узла
+// (model_fact обрабатывается асинхронно), тест читает из горутины теста.
+type vllmPauseSink struct{ last atomic.Value }
 
-func (s *vllmPauseSink) SetState(name string, st model.ServerState) { s.last = string(st) }
+func (s *vllmPauseSink) SetState(name string, st model.ServerState) { s.last.Store(string(st)) }
+
+// state — последнее записанное состояние ("" — ничего не записано).
+func (s *vllmPauseSink) state() string {
+	if v, ok := s.last.Load().(string); ok {
+		return v
+	}
+	return ""
+}
 
 type vllmPauseExt struct{}
 
@@ -533,9 +619,11 @@ type vllmPauseInfl struct{}
 
 func (vllmPauseInfl) InflightByServer(string) int { return 0 }
 
-// v0.3.60 (владелец): stop — сервер в PAUSED («Пауза»), start — возврат
-// в UP. Монитор — настоящий (переход доходит до sink); узел — WS-фэйк.
-func TestServerVllmStopPausesServer(t *testing.T) {
+// v0.3.68 (ТЗ 2.2): выгрузка/загрузка модели и пауза — разные вещи.
+// Сервер на паузе; stop → узел сообщает UNLOADED → «Модель не загружена»
+// (пауза снята); start → LOADED → сервер «Работает». Монитор — настоящий
+// (переходы доходят до sink); узел — WS-фэйк.
+func TestServerVllmStopUnloadThenStartLoad(t *testing.T) {
 	dbDir := t.TempDir()
 	st, err := store.Open(filepath.Join(dbDir, "runpilot.db"))
 	if err != nil {
@@ -571,6 +659,14 @@ func TestServerVllmStopPausesServer(t *testing.T) {
 		vllmPauseExt{}, sink, vllmPauseInfl{},
 		slog.New(slog.NewTextHandler(io.Discard, nil)))
 	srv.SetMonitor(mon)
+	// v0.3.68 (ТЗ 2.2): MODEL_OFF/UP по факту модели — через монитор.
+	srv.SetServerModelOff(func(name string, loaded bool) { mon.ModelLoaded(name, loaded) })
+
+	// Оператор ставит сервер на паузу (маршрут /drain — тот же монитор).
+	if st0, ok := mon.Pause("srv-vl", true); !ok || st0 != model.ServerPaused {
+		t.Fatalf("пауза не применена: %q %v", st0, ok)
+	}
+	waitForServerState(t, sink, "PAUSED")
 
 	code, m := doJSON(t, http.MethodPost, ts.URL+"/api/v1/servers/srv-vl/vllm",
 		map[string]any{"action": "stop"})
@@ -580,15 +676,15 @@ func TestServerVllmStopPausesServer(t *testing.T) {
 	if got := f.wait(t); got.VllmAction != "stop" {
 		t.Fatalf("узлу = %+v, хочу stop", got)
 	}
-	if sink.last != "PAUSED" {
-		t.Fatalf("состояние = %q, хочу PAUSED", sink.last)
-	}
-	// v0.3.64: применённая пауза сохранена (operator_state) — переживёт
-	// рестарт координатора.
+	// Узел сообщает факт выгрузки — сервер «Модель не загружена», пауза
+	// снята (ТЗ 2.2: выгрузка модели на паузе снимает паузу).
+	f.sendModelFact(string(model.ModelUnloaded), "")
+	waitForServerState(t, sink, "MODEL_OFF")
 	if paused, err := st.OperatorStates(store.OperatorStateServerPaused); err != nil ||
-		len(paused) != 1 || paused[0] != "srv-vl" {
-		t.Fatalf("operator_state server_paused = %v (err=%v), хочу [srv-vl]", paused, err)
+		len(paused) != 0 {
+		t.Fatalf("operator_state server_paused после выгрузки = %v (err=%v), хочу пусто", paused, err)
 	}
+
 	code, m = doJSON(t, http.MethodPost, ts.URL+"/api/v1/servers/srv-vl/vllm",
 		map[string]any{"action": "start", "profile": "p1"})
 	if code != http.StatusOK {
@@ -597,12 +693,73 @@ func TestServerVllmStopPausesServer(t *testing.T) {
 	if got := f.wait(t); got.VllmAction != "start" || got.VllmProfile != "p1" {
 		t.Fatalf("узлу = %+v, хочу start/p1", got)
 	}
-	if sink.last != "UP" {
-		t.Fatalf("состояние = %q, хочу UP", sink.last)
-	}
-	// v0.3.64: start снял паузу — операторское состояние удалено.
+	// Факт загрузки — сервер всегда «Работает» (ТЗ 2.2).
+	f.sendModelFact(string(model.ModelLoaded), "")
+	waitForServerState(t, sink, "UP")
 	if paused, err := st.OperatorStates(store.OperatorStateServerPaused); err != nil ||
 		len(paused) != 0 {
-		t.Fatalf("operator_state server_paused после start = %v (err=%v), хочу пусто", paused, err)
+		t.Fatalf("operator_state server_paused после загрузки = %v (err=%v), хочу пусто", paused, err)
 	}
+}
+
+// v0.3.68 (ТЗ 2.4): пауза и выгрузка из RunPilot тревогу не поднимают;
+// модель выгрузилась без команды RunPilot — одно уведомление; повтор того
+// же факта, UNKNOWN и выгрузка собственной командой (stop) — без
+// уведомления. Порядок сообщений в WS-цикле координатора последователен:
+// наблюдение за фактом более позднего сообщения подтверждает обработку
+// всех предыдущих.
+func TestModelFactNotify(t *testing.T) {
+	ts, f, _, _, srv := vllmSwitchEnv(t)
+	notified := make(chan string, 8)
+	srv.SetNotify(func(text string) { notified <- text })
+	// waitFact — дождаться, пока GET /vllm покажет факт (наблюдаемость
+	// обработки сообщения координатором).
+	waitFact := func(want string) {
+		t.Helper()
+		var out map[string]any
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			getJSON(t, ts.URL+"/api/v1/servers/srv-vl/vllm", &out)
+			if out["model_state"] == want {
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		t.Fatalf("model_state = %v, хочу %s", out["model_state"], want)
+	}
+	noMore := func() {
+		t.Helper()
+		select {
+		case text := <-notified:
+			t.Fatalf("лишнее уведомление: %q", text)
+		case <-time.After(300 * time.Millisecond):
+		}
+	}
+	// 1) Выгрузка без команды RunPilot — одно уведомление.
+	f.sendModelFact(string(model.ModelUnloaded), "")
+	select {
+	case text := <-notified:
+		if !strings.Contains(text, "модель выгружена не командой RunPilot") {
+			t.Fatalf("уведомление = %q", text)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("уведомление о выгрузке не пришло")
+	}
+	waitFact("UNLOADED")
+	// 2) Повтор того же факта — без уведомления.
+	f.sendModelFact(string(model.ModelUnloaded), "")
+	// 3) UNKNOWN — переходов и уведомлений нет (detail уходит на
+	// страницу сервера).
+	f.sendModelFact(string(model.ModelUnknown), "docker недоступен")
+	waitFact("UNKNOWN")
+	noMore()
+	// 4) Выгрузка собственной командой (stop → ожидание UNLOADED) —
+	// уведомление не поднимается.
+	if code, m := doJSON(t, http.MethodPost, ts.URL+"/api/v1/servers/srv-vl/vllm",
+		map[string]any{"action": "stop"}); code != http.StatusOK {
+		t.Fatalf("POST vllm stop = %d %v, хочу 200", code, m)
+	}
+	f.sendModelFact(string(model.ModelUnloaded), "")
+	waitFact("UNLOADED")
+	noMore()
 }

@@ -345,14 +345,14 @@ func TestMigration029MasksLegacySecretRevision(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	// Перезапуск → миграции 029+…+035+036+037+038 (схема 28 → 38).
+	// Перезапуск → миграции 029+…+035+036+037+038+039 (схема 28 → 39).
 	s2, err := Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s2.Close() })
-	if v, _ := s2.SchemaVersion(); v != 38 {
-		t.Fatalf("schema_version = %d, ждём 38", v)
+	if v, _ := s2.SchemaVersion(); v != 39 {
+		t.Fatalf("schema_version = %d, ждём 39", v)
 	}
 	r, err := s2.GetRevision(rid)
 	if err != nil {
