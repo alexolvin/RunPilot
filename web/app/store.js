@@ -102,6 +102,10 @@ function normSession(s) {
     // п.6: время начала удержания (queue_entry.held_request=true); живое
     // (из /state), а не из снапшота /queue — им ведём видимость «Очередь».
     held_since: s.held_since || null,
+    // v0.3.68 (ТЗ 1.10): время потери связи узла — из состояния узла
+    // (scheduler.nodeDown); подпись «Узел недоступен с ЧЧ:ММ» (labels.js
+    // nodeDownText) на строках сессий, в том числе на паузе.
+    node_down_since: s.node_down_since || '',
     state_changed_at: s.StateChangedAt, last_server: s.LastServer || '',
     agent_version: s.AgentVersion || '', profile: s.Profile || '',
     constraint_kind: s.ConstraintKind || '', constraint_server: s.ConstraintServer || '',

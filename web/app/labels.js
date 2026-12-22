@@ -91,6 +91,25 @@ export function fmtTime(value) {
   const p = (x) => (x < FMT.doubleDigit ? '0' : '') + x;
   return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 }
+// ЧЧ:ММ из RFC3339 (локальное) — v0.3.68 (ТЗ 1.10): в подписи «Узел
+// недоступен с ЧЧ:ММ» формат ЧЧ:ММ (fmtTime даёт ЧЧ:ММ:SS).
+export function fmtHMM(value) {
+  if (!value) return T.units.none;
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return T.units.none;
+  const p = (x) => (x < FMT.doubleDigit ? '0' : '') + x;
+  return `${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+// nodeDownText — подпись сессии узла без связи (v0.3.68, ТЗ 1.10):
+// «Узел недоступен с ЧЧ:ММ». Источник — состояние узла (session
+// node_down_since из /state — scheduler.nodeDown), а не запись сессии.
+// Пустая строка — узел на связи.
+export function nodeDownText(x) {
+  if (!x || !x.node_down_since) return '';
+  const t = fmtHMM(x.node_down_since);
+  return t === T.units.none ? '' : T.session.nodeDownSince(t);
+}
 
 // fmtSize — размер в байтах: «512 Б», «12.3 КБ», «4.5 МБ» (v0.3.68 ТЗ 1.8:
 // список записей разговоров каталога — файл, время, размер).

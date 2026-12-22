@@ -12,7 +12,7 @@ import { useStore, actions } from '../store.js';
 import { navigate, goBack } from '../router.js';
 import { W6, CLASSES, DELETE_AFTER_CLOSE_MS, JSONL_EXT_LEN } from '../constants.js';
 import { T } from '../i18n/index.js';
-import { sessionStateLabel, whyText, goneLabel, fmtTime, fmtSize } from '../labels.js';
+import { sessionStateLabel, whyText, goneLabel, fmtTime, fmtSize, nodeDownText } from '../labels.js';
 import { stateColorVar } from '../state-style.js';
 import { del, get, post, patch } from '../api.js';
 import { Badge } from '../components/badge.js';
@@ -275,6 +275,9 @@ export function SessionPage() {
   const why = sess.state === 'HOLD' ? whyText(s.meta, 'hold', sess.hold_reason) : '';
   // v0.3.68 (ТЗ 1.7): причина завершения GONE-сессии — на её странице.
   const goneWhy = sess.state === 'GONE' ? goneLabel(s.meta, sess.gone_reason) : '';
+  // v0.3.68 (ТЗ 1.10): подпись «Узел недоступен с ЧЧ:ММ» — у каждой
+  // сессии узла без связи; время — из состояния узла (store node_down_since).
+  const nd = nodeDownText(sess);
   const cmd = connectCmd(sess, pane, s.nodes);
 
   // v0.3.35: список моделей — пин-сервер или объединение пула (dedup);
@@ -417,7 +420,7 @@ export function SessionPage() {
     <div class="sc-body">
       <div class="sc-right">
         <dl class="sc-dl">
-          <div><dt>${T.session.node}</dt><dd>${sess.node_id || T.units.none}</dd></div>
+          <div><dt>${T.session.node}</dt><dd>${sess.node_id || T.units.none}${nd ? ' · ' + nd : ''}</dd></div>
           <div><dt>${T.session.model}</dt><dd>
             <div class="field">
               <${OptionsDropdown} options=${modelOpts} selected=${modelSelected}

@@ -947,7 +947,8 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	for _, rec := range st.Sessions {
-		sv := sessionView(rec)
+		// v0.3.68 (ТЗ 1.10): время потери связи узла — из состояния узла.
+		sv := s.attachNodeDown(sessionView(rec), rec)
 		if hs, ok := heldSince[rec.SID]; ok {
 			sv.HeldSince = hs
 		}
@@ -1017,10 +1018,11 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusInternalServerError, "STORE", err.Error())
 		return
 	}
-	// v2 15.2: сессии несут доступные действия.
+	// v2 15.2: сессии несут доступные действия; v0.3.68 (ТЗ 1.10) —
+	// время потери связи узла (подпись «Узел недоступен с ЧЧ:ММ»).
 	views := make([]SessionView, 0, len(sessions))
 	for _, rec := range sessions {
-		views = append(views, sessionView(rec))
+		views = append(views, s.attachNodeDown(sessionView(rec), rec))
 	}
 	json.NewEncoder(w).Encode(views)
 }

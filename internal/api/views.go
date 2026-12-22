@@ -41,6 +41,25 @@ type SessionView struct {
 	Rule   string `json:"rule,omitempty"`
 	// v0.3.12: позиция в очереди (1 = первая); 0 = не в очереди.
 	QueuePosition int `json:"queue_position,omitempty"`
+	// v0.3.68 (ТЗ 1.10): время потери связи узла сессии — из состояния
+	// узла (scheduler.nodeDown), а не из записи сессии; веб рисует
+	// подпись «Узел недоступен с ЧЧ:ММ» (в том числе у сессий на паузе).
+	// nil — узел на связи.
+	NodeDownSince *time.Time `json:"node_down_since,omitempty"`
+}
+
+// attachNodeDown — v0.3.68 (ТЗ 1.10): время потери связи узла сессии
+// (подпись «Узел недоступен с ЧЧ:ММ»). Источник — состояние узла
+// (scheduler.nodeDown; ключ = идентичность узла host[:os_user] —
+// SessionRecord.NodeID). Узел после обрыва снят с учёта в реестре
+// хаба, поэтому время несёт view сессии.
+func (s *Server) attachNodeDown(sv SessionView, rec store.SessionRecord) SessionView {
+	if s.sched != nil {
+		if ts, ok := s.sched.NodeDownSince(rec.NodeID()); ok {
+			sv.NodeDownSince = &ts
+		}
+	}
+	return sv
 }
 
 // NodeView — узел + действия (плоско, как api.NodeInfo без Conn).

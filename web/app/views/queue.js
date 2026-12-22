@@ -6,7 +6,7 @@ import { useState, useEffect } from 'preact/hooks';
 import { useStore, actions } from '../store.js';
 import { get, post } from '../api.js';
 import { T } from '../i18n/index.js';
-import { whyText, fmtDur } from '../labels.js';
+import { whyText, fmtDur, nodeDownText } from '../labels.js';
 import { UI, FMT, W6 } from '../constants.js';
 import { ServerCard } from '../components/server-card.js';
 import { SessionRow } from '../components/session-row.js';
@@ -176,11 +176,16 @@ export function QueuePage() {
               // справа только статус-иконка «пауза»; удержание — таймером
               // во второй строке. Навигация kind-aware (API-сессия → api-session).
               const second = [nodeSub(x || row), why].filter(Boolean).join(' > ');
+              // v0.3.68 (ТЗ 1.10): подпись «Узел недоступен с ЧЧ:ММ» —
+              // в начале второй строки (двустрочное правило; при длинном
+              // хвосте обрезается эллипсисом хвост, подпись — нет).
+              const nd = nodeDownText(x || row);
+              const line = nd ? nd + ' · ' + second : second;
               const page = x && x.kind === 'API' ? 'api-session' : 'sessions';
               return html`<div class="srow qrow" onClick=${() => navigate(page, row.sid)}>
                 <div class="srow-main">
                   <span class="srow-name" title=${row.sid}>${row.session}</span>
-                  <span class="srow-sub">${second}${held && x.held_since
+                  <span class="srow-sub">${line}${held && x.held_since
                     ? html` · <${HeldTimer} since=${x.held_since} />` : null}</span>
                 </div>
                 <div class="srow-side">

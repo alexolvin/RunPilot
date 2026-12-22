@@ -9,7 +9,7 @@
 // каждой сессии — иконка-вилка «Подключиться снаружи» (копирует команду),
 // справа от неё статус-пиктограмма; подсказки (title) — на всех иконках.
 import { html } from '../html.js';
-import { sessionStateLabel } from '../labels.js';
+import { sessionStateLabel, nodeDownText } from '../labels.js';
 import { T } from '../i18n/index.js';
 import { post } from '../api.js';
 import { actions, getStore } from '../store.js';
@@ -41,6 +41,14 @@ export function SessionRow(props) {
   const page = s.kind === 'API' ? 'api-session' : 'sessions';
   const compact = !!props.compact;
   const sub = props.sub || '';
+  // v0.3.68 (ТЗ 1.10): подпись «Узел недоступен с ЧЧ:ММ» — у каждой
+  // сессии узла без связи, в том числе на паузе; время — из состояния
+  // узла (store node_down_since ← scheduler.nodeDown), не из записи
+  // сессии. Compact: подпись в начале второй строки — двустрочное
+  // правило (владелец v0.3.21) сохраняется, а хвост sub может
+  // обрезаться эллипсисом на узком экране, подпись не обрезается.
+  const nd = nodeDownText(s);
+  const subFull = nd ? (sub ? nd + ' · ' + sub : nd) : sub;
   // Владелец 2026-12-09: на планке каждой сессии — иконка-вилка «Подключиться
   // снаружи» (копирует ssh-команду, как у строк «Вне runpilot»); нет tmux-
   // панели — нет и кнопки. Подсказка (title) — на всех иконках строки.
@@ -54,10 +62,11 @@ export function SessionRow(props) {
     <div class="srow-main">
       <span class="srow-name" title=${s.sid}>${s.name || s.sid}</span>
       ${compact
-        ? (sub ? html`<span class="srow-sub">${sub}</span>` : null)
+        ? (subFull ? html`<span class="srow-sub">${subFull}</span>` : null)
         : html`
           ${s.state === 'HOLD' ? html`<${Badge} tone=${stateColorVar('HOLD')} label=${T.session.pauseMark} />` : null}
           ${s.node_id ? html`<span class="srow-sub">${s.node_id}</span>` : null}
+          ${nd ? html`<span class="srow-sub">${nd}</span>` : null}
           ${s.server ? html`<span class="srow-sub srow-slot">${s.server}</span>` : null}
           ${hasConstraint ? html`<span class="srow-sub srow-constraint">${s.constraint_kind === 'pin' ? T.session.a.pin : T.session.a.prefer}:${s.constraint_server}</span>` : null}
           ${why ? html`<span class="srow-why">${why}</span>` : null}

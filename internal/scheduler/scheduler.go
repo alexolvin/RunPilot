@@ -498,6 +498,18 @@ func (s *Scheduler) NodeLost(host string) {
 	s.nodeDown[host] = s.clk.Now()
 }
 
+// NodeDownSince — время потери связи узла (v0.3.68, ТЗ 1.10): подпись
+// «Узел недоступен с ЧЧ:ММ» в вебе берётся из состояния узла, а не из
+// записи сессии. Ключ — идентичность узла host[:os_user] (та же, что
+// SessionRecord.NodeID). ok=false — узел на связи (NodeSeen сбрасывает
+// отсутствие) или никогда не терялся с момента запуска координатора.
+func (s *Scheduler) NodeDownSince(node string) (time.Time, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ts, ok := s.nodeDown[node]
+	return ts, ok
+}
+
 // MarkAbsentFromStartup — рестарт координатора (v0.3.68, ТЗ 1.5): узлы с
 // живыми сессиями (не GONE), которые не подключились с момента старта,
 // считаются отсутствующими с момента старта — таймер обрыва (nodeDown)

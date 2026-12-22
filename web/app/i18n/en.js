@@ -397,6 +397,9 @@ export const T = {
     autoSendHint: 'Prompt typed without Enter — RunPilot presses Enter when a server frees up',
     onlyServer: 'only {server}',
     priorityN: (n) => 'priority ' + n,
+    // v0.3.68 (ТЗ 1.10): label of a session whose node is down — the time
+    // comes from the node state (labels.js nodeDownText).
+    nodeDownSince: (t) => 'Node unavailable since ' + t,
     noSlot: 'no slot — watchdog checks',
     position: '{n}th in queue',
     worksOn: 'on',

@@ -397,6 +397,9 @@ export const T = {
     autoSendHint: 'Набрали промпт без Enter — RunPilot нажмёт Enter, когда освободится сервер',
     onlyServer: 'только {server}',
     priorityN: (n) => 'приоритет ' + n,
+    // v0.3.68 (ТЗ 1.10): подпись сессии узла без связи — время потери
+    // берётся из состояния узла (labels.js nodeDownText).
+    nodeDownSince: (t) => 'Узел недоступен с ' + t,
     noSlot: 'нет слота — сторож проверяет',
     position: '{n}-я в очереди',
     worksOn: 'на',

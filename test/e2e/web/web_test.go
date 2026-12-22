@@ -1242,3 +1242,135 @@ func TestControl6AdoptDialog(t *testing.T) {
 	t.Logf("CONTROL 6: gone=%s узел=%s — диалог/выбор записи/fresh/restore OK",
 		goneSID, det.Host)
 }
+
+// --- v0.3.68 (ТЗ 1.10): «Узел недоступен с ЧЧ:ММ» ---
+
+func TestControl7NodeDownLabel(t *testing.T) {
+	webURL := startStand(t, "normal")
+	pg := openApp(t, webURL, "sessions")
+	requireOnline(t, pg)
+
+	infos := sessionsInfo(t, pg)
+	run, okRun := infos["task-run-1"]
+	hold, okHold := infos["task-hold"]
+	if !okRun || !okHold || run.Host == "" {
+		t.Fatalf("normal: сессии task-run-1/task-hold: %v", infos)
+	}
+
+	// rowSub — вторая строка сессии по имени («Сессии», compact).
+	rowSub := func(name string) string {
+		b := evalJSON(t, pg, fmt.Sprintf(
+			`() => {const rows=Array.from(document.querySelectorAll('.srow'));`+
+				`const r=rows.find((x)=>{const n=x.querySelector('.srow-name');`+
+				`return n&&n.textContent===%q;});`+
+				`if(!r)return 'NO_ROW';const s=r.querySelector('.srow-sub');`+
+				`return s?s.textContent:'';}`, name))
+		return string(b)
+	}
+	// waitRowSub — DOM-ассерт по опросу: ресинк /state асинхронный
+	// (SSE NODE_STATE → doResync → перерисовка), /state обновляется
+	// раньше, чем страница.
+	waitRowSub := func(name, substr string, want bool) string {
+		deadline := time.Now().Add(15 * time.Second)
+		last := ""
+		for time.Now().Before(deadline) {
+			last = rowSub(name)
+			if strings.Contains(last, substr) == want {
+				return last
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+		return last
+	}
+	// expectLabel — ожидаемая подпись: время берём из node_down_since
+	// /state и форматируем в часовой зоне браузера (как labels.js fmtHMM).
+	// Так проверяется, что подпись действительно из состояния узла.
+	expectLabel := func(name string) string {
+		b := evalJSON(t, pg, fmt.Sprintf(
+			`() => (async()=>{const r=await fetch('/api/v1/state');const d=await r.json();`+
+				`const s=(d.sessions||[]).find((x)=>x.Name===%q);`+
+				`if(!s||!s.node_down_since)return 'NO_FIELD';`+
+				`const dt=new Date(s.node_down_since);`+
+				`const p=(x)=>(x<10?'0':'')+x;`+
+				`return 'Узел недоступен с '+p(dt.getHours())+':'+p(dt.getMinutes());})()`, name))
+		return string(b)
+	}
+
+	// 1. До обрыва: подписи нет (узел на связи — node_down_since пуст).
+	if sub := rowSub("task-run-1"); strings.Contains(sub, "Узел недоступен") {
+		t.Fatalf("до обрыва: подпись уже есть: %q", sub)
+	}
+
+	// 2. Обрыв: фейковый узел подключается как хост сессий и отключается —
+	// hub.FinishConnection → sched.NodeLost → nodeDown (виртуальные часы
+	// стенда frozen) → /state несёт node_down_since у сессий узла.
+	node := startFakeRestoreNode(t, webURL, run.Host)
+	_ = node.conn.Close()
+
+	var want string
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		want = expectLabel("task-hold")
+		if strings.HasPrefix(want, "Узел недоступен с") {
+			break
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	if !strings.HasPrefix(want, "Узел недоступен с") {
+		t.Fatalf("task-hold: node_down_since в /state не появился: %q", want)
+	}
+
+	// 3. Подпись — у каждой сессии узла: RUNNING, HOLD («на паузе»),
+	// QUEUED, IDLE, DETACHED, DISPATCHING; время совпадает с состоянием
+	// узла (expectLabel).
+	for _, name := range []string{"task-run-1", "task-hold", "task-dispatch",
+		"task-q1", "task-idle-1", "task-detached"} {
+		if sub := waitRowSub(name, want, true); !strings.Contains(sub, want) {
+			t.Fatalf("строка %s: в подписи нет %q: %q", name, want, sub)
+		}
+	}
+
+	// 4. Страница сессии: подпись в поле «Узел».
+	pg.MustEval(fmt.Sprintf("() => { location.hash = '#/sessions/%s'; }", run.SID))
+	time.Sleep(1200 * time.Millisecond)
+	dd := ""
+	deadline = time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		b := evalJSON(t, pg, `() => {const rows=Array.from(document.querySelectorAll('.sc-dl > div'));`+
+			`const r=rows.find((x)=>{const d=x.querySelector('dt');return d&&d.textContent==='Узел';});`+
+			`if(!r)return 'NO_FIELD';const dd=r.querySelector('dd');return dd?dd.textContent:'';}`)
+		dd = string(b)
+		if strings.Contains(dd, want) {
+			break
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	if !strings.Contains(dd, want) {
+		t.Fatalf("страница сессии: в поле «Узел» нет %q: %q", want, dd)
+	}
+
+	// 5. Возврат узла: новое подключение (NodeSeen снимает отсутствие) —
+	// подпись исчезает со строки и страницы.
+	pg.MustEval("() => { location.hash = '#/sessions'; }")
+	time.Sleep(1200 * time.Millisecond)
+	startFakeRestoreNode(t, webURL, run.Host)
+	returned := false
+	deadline = time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		if sub := rowSub("task-run-1"); !strings.Contains(sub, "Узел недоступен") {
+			returned = true
+			break
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	if !returned {
+		t.Fatalf("после возврата узла подпись не исчезла: %q", rowSub("task-run-1"))
+	}
+
+	checkConsole(t, pg)
+	writeEvidence(t, "control7_node_down.json", map[string]any{
+		"run_sid": run.SID, "hold_sid": hold.SID, "node_host": run.Host,
+		"label": want,
+	})
+	t.Logf("CONTROL 7: узел=%s подпись=%q — обрыв/возврат OK", run.Host, want)
+}
