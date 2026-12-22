@@ -385,6 +385,12 @@ func newServeCmd() *cobra.Command {
 			go retryServe("gateway", cfg.Coordinator.GatewayPort, gw.Handler(),
 				time.Duration(cfg.Gateway.ReadHeaderTimeoutSec)*time.Second)
 
+			// v0.3.68 (ТЗ 1.5): рестарт координатора — узлы с живыми сессиями,
+			// не подключившиеся с момента старта, считаются отсутствующими с
+			// этого момента; их сессии проходят 1.2 (tickNodeLost →
+			// HOLD(NODE_LOST)) и 1.3 (NodeReturn при возврате). До Start —
+			// момент старта = сейчас; подключившиеся узлы снимает NodeSeen.
+			sch.MarkAbsentFromStartup()
 			sch.Start(ctx)
 			// W7 (6.5): «сердцебиение» — meta.last_alive_at каждые heartbeat_sec
 			// (простой при старте → восстановление раздела 6.5).

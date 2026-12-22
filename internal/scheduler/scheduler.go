@@ -498,6 +498,41 @@ func (s *Scheduler) NodeLost(host string) {
 	s.nodeDown[host] = s.clk.Now()
 }
 
+// MarkAbsentFromStartup — рестарт координатора (v0.3.68, ТЗ 1.5): узлы с
+// живыми сессиями (не GONE), которые не подключились с момента старта,
+// считаются отсутствующими с момента старта — таймер обрыва (nodeDown)
+// ставится сейчас, а не в момент первого тика. Их сессии проходят 1.2
+// (tickNodeLost → HOLD(NODE_LOST) через node_lost_release_sec) и 1.3
+// (NodeReturn при возврате узла). Подключившиеся узлы снимаются NodeSeen;
+// узлы, уже известные как seen/down, не трогаем. Вызывается из serve.go
+// до Start (без конкурентных тиков).
+func (s *Scheduler) MarkAbsentFromStartup() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sessions, err := s.st.ListSessions(false) // includeGone=false — только живые
+	if err != nil {
+		s.log.Error("scheduler: узлы при старте", "err", err)
+		return
+	}
+	hosts := map[string]bool{}
+	for _, sess := range sessions {
+		if host := sess.NodeID(); host != "" {
+			hosts[host] = true
+		}
+	}
+	now := s.clk.Now()
+	for host := range hosts {
+		if _, seen := s.nodeSeen[host]; seen {
+			continue
+		}
+		if _, down := s.nodeDown[host]; down {
+			continue
+		}
+		s.event(model.KindNodeState, "", host, map[string]any{"host": host, "state": "DOWN"})
+		s.nodeDown[host] = now
+	}
+}
+
 // NodeDrain — режим drain узла (runpilot node drain): новые выдачи не
 // выдаются; идущие ходы живут (раздел 8, приложение Д).
 func (s *Scheduler) NodeDrain(host string, on bool) {
