@@ -1122,6 +1122,18 @@ func (s *Server) handleNodeWS(w http.ResponseWriter, r *http.Request) {
 	}
 	defer conn.Close()
 
+	// v0.3.68 (ТЗ 1.4): дедлайн чтения координатора — три периода
+	// nodePingInterval; продлевается pong (узел отвечает на ping
+	// координатора) и любым сообщением узла. Замёрзший узел (TCP-чёрная
+	// дыра) разбивает read-цикл — без дедлайна цикл висел бы вечно и
+	// отключённый узел оставался бы в реестре.
+	readTimeout := nodeReadTimeoutPeriods * nodePingInterval
+	conn.SetReadDeadline(time.Now().Add(readTimeout))
+	conn.SetPongHandler(func(string) error {
+		conn.SetReadDeadline(time.Now().Add(readTimeout))
+		return nil
+	})
+
 	// Первое сообщение — hello; неизвестная мажорная версия → закрытие
 	// соединения (раздел 13 ТЗ).
 	var hello proto.Msg
@@ -1171,7 +1183,9 @@ func (s *Server) handleNodeWS(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	lc := &lockedNodeConn{Conn: conn}
-	s.hub.Register(&NodeInfo{
+	// v0.3.68 (ТЗ 1.4): поколение соединения — завершающие действия
+	// выполняет только текущее (регистрация нового закрывает предыдущее).
+	gen := s.hub.Register(&NodeInfo{
 		Host: host, OsUser: hello.OsUser, HostIP: hello.HostIP,
 		RUNPILOTVersion: hello.RUNPILOTVersion, TmuxVersion: hello.TmuxVersion,
 		TmuxBin: hello.TmuxBin,
@@ -1182,7 +1196,16 @@ func (s *Server) handleNodeWS(w http.ResponseWriter, r *http.Request) {
 		s.log.Warn("api: node: миграция os_user сессий", "host", host, "err", err)
 	}
 	defer func() {
-		s.hub.Unregister(nodeID)
+		// v0.3.68 (ТЗ 1.4): завершающие действия — только у текущего
+		// соединения; старое, закрывшись позже, не снимает с учёта уже
+		// переподключившийся узел. Захваченный мьютекс завершения
+		// удерживаем до конца действий: регистрация нового соединения
+		// этого узла ждёт их окончания.
+		fin := s.hub.FinishConnection(nodeID, gen)
+		if fin == nil {
+			return
+		}
+		defer fin.Unlock()
 		// Узел отключился — снять все его снимки панелей: старая привязка
 		// SID→PaneKey не должна пережить отключение (рестарт tmux повторно
 		// выдаст %0, и чужая новая сессия могла привязаться к старой панели).
@@ -1244,6 +1267,8 @@ func (s *Server) handleNodeWS(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return
 		}
+		// Любое сообщение продлевает дедлайн чтения (v0.3.68, ТЗ 1.4).
+		conn.SetReadDeadline(time.Now().Add(readTimeout))
 		// Двоичные кадры (вывод PTY) не используются — терминал убран (v0.3.0).
 		if msgType == websocket.BinaryMessage {
 			continue

@@ -23,6 +23,10 @@ const (
 	sseBatchSize = 500
 	// pingWriteDeadlineSec — дедлайн записи WS ping-кадра (сек).
 	pingWriteDeadlineSec = 5
+	// nodeReadTimeoutPeriods — во сколько периодов nodePingInterval равен
+	// дедлайн чтения координатор→узел (ТЗ 1.4): три периода, продлевается
+	// pong и любым сообщением узла.
+	nodeReadTimeoutPeriods = 3
 	// p95Percent / percentWhole — процентиль p95: n * p95 / whole.
 	p95Percent   = 95
 	percentWhole = 100
@@ -52,11 +56,6 @@ const (
 	idemCacheTTL = 10 * time.Minute
 	// idemCacheMax — потолок кэша идемпотентности (записей).
 	idemCacheMax = 1000
-
-	// nodePingInterval — период ping координатор→узел (Э6): держит канал
-	// живым при простое — read deadline узла (2 мин) не истекает.
-	// Не порог ТЗ: достаточно быть кратно меньше read deadline узла.
-	nodePingInterval = 15 * time.Second
 
 	// jobWaitPollMS — период опроса аренды в /jobs/{sid}/wait (long-poll,
 	// раздел 8.1): не порог ТЗ, достаточно кратно меньше тика планировщика.
@@ -158,3 +157,10 @@ var (
 	vllmWakeBootTimeout  = 5 * time.Minute
 	vllmWakePollInterval = 5 * time.Second
 )
+
+// nodePingInterval — период ping координатор→узел (Э6): держит канал
+// живым при простое — read deadline узла (2 мин) не истекает.
+// v0.3.68 (ТЗ 1.4): от него же производен дедлайн чтения координатора
+// (три периода; продлевается pong и любым сообщением узла). Переменная,
+// не константа — тесты укорачивают период вместе с дедлайном.
+var nodePingInterval = 15 * time.Second

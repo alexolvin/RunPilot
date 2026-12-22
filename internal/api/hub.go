@@ -133,6 +133,16 @@ type Hub struct {
 	// список каждого цикла узла; в отличие от unmanaged (J7) узлы онлайн.
 	unmanagedLive map[string][]proto.UnmanagedPane
 	healths   map[string]*NodeHealthView // host → node_health (N9/N10)
+	// nodeGen — поколение соединения узла (v0.3.68, ТЗ 1.4): nodeID →
+	// поколение текущего соединения. Register увеличивает; завершающие
+	// действия (снятие с учёта, панели, NodeLost, external, auto-SLEEPING)
+	// выполняет только текущее поколение — старое соединение, закрывшись
+	// позже, не снимает с учёта уже переподключившийся узел.
+	nodeGen map[string]int64
+	// finMu — мьютекс завершения на узел (ТЗ 1.4): завершение старого
+	// соединения и регистрация нового взаимоисключаются — Register
+	// нового узла ждёт, пока завершение предыдущего не закончит.
+	finMu map[string]*sync.Mutex
 	cmdSeq    int
 }
 
@@ -150,6 +160,8 @@ func NewHub(clk clock.Clock) *Hub {
 		unmanaged:       map[model.PaneKey]*PaneInfo{},
 		unmanagedLive:   map[string][]proto.UnmanagedPane{},
 		healths:         map[string]*NodeHealthView{},
+		nodeGen:         map[string]int64{},
+		finMu:           map[string]*sync.Mutex{},
 	}
 }
 
@@ -258,10 +270,65 @@ func (h *Hub) NewCmdID() string {
 }
 
 // Register — узел прошёл hello. Ключ реестра — идентичность узла (host:os_user).
-func (h *Hub) Register(info *NodeInfo) {
+// Возвращает поколение соединения (v0.3.68, ТЗ 1.4): регистрация нового
+// соединения закрывает предыдущее — старое соединение, закрывшись позже,
+// завершающих действий не выполняет (FinishConnection сверяет поколение).
+// Регистрация ждёт завершения предыдущего соединения (finMu) — снимки и
+// NodeLost старого не накладываются на новую регистрацию.
+func (h *Hub) Register(info *NodeInfo) int64 {
+	id := info.ID()
+	fin := h.finLock(id)
+	fin.Lock()
+	defer fin.Unlock()
+	h.mu.Lock()
+	h.nodeGen[id]++
+	gen := h.nodeGen[id]
+	old := h.nodes[id]
+	h.nodes[id] = info
+	h.mu.Unlock()
+	// Предыдущее соединение закрыть (горутина: Close пишет кадр и может
+	// блокироваться; внутренний транспорт без Close — встроенный узел —
+	// не трогаем).
+	if old != nil && old.Conn != nil && old.Conn != info.Conn {
+		if c, ok := old.Conn.(interface{ Close() error }); ok {
+			go func() { _ = c.Close() }()
+		}
+	}
+	return gen
+}
+
+// finLock — мьютекс завершения на узел (создаётся под h.mu; ТЗ 1.4).
+func (h *Hub) finLock(nodeID string) *sync.Mutex {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.nodes[info.ID()] = info
+	m, ok := h.finMu[nodeID]
+	if !ok {
+		m = &sync.Mutex{}
+		h.finMu[nodeID] = m
+	}
+	return m
+}
+
+// FinishConnection — завершающие действия отключившегося соединения
+// (v0.3.68, ТЗ 1.4): снимает узел с учёта, только если поколение текущее —
+// старое соединение, закрывшись позже, не снимает с учёта уже
+// переподключившийся узел. Возвращает мьютекс завершения, ЗАХВАЧЕННЫЙ
+// вызывающим (разблокировать defer'ом): оставшиеся завершающие действия
+// (панели, NodeLost, external, auto-SLEEPING) должны закончиться раньше
+// регистрации нового соединения этого узла. nil — соединение устарело.
+func (h *Hub) FinishConnection(nodeID string, gen int64) *sync.Mutex {
+	fin := h.finLock(nodeID)
+	fin.Lock()
+	h.mu.Lock()
+	if h.nodeGen[nodeID] != gen {
+		h.mu.Unlock()
+		fin.Unlock()
+		return nil
+	}
+	delete(h.nodes, nodeID)
+	delete(h.unmanagedLive, nodeID)
+	h.mu.Unlock()
+	return fin
 }
 
 // Unregister — узел отключился: его снимки панелей остаются (стареют по
