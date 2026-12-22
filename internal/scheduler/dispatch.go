@@ -275,7 +275,9 @@ func (s *Scheduler) grant(e model.QueueEntry, sess store.SessionRecord, f slotRe
 
 	msg := proto.New(proto.KindDispatch)
 	msg.SID, msg.PaneID, msg.Mode, msg.ExpectHash = sess.SID, paneID, mode, expectHash
-	if e.Mode == model.QueueModeResume {
+	if e.Mode == model.QueueModeResume && !sess.NodeLostResumeSent {
+		// ТЗ 1.3 (v0.3.68): resume_text — не более одного раза на один
+		// обрыв (сброс — новый обрыв либо подтверждение старта).
 		msg.ResumeText = s.resumeText
 	}
 	if e.Mode == model.QueueModeSubmit {
@@ -366,6 +368,11 @@ func (s *Scheduler) dispatchReplyLocked(sid string, reply proto.Msg, err error, 
 		s.log.Warn("scheduler: нет ответа узла на dispatch", "sid", sid, "err", err)
 
 	case reply.Result == proto.ResSent:
+		// ТЗ 1.3 (v0.3.68): resume_text дослан — в пределах этого обрыва
+		// повторно не отправляется (сброс: новый обрыв / подтверждение).
+		if rec.entry.Mode == model.QueueModeResume {
+			_ = s.st.SetSessionNodeLostResumeSent(sid, true)
+		}
 		// SENT: ждём подтверждения в start_confirm_sec.
 		s.confirm[sid] = &confirmRec{
 			deadline:  now.Add(s.startConfirm()),
@@ -428,6 +435,9 @@ func (s *Scheduler) confirmNowLocked(sid string, now time.Time, entry model.Queu
 	// «Команда для запуска» потреблена: заряд воспроизведён при подтверждении.
 	// (При сбое/перепостановке до подтверждения она сохраняется для повтора.)
 	_ = s.st.SetSessionLaunchCommand(sid, "")
+	// ТЗ 1.3 (v0.3.68): старт подтверждён — обрыв «закрыт»: при следующем
+	// обрыве resume_text снова может быть отправлен.
+	_ = s.st.SetSessionNodeLostResumeSent(sid, false)
 	s.ensureTurn(sid, now, grantedAt)
 	s.wake()
 	_ = entry

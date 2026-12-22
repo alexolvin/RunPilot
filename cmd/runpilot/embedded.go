@@ -100,6 +100,9 @@ func embeddedNode(ctx context.Context, srv *api.Server, hub *api.Hub,
 		log.Warn("embedded: prefill: " + err.Error())
 	}
 	_ = send(proto.Msg{Type: proto.KindPanes, Panes: n.PaneList()})
+	// ТЗ 1.3 (v0.3.68): стартовый полный список — возврат узла: сессии
+	// HOLD(NODE_LOST) хоста возвращаются по таблице 1.3.
+	srv.NodeReturn(nodeID)
 
 	// Координатор → узел: команды (dispatch/keys/…) → node.Handle → reply.
 	go func() {

@@ -154,6 +154,10 @@ type paneRec struct {
 	hashSince  time.Time
 	stateSince time.Time
 	receivedAt time.Time
+	// agentExit — код завершения кодера в панели (@runpilot_exit, 7.3 C1);
+	// пусто — кодер жив. v0.3.68 (ТЗ 1.3 строка 7): по непустому маркеру в
+	// полном списке возврат узла ставит HOLD(AGENT_EXITED).
+	agentExit string
 }
 
 type whyRec struct {
@@ -414,8 +418,9 @@ func (s *Scheduler) RequestTick(sid string, started bool) {
 }
 
 // PaneUpdate — новый снимок панели (узел). key (узел + tmux pane_id) или
-// sid — один из них обязателен.
-func (s *Scheduler) PaneUpdate(key model.PaneKey, sid string, st model.PaneState, hash uint64, receivedAt time.Time) {
+// sid — один из них обязателен. agentExit — код завершения кодера в панели
+// (@runpilot_exit; пусто — кодер жив, v0.3.68 ТЗ 1.3 строка 7).
+func (s *Scheduler) PaneUpdate(key model.PaneKey, sid string, st model.PaneState, hash uint64, receivedAt time.Time, agentExit string) {
 	s.mu.Lock()
 	now := s.clk.Now()
 	pr := s.paneRec[sid]
@@ -446,6 +451,7 @@ func (s *Scheduler) PaneUpdate(key model.PaneKey, sid string, st model.PaneState
 		delete(s.autoSince, sid)
 	}
 	pr.receivedAt = receivedAt
+	pr.agentExit = agentExit
 	if host, ok := s.panes.PaneByPaneID(key); ok && host.Host != "" {
 		pr.host = host.Host
 	}

@@ -81,6 +81,13 @@ func (s *Scheduler) agentExitLocked(sid string, code int) {
 	if err != nil {
 		return
 	}
+	if sess.State == model.SessionHold && sess.HoldReason == model.HoldNodeLost {
+		// v0.3.68 (ТЗ 1.3 строка 7): кодер завершился во время обрыва узла
+		// — HOLD(NODE_LOST) → HOLD(AGENT_EXITED). Переход HOLD→HOLD в
+		// автомате не описан — состояние ставится напрямую.
+		s.agentExitFromNodeLostLocked(sess, code)
+		return
+	}
 	if sess.State != model.SessionRunning && sess.State != model.SessionDispatching &&
 		sess.State != model.SessionDetached && sess.State != model.SessionIdle {
 		return // уже не в ходе — не трогаем
@@ -100,15 +107,45 @@ func (s *Scheduler) agentExitLocked(sid string, code int) {
 	_ = s.st.SetSessionLastTurnEnd(sid, now)
 	s.sessionEvent(sess, model.EvAgentExit, model.HoldAgentExited)
 	s.wake()
+	s.agentExitNotifyLocked(sess.Name, code)
+}
+
+// agentExitFromNodeLostLocked — строка 7 таблицы 1.3 (v0.3.68): кодера нет,
+// терминал жив. Аренду снял сам обрыв (1.2): ход LOST, сессия
+// HOLD(AGENT_EXITED), доступна кнопка «Восстановить» (1.8).
+func (s *Scheduler) agentExitFromNodeLostLocked(sess store.SessionRecord, code int) {
+	now := s.clk.Now()
+	if t, err := s.st.OpenTurn(sess.SID); err == nil && t != nil {
+		_ = s.st.TurnClose(t.ID, now, model.TurnLost, t.Requests, sess.LastServer)
+		s.eventAt(now, model.KindTurnEnd, sess.SID, sess.LastServer, map[string]any{
+			"turn_id": t.ID, "outcome": string(model.TurnLost), "requests": t.Requests,
+		})
+	}
+	_ = s.st.SetSessionLastTurnEnd(sess.SID, now)
+	if err := s.st.SetSessionState(sess.SID, model.SessionHold, model.HoldAgentExited, now); err != nil {
+		s.log.Error("scheduler: agent exit from node_lost", "sid", sess.SID, "err", err)
+		return
+	}
+	s.eventAt(now, model.KindSessionState, sess.SID, "", map[string]any{
+		"from": string(sess.State), "to": string(model.SessionHold),
+	})
+	s.eventAt(now, model.KindHold, sess.SID, "", map[string]any{"reason": string(model.HoldAgentExited)})
+	s.wake()
+	s.agentExitNotifyLocked(sess.Name, code)
+}
+
+// agentExitNotifyLocked — уведомление оператора о завершении кодера
+// (7.3 C1): код > 128 — сигнал (код−128); 9 — SIGKILL (вероятно, OOM-killer).
+func (s *Scheduler) agentExitNotifyLocked(name string, code int) {
 	if code > signalCodeBase {
 		sig := code - signalCodeBase
 		if sig == sigKill {
-			s.notifyf("runpilot: [WARN] %s: кодер завершился: сигнал KILL — вероятно, OOM-killer", sess.Name)
+			s.notifyf("runpilot: [WARN] %s: кодер завершился: сигнал KILL — вероятно, OOM-killer", name)
 		} else {
-			s.notifyf("runpilot: [WARN] %s: кодер завершился: сигнал %d", sess.Name, sig)
+			s.notifyf("runpilot: [WARN] %s: кодер завершился: сигнал %d", name, sig)
 		}
 	} else {
-		s.notifyf("runpilot: [WARN] %s: кодер завершился: код %d", sess.Name, code)
+		s.notifyf("runpilot: [WARN] %s: кодер завершился: код %d", name, code)
 	}
 }
 

@@ -418,12 +418,30 @@ func (n *Node) cycle(ctx context.Context, send func(proto.Msg) error) error {
 			continue
 		}
 		panePIDToSID[p.PanePID] = p.SID
+		if p.SID != "" {
+			// 7.3 C1: кодер в панели завершился (@runpilot_exit не пусто).
+			// v0.3.68 (ТЗ 1.3): до проверки Managed — панель с вышедшим
+			// кодером (exec bash -l) уже не Managed, но KindAgentExit
+			// обязан уйти координатору.
+			n.reportAgentExit(p, send)
+		}
+		if p.SID != "" && p.Exit != "" {
+			// v0.3.68 (ТЗ 1.3 строка 7): кодера нет, терминал жив — панель
+			// остаётся в списке (UNKNOWN + маркер выхода): дельта pane_gone
+			// не уходит, сверка не делает сессию GONE, координатор по
+			// маркеру ставит HOLD(AGENT_EXITED).
+			seen[p.PaneID] = true
+			if pane, ok := n.snap.captureFailed(p, now); ok {
+				if sendErr := send(proto.PaneOf(pane)); sendErr != nil {
+					return sendErr
+				}
+			}
+			continue
+		}
 		if !p.Managed() {
 			continue
 		}
 		seen[p.PaneID] = true
-		// 7.3 C1: кодер в панели завершился (@runpilot_exit не пусто).
-		n.reportAgentExit(p, send)
 		st, hash, input, err := capturePane(ctx, n.ex, n.regexps, p)
 		if err != nil {
 			// v0.3.5: capture-pane не удался — шлём State=UNKNOWN (а не
@@ -573,7 +591,17 @@ func (n *Node) Prefill(ctx context.Context) error {
 	}
 	now := n.clk.Now()
 	for _, p := range panes {
-		if p.Dead || !p.Managed() {
+		if p.Dead {
+			continue
+		}
+		// v0.3.68 (ТЗ 1.3 строка 7): кодера нет, терминал жив — панель в
+		// первичном снимке (UNKNOWN + маркер выхода): иначе первый полный
+		// список приходит уже без панели и сверка делает сессию GONE.
+		if p.SID != "" && p.Exit != "" {
+			n.snap.captureFailed(p, now)
+			continue
+		}
+		if !p.Managed() {
 			continue
 		}
 		st, hash, input, err := capturePane(ctx, n.ex, n.regexps, p)

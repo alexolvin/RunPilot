@@ -172,7 +172,7 @@ func (h *mHarn) addSession(sid string) {
 // idlePane — панель через публичный хук планировщика (как узел).
 func (h *mHarn) idlePane(sid string) {
 	h.t.Helper()
-	h.sch.PaneUpdate(model.PaneKeyOf("host", "p-"+sid), sid, model.PaneIdle, 1, h.clk.Now())
+	h.sch.PaneUpdate(model.PaneKeyOf("host", "p-"+sid), sid, model.PaneIdle, 1, h.clk.Now(), "")
 }
 
 func (h *mHarn) enqueue(sid string) {

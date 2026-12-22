@@ -3,6 +3,7 @@ package scheduler
 import (
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -374,6 +375,9 @@ func (s *Scheduler) tickNodeLost(now time.Time) {
 			if err := s.st.SetSessionNodeLostPrev(sess.SID, string(sess.State)); err != nil {
 				s.log.Error("scheduler: node_lost_prev_state", "sid", sess.SID, "err", err)
 			}
+			// ТЗ 1.3: resume_text — не более одного раза на обрыв: новый
+			// обрыв сбрасывает счётчик (подтверждение старта тоже сбрасывает).
+			_ = s.st.SetSessionNodeLostResumeSent(sess.SID, false)
 			s.sessionEvent(sess, model.EvNodeLost, model.HoldNodeLost)
 			names = append(names, sess.Name)
 		}
@@ -385,6 +389,177 @@ func (s *Scheduler) tickNodeLost(now time.Time) {
 			s.notifyf("runpilot: узел %s не отвечает (NODE_LOST): %s",
 				host, strings.Join(names, ", "))
 		}
+	}
+}
+
+// NodeReturn — возврат узла (v0.3.68, ТЗ 1.3). Триггер — ПЕРВЫЙ успешный
+// полный список панелей соединения, а не само подключение (NodeSeen не
+// вызывает). По каждой сессии HOLD(NODE_LOST), чья панель есть в списке,
+// возврат по таблице 1.3:
+//
+//	Было до обрыва        Панель сейчас            Стало
+//	IDLE                  любая                    IDLE
+//	QUEUED, DISPATCHING   любая                    QUEUED с прежними местом и приоритетом
+//	RUNNING, DETACHED;    кодер в простое          IDLE, ход закрыт как OK
+//	  ход успел завершиться
+//	RUNNING, DETACHED;    кодер в простое/ошибка   QUEUED resume (кодер продолжит сам)
+//	  ход не завершён
+//	RUNNING, DETACHED     кодер занят              QUEUED; удержанный запрос получает аренду
+//	RUNNING, DETACHED     ждёт подтверждения       HOLD(APPROVAL_TIMEOUT)
+//	любое                 кодера нет, терм. жив    HOLD(AGENT_EXITED), «Восстановить»
+//
+// «Показывает ошибку» — по фикстурам detect (after_api_error → Idle).
+// resume_text отправляется не более одного раза на один обрыв
+// (node_lost_resume_sent). Сессии, чья панель не пришла, остаются в
+// HOLD(NODE_LOST): GONE решает сверка успешного скана без панели (1.6).
+func (s *Scheduler) NodeReturn(host string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.nodeReturnLocked(host, s.clk.Now())
+}
+
+func (s *Scheduler) nodeReturnLocked(host string, now time.Time) {
+	for _, sess := range s.sessionsMap() {
+		if sess.NodeID() != host || sess.State != model.SessionHold ||
+			sess.HoldReason != model.HoldNodeLost {
+			continue
+		}
+		pr := s.paneRec[sess.SID]
+		if pr == nil {
+			continue // панели в списке нет — GONE решает сверка (1.6)
+		}
+		s.nodeReturnSessionLocked(sess, pr, now)
+		// Прежнее состояние отработало — очищается (ТЗ 1.3).
+		_ = s.st.SetSessionNodeLostPrev(sess.SID, "")
+	}
+}
+
+func (s *Scheduler) nodeReturnSessionLocked(sess store.SessionRecord, pr *paneRec, now time.Time) {
+	// Строка 7: кодера нет, терминал жив (@runpilot_exit в полном списке).
+	if pr.agentExit != "" {
+		code, _ := strconv.Atoi(pr.agentExit)
+		s.agentExitLocked(sess.SID, code) // HOLD(NODE_LOST) → HOLD(AGENT_EXITED)
+		return
+	}
+	switch sess.NodeLostPrevState {
+	case string(model.SessionIdle):
+		// IDLE → IDLE (панель любая).
+		s.sessionEvent(sess, model.EvUnhold, "")
+	case string(model.SessionQueued), string(model.SessionDispatching):
+		// QUEUED → QUEUED с прежними местом и приоритетом (запись очереди
+		// сохраняется целиком).
+		s.nodeLostRequeueLocked(sess, false, now)
+	case string(model.SessionRunning), string(model.SessionDetached), "":
+		// Ход не завершён / прежнее состояние неизвестно — по панели.
+		s.nodeReturnRunningLocked(sess, pr, now)
+	default:
+		s.log.Warn("scheduler: node_lost_prev_state: неизвестно",
+			"sid", sess.SID, "state", sess.NodeLostPrevState)
+		s.nodeReturnRunningLocked(sess, pr, now)
+	}
+}
+
+// nodeReturnRunningLocked — строки 3–6 таблицы 1.3: прежнее RUNNING/
+// DETACHED, панель есть. Маппинг: IDLE/UNKNOWN/WAIT_UI — «кодер в простое
+// или показывает ошибку» (UNKNOWN — снимка нет, WAIT_UI — ожидание ввода:
+// консервативно тот же путь); BUSY — «кодер занят»; PROMPT — «ждёт
+// подтверждения».
+func (s *Scheduler) nodeReturnRunningLocked(sess store.SessionRecord, pr *paneRec, now time.Time) {
+	switch pr.state {
+	case model.PaneBusy:
+		// «Кодер занят»: QUEUED; удержанный запрос кодера получает аренду
+		// (held-ветка grant), resume_text не отправляется.
+		s.nodeLostRequeueLocked(sess, true, now)
+	case model.PanePrompt:
+		// «Ждёт подтверждения»: HOLD(APPROVAL_TIMEOUT) — дальше по
+		// действующим правилам (ре-выдача, когда панель уйдёт из PROMPT).
+		s.nodeLostApprovalLocked(sess, now)
+	default:
+		if s.turnFinishedOK(sess.SID, now) {
+			// Ход успел завершиться (последний запрос 2xx): ход закрыт как
+			// OK, сессия IDLE (аренду снял обрыв — 1.2).
+			s.nodeLostTurnOKLocked(sess, now)
+		} else {
+			// QUEUED в режиме resume: после выдачи аренды кодер
+			// продолжает сам (resume_text — не более раза на обрыв).
+			s.nodeLostRequeueLocked(sess, true, now)
+		}
+	}
+}
+
+// nodeLostTurnOKLocked — строка 3 таблицы 1.3: ход успел завершиться →
+// ход закрыт как OK + сессия IDLE.
+func (s *Scheduler) nodeLostTurnOKLocked(sess store.SessionRecord, now time.Time) {
+	if t, err := s.st.OpenTurn(sess.SID); err == nil && t != nil {
+		_ = s.st.TurnClose(t.ID, now, model.TurnOK, t.Requests, sess.LastServer)
+		s.eventAt(now, model.KindTurnEnd, sess.SID, sess.LastServer, map[string]any{
+			"turn_id": t.ID, "outcome": string(model.TurnOK), "requests": t.Requests,
+		})
+	}
+	_ = s.st.SetSessionLastTurnEnd(sess.SID, now)
+	s.sessionEvent(sess, model.EvUnhold, "") // HOLD → IDLE
+}
+
+// nodeLostApprovalLocked — строка 6 таблицы 1.3: панель ждёт подтверждения
+// → HOLD(APPROVAL_TIMEOUT); запись очереди — как в sessionEvent (ре-выдача,
+// когда панель уйдёт из PROMPT).
+func (s *Scheduler) nodeLostApprovalLocked(sess store.SessionRecord, now time.Time) {
+	if err := s.st.SetSessionState(sess.SID, model.SessionHold, model.HoldApprovalTimeout, now); err != nil {
+		s.log.Error("scheduler: node_lost approval", "sid", sess.SID, "err", err)
+		return
+	}
+	s.eventAt(now, model.KindSessionState, sess.SID, "", map[string]any{
+		"from": string(sess.State), "to": string(model.SessionHold),
+	})
+	s.eventAt(now, model.KindHold, sess.SID, "", map[string]any{"reason": string(model.HoldApprovalTimeout)})
+	if _, err := s.st.QueueGet(sess.SID); err != nil {
+		_ = s.st.QueueUpsert(model.QueueEntry{
+			SID:        sess.SID,
+			Class:      sess.Class,
+			Priority:   sess.Priority,
+			EnqueuedAt: now,
+			Constraint: model.Constraint{Kind: sess.ConstraintKind, Server: sess.ConstraintServer},
+			Mode:       model.QueueModeResume,
+		})
+		s.eventAt(now, model.KindQueueEnqueue, sess.SID, "", nil)
+	}
+}
+
+// nodeLostRequeueLocked — HOLD(NODE_LOST) → QUEUED (строки 2/4/5 таблицы
+// 1.3). Состояние — напрямую (sessionEvent с EvRequeue создала бы запись с
+// ClassRealtime и без приоритета — для «прежнего места и приоритета» запись
+// не пересоздаётся). forceResume — строки 4/5 («QUEUED в режиме resume»):
+// режим записи → resume. Held-запись не трогается: grant выдаст неявную
+// аренду (resume_text не отправляется).
+func (s *Scheduler) nodeLostRequeueLocked(sess store.SessionRecord, forceResume bool, now time.Time) {
+	if err := s.st.SetSessionState(sess.SID, model.SessionQueued, "", now); err != nil {
+		s.log.Error("scheduler: node_lost requeue", "sid", sess.SID, "err", err)
+		return
+	}
+	s.eventAt(now, model.KindSessionState, sess.SID, "", map[string]any{
+		"from": string(sess.State), "to": string(model.SessionQueued),
+	})
+	e, err := s.st.QueueGet(sess.SID)
+	if err != nil {
+		// Записи нет (подтверждение старта её стёрло): создать RESUME с
+		// классом и приоритетом сессии.
+		_ = s.st.QueueUpsert(model.QueueEntry{
+			SID:        sess.SID,
+			Class:      sess.Class,
+			Priority:   sess.Priority,
+			EnqueuedAt: now,
+			Constraint: model.Constraint{Kind: sess.ConstraintKind, Server: sess.ConstraintServer},
+			Mode:       model.QueueModeResume,
+		})
+		s.eventAt(now, model.KindQueueEnqueue, sess.SID, "", nil)
+		return
+	}
+	if e.HeldRequest || !forceResume {
+		return // удержанный запрос — grant held-веткой; прежний режим сохранён
+	}
+	if e.Mode != model.QueueModeResume {
+		e.Mode = model.QueueModeResume
+		_ = s.st.QueueUpsert(*e) // enqueued_at, ранг и класс — прежние
 	}
 }
 

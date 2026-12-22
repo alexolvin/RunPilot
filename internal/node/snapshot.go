@@ -173,5 +173,6 @@ func paneMsg(info PaneInfo, st detect.State, hash uint64, input string, stableSi
 		AgentVersion: agentVer,
 		Session:      info.Session,
 		Socket:       info.Socket,
+		AgentExit:    info.Exit,
 	}
 }

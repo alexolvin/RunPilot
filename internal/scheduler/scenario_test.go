@@ -161,7 +161,7 @@ func (h *harn) setPane(sid, host string, st model.PaneState, hash uint64, inputE
 		InputEmpty: inputEmpty, ReceivedAt: h.clk.Now(), Host: host}
 	h.panes.bySID[sid] = snap
 	h.panes.byPane[paneID] = snap
-	h.sch.PaneUpdate(model.PaneKeyOf(host, paneID), sid, st, hash, h.clk.Now())
+	h.sch.PaneUpdate(model.PaneKeyOf(host, paneID), sid, st, hash, h.clk.Now(), "")
 }
 
 // idlePane — панель готова к диспетчеризации: IDLE, ввод непуст.
@@ -815,7 +815,7 @@ func TestS14Snapshot(t *testing.T) {
 		InputEmpty: false, ReceivedAt: stale, Host: "host"}
 	h.panes.bySID["B"] = snap
 	h.panes.byPane["p-B"] = snap
-	h.sch.PaneUpdate(model.PaneKeyOf("host", "p-B"), "B", model.PaneIdle, 1, stale)
+	h.sch.PaneUpdate(model.PaneKeyOf("host", "p-B"), "B", model.PaneIdle, 1, stale, "")
 	h.enqueue("B", model.ClassNormal, model.NoConstraint, model.QueueModeSubmit)
 	h.advance(3 * time.Second)
 	// B становится стабильной по хешу, но received_at давний.

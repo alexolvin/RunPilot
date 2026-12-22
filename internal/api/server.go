@@ -1260,13 +1260,17 @@ func (s *Server) handleNodeWS(w http.ResponseWriter, r *http.Request) {
 				if s.pusher != nil {
 					s.pusher.ResendHost(nodeID)
 				}
+				// ТЗ 1.3 (v0.3.68): возврат узла запускает ПЕРВЫЙ успешный
+				// полный список панелей соединения (не само подключение).
+				s.NodeReturn(nodeID)
 			}
 		case proto.KindPane:
 			if m.Pane != nil {
 				s.hub.SetPane(nodeID, *m.Pane)
 				if s.sched != nil {
 					s.sched.PaneUpdate(model.PaneKeyOf(nodeID, m.Pane.PaneID), m.Pane.SID,
-						model.PaneState(m.Pane.State), m.Pane.Hash, s.clk.Now())
+						model.PaneState(m.Pane.State), m.Pane.Hash, s.clk.Now(),
+						m.Pane.AgentExit)
 				}
 				if m.Pane.CaptureFailed {
 					s.onPaneCaptureFailed(nodeID, *m.Pane)
@@ -1397,7 +1401,7 @@ func (s *Server) applyPanes(nodeID string, panes []proto.Pane) {
 		}
 		for _, p := range panes {
 			s.sched.PaneUpdate(model.PaneKeyOf(nodeID, p.PaneID), p.SID,
-				model.PaneState(p.State), p.Hash, s.clk.Now())
+				model.PaneState(p.State), p.Hash, s.clk.Now(), p.AgentExit)
 		}
 	}
 	s.reconcilePanesWithStore(nodeID, panes)
@@ -1503,6 +1507,16 @@ func (s *Server) onPaneCaptureFailed(nodeID string, p proto.Pane) {
 	})
 }
 
+// NodeReturn — первый полный список панелей узла (v0.3.68, ТЗ 1.3):
+// сессии HOLD(NODE_LOST) этого узла возвращаются по таблице 1.3. Вызывается
+// из WS-петли соединения (первый KindPanes) и встроенным узлом после
+// стартового списка.
+func (s *Server) NodeReturn(nodeID string) {
+	if s.sched != nil {
+		s.sched.NodeReturn(nodeID)
+	}
+}
+
 // ApplyNodeMsg — сообщение «узел → координатор» тем же путём, что и
 // WS-транспорт (v2 раздел 2.5: встроенный узел). Узел уже зарегистрирован;
 // nodeID — идентичность узла (host:os_user).
@@ -1515,7 +1529,8 @@ func (s *Server) ApplyNodeMsg(nodeID string, m proto.Msg) {
 			s.hub.SetPane(nodeID, *m.Pane)
 			if s.sched != nil {
 				s.sched.PaneUpdate(model.PaneKeyOf(nodeID, m.Pane.PaneID), m.Pane.SID,
-					model.PaneState(m.Pane.State), m.Pane.Hash, s.clk.Now())
+					model.PaneState(m.Pane.State), m.Pane.Hash, s.clk.Now(),
+					m.Pane.AgentExit)
 			}
 			if m.Pane.CaptureFailed {
 				s.onPaneCaptureFailed(nodeID, *m.Pane)

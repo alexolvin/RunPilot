@@ -252,7 +252,7 @@ func TestP10CooldownFree(t *testing.T) {
 	st.TurnStart(holder, clk.Now())
 	st.SetSessionState(holder, model.SessionRunning, "", clk.Now())
 	// Панель holder'а IDLE (условие closeTurn: пр IDLE + hashSince стабильно).
-	sch.PaneUpdate(model.PaneKeyOf("vc", "%1"), holder, model.PaneIdle, 1, clk.Now())
+	sch.PaneUpdate(model.PaneKeyOf("vc", "%1"), holder, model.PaneIdle, 1, clk.Now(), "")
 	clk.Advance(time.Duration(cfgDoneStableSec) * time.Second + time.Second)
 	sch.Tick() // closeTurn → releaseLease(TURN_DONE) + setCooldown
 	if l, _ := st.LeaseGet(holder); l != nil && l.State == model.LeaseActive {

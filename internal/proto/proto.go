@@ -382,6 +382,11 @@ type Pane struct {
 	// (KindNotify) и уведомил оператора. CaptureErr — текст ошибки tmux.
 	CaptureFailed bool   `json:"capture_failed,omitempty"`
 	CaptureErr    string `json:"capture_err,omitempty"`
+	// AgentExit — код завершения кодера в панели (@runpilot_exit, 7.3 C1);
+	// пусто — кодер жив. v0.3.68 (ТЗ 1.3 строка 7): «кодера нет, терминал
+	// жив» — координатор по непустому маркеру в полном списке ставит
+	// HOLD(AGENT_EXITED) сессии HOLD(NODE_LOST).
+	AgentExit string `json:"agent_exit,omitempty"`
 }
 
 // GPUCard — карта из телеметрии (Э6).
