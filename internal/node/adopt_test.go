@@ -136,6 +136,76 @@ func TestAdoptNoCoderRespawns(t *testing.T) {
 	}
 }
 
+// TestAdoptUnknownWithCoderQuits — v0.3.67: экран UNKNOWN (разметка qwen
+// 0.30.2 не распознаётся фикстурами 0.24.x) но кодер-процесс в панели жив →
+// штатный выход (quit_text + submit), ожидание выхода кодера, respawn →
+// ADOPTED. До правки guard требовал IDLE и отдавал NOT_IDLE «UNKNOWN»
+// (инцидент владельца 2026-12-20: vzu5-big %7 OlvinLab — qwen 0.30.2,
+// ввод с отступом «  * …» + оверлей фидбэка).
+func TestAdoptUnknownWithCoderQuits(t *testing.T) {
+	const paneID = "%35"
+	// Реальное дерево процессов %7: bash-обёртка (pane_pid) → qwen (кодер).
+	psWithCoder := "1\t0\t0\t999999\t/sbin/init\n" +
+		"2916502\t1\t1000\t50\tbash\n" +
+		"2916504\t2916502\t1000\t50\tqwen\n"
+	psNoCoder := "1\t0\t0\t999999\t/sbin/init\n2916502\t1\t1000\t50\tbash\n"
+	paneOut := paneLine("OlvinLab", paneID, 2916502, "bash", 0, "", "", "~/OlvinLab")
+	// Экран qwen 0.30.2: ввод с отступом (idle_regex «^\*\s» не матчит —
+	// звёздочка не в колонке 0) + оверлей фидбэка → UNKNOWN.
+	driftScreen := "────────────────────────────────────────────────\n" +
+		"  *   Type your message or @path/to/file\n" +
+		"────────────────────────────────────────────────\n" +
+		"  ➜ /tmp/proj · qwen3.6-27b\n" +
+		" How is Qwen doing this session?  1) Great  2) Fine  3) Meh  0) Dismiss\n"
+	// Stateful ps: guard видит кодера; после /quit кодер завершился —
+	// первый же опрос цикла ожидания выходит (тест без 20s таймаута).
+	psCalls := 0
+	ex := &fakeExec{respond: func(name string, args ...string) (string, error) {
+		joined := strings.Join(args, " ")
+		switch {
+		case name == "ps":
+			psCalls++
+			if psCalls == 1 {
+				return psWithCoder, nil
+			}
+			return psNoCoder, nil
+		case strings.Contains(joined, "capture-pane"):
+			return driftScreen, nil
+		case strings.Contains(joined, "list-panes"):
+			return paneOut, nil
+		default:
+			return "", nil
+		}
+	}}
+	n := newTestNode(t, ex)
+	seedUnmanaged(t, n, PaneInfo{PaneID: paneID})
+
+	m := proto.New(proto.KindAdopt)
+	m.CmdID = "c1"
+	m.PaneID = paneID
+	m.SID = "NEWSID"
+	m.Env = map[string]string{"OPENAI_API_KEY": "runpilot"}
+	rep, err := n.Handle(context.Background(), m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Result != proto.ResAdopted {
+		t.Fatalf("Result = %q, хочу ADOPTED", rep.Result)
+	}
+	if !ex.callContains("send-keys", "-l", n.prof.QuitText) {
+		t.Error("не отправлен quit_text (send-keys -l)")
+	}
+	if !ex.callContains("send-keys", n.prof.SubmitKeys) {
+		t.Error("не отправлена submit-клавиша")
+	}
+	if !ex.callContains("respawn-pane", "-k", paneID) {
+		t.Error("нет respawn-pane -k")
+	}
+	if !ex.callContains("set-option", "@runpilot_sid", "NEWSID") {
+		t.Error("не поставлен @runpilot_sid")
+	}
+}
+
 // TestAdoptManaged — панель уже с @runpilot_sid → MANAGED.
 func TestAdoptManaged(t *testing.T) {
 	const paneID = "%32"

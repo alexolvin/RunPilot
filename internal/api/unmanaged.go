@@ -24,7 +24,9 @@ import (
 // ввод), ожидание выхода кодера, respawn-pane -k с окружением профиля и
 // @runpilot_sid. Контекст разговора кодера теряется (вебо предупреждает).
 // Панель без кодера (UNKNOWN) — v0.3.66: узел выход пропускает и сразу
-// пересоздаёт панель (NOT_IDLE остаётся для работающего кодера).
+// пересоздаёт панель. v0.3.67: UNKNOWN с живым кодером больше не даёт
+// NOT_IDLE — узел выполняет штатный выход и пересоздаёт панель
+// (NOT_IDLE остаётся для видимых BUSY/PROMPT/WAIT_UI).
 func (s *Server) handleAdopt(w http.ResponseWriter, r *http.Request) {
 	host := r.PathValue("host")
 	paneID := r.PathValue("pane_id")

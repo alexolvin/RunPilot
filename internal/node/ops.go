@@ -489,6 +489,12 @@ func (n *Node) coderInPane(ctx context.Context, socket, paneID string) bool {
 //
 // v0.3.66: UNKNOWN без кодера в панели (bash-обёртка — кодер завершился) —
 // шаги 2–3 пропускаются (выходить не к кому), сразу шаг 4.
+//
+// v0.3.67: UNKNOWN с живым кодером в панели (qwen 0.30.2 рисует ввод с
+// отступом и оверлей фидбэка — экран не распознаётся) больше не даёт
+// NOT_IDLE: выполняются шаги 2–3 (штатный выход с ожиданием), таймаут →
+// принудительный шаг 4. «Подключить» завершается на любой нераспознанной
+// панели; видимые BUSY/PROMPT/WAIT_UI по-прежнему не прерываются.
 func (n *Node) adopt(ctx context.Context, m proto.Msg) (*Reply, error) {
 	socket, ok := n.socketFor(m.PaneID)
 	if !ok {
@@ -509,9 +515,12 @@ func (n *Node) adopt(ctx context.Context, m proto.Msg) (*Reply, error) {
 	// v0.3.66: кодера в панели нет — bash-обёртка после завершения кодера
 	// (инцидент владельца 2026-12-18: vzu5-big %7 OlvinLab). Выходить
 	// не к кому: шаги quit/submit/ожидание пропускаются, сразу respawn.
-	// BUSY/PROMPT/WAIT_UI по-прежнему не прерываются (guard ТЗ).
+	// v0.3.67: guard ТЗ («только IDLE») ослаблен до «IDLE или UNKNOWN» —
+	// нераспознанный экран с живым кодером (дрейф разметки qwen 0.30.2)
+	// больше не блокирует adopt. noCoder сохраняется для пропуска шагов
+	// выхода, когда кодера в панели нет.
 	noCoder := st == detect.Unknown && !n.coderInPane(ctx, socket, m.PaneID)
-	if st != detect.Idle && !noCoder {
+	if st != detect.Idle && st != detect.Unknown {
 		return &Reply{CmdID: m.CmdID, Result: proto.ResNotIdle, Detail: st.String()}, nil
 	}
 	if !noCoder {
