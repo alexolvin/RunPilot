@@ -350,6 +350,8 @@ func (w *WSClient) hello(ctx context.Context, conn *websocket.Conn) error {
 	}
 	pm := proto.New(proto.KindPanes)
 	pm.Panes = w.node.PaneList()
+	// v0.3.68 (ТЗ 1.6): статус сканирования каждого сокета вместе со списком.
+	pm.SocketScans = w.node.LastScans()
 	if err := conn.WriteJSON(&pm); err != nil {
 		return fmt.Errorf("panes: %w", err)
 	}

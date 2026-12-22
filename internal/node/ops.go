@@ -468,7 +468,7 @@ func (n *Node) releasePane(ctx context.Context, socket string, m proto.Msg) (*Re
 // дереве процессов). Неопределённо (сбой скана) → считаем живым (безопасно:
 // respawn-pane -k закроет вопрос принудительно).
 func (n *Node) coderInPane(ctx context.Context, socket, paneID string) bool {
-	panes, _, err := ScanWithTable(ctx, n.ex, []string{socket}, n.prof.Cmdline())
+	panes, _, _, err := ScanWithTable(ctx, n.ex, []string{socket}, n.prof.Cmdline())
 	if err != nil {
 		return true
 	}
@@ -582,7 +582,7 @@ func (n *Node) killProcess(ctx context.Context, m proto.Msg) (*Reply, error) {
 // исчезли или скан не нашёл). Неопределённо (сбой скана) → err.
 func (n *Node) coderPIDsInPane(ctx context.Context, socket, paneID string) ([]int, error) {
 	re := n.prof.Cmdline()
-	panes, table, err := ScanWithTable(ctx, n.ex, []string{socket}, re)
+	panes, table, _, err := ScanWithTable(ctx, n.ex, []string{socket}, re)
 	if err != nil {
 		return nil, err
 	}

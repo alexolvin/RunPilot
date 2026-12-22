@@ -4,10 +4,14 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
+
+	"runpilot/internal/proto"
 )
 
 // Execer — выполнение внешних команд (tmux, ps) без оболочки.
@@ -103,6 +107,52 @@ type procTable struct {
 	args     map[int]string
 }
 
+// tmuxServerOf — есть ли в таблице tmux-процесс с сокетом sock того же uid,
+// что и текущий процесс узла (v0.3.68, ТЗ 1.6). Сервер именованного сокета
+// в argv содержит `-L <sock>` (tmux -L rp-probe new-session -d -s probe);
+// сервер дефолтного сокета — tmux без -L. Так «сервера tmux нет» отличается
+// от «ошибки»: у сервера есть процесс, но list-panes упал (таймаут или
+// иная ошибка) — это «ошибка». Клиент того же сокета (tmux attach) тоже
+// считается: живой клиент подразумевает живой сервер.
+func (t *procTable) tmuxServerOf(sock string, uid int) bool {
+	for pid, args := range t.args {
+		if t.uid[pid] != uid {
+			continue
+		}
+		f := strings.Fields(args)
+		i := -1
+		for j, w := range f {
+			if filepath.Base(w) == "tmux" {
+				i = j
+				break
+			}
+		}
+		if i < 0 {
+			continue
+		}
+		for j := i + 1; j+1 < len(f); j++ {
+			if f[j] == "-L" && f[j+1] == sock {
+				return true
+			}
+		}
+		if sock != "" {
+			continue
+		}
+		// Дефолтный сокет: сервер без -L (tmux new -s rp-agent).
+		named := false
+		for j := i + 1; j < len(f); j++ {
+			if f[j] == "-L" {
+				named = true
+				break
+			}
+		}
+		if !named {
+			return true
+		}
+	}
+	return false
+}
+
 // matchesTree — совпал ли с cmdline_regex процесс панели (root) или один
 // из его потомков. ТЗ формулирует «потомки pane_pid»; проверка включает
 // и сам процесс панели, потому что реальная qwen-сессия после exec-цепочки
@@ -134,36 +184,63 @@ func (t *procTable) matchesTree(root int, re *regexp.Regexp) bool {
 // Scan сканирует все панели заданных сокетов (раздел 7 ТЗ). Неработающий
 // сокет пропускается.
 func Scan(ctx context.Context, ex Execer, sockets []string, cmdlineRe *regexp.Regexp) ([]PaneInfo, error) {
-	panes, _, err := ScanWithTable(ctx, ex, sockets, cmdlineRe)
+	panes, _, _, err := ScanWithTable(ctx, ex, sockets, cmdlineRe)
 	return panes, err
 }
 
 // ScanWithTable — как Scan, но возвращает и таблицу процессов: один ps за
 // цикл используется и для панелей, и для внешних кодеров (8.2 ТЗ).
-func ScanWithTable(ctx context.Context, ex Execer, sockets []string, cmdlineRe *regexp.Regexp) ([]PaneInfo, *procTable, error) {
+// Третий результат — статус сканирования каждого сокета (v0.3.68, ТЗ 1.6):
+// сокет → proto.SocketScan*; статус идёт в первом полном списке панелей.
+func ScanWithTable(ctx context.Context, ex Execer, sockets []string, cmdlineRe *regexp.Regexp) ([]PaneInfo, *procTable, map[string]string, error) {
 	table, err := processTable(ctx, ex)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	var panes []PaneInfo
+	scans := make(map[string]string, len(sockets))
 	for _, sock := range sockets {
 		args := []string{}
 		if sock != "" {
 			args = append(args, "-L", sock)
 		}
 		args = append(args, "list-panes", "-a", "-F", paneFormat)
-		out, err := ex.Output(ctx, "tmux", args...)
+		// v0.3.68 (ТЗ 1.6): таймаут на вызов — зависший tmux не блокирует
+		// цикл; «сервера нет» отличается от «ошибки» по таблице процессов.
+		sctx, cancel := context.WithTimeout(ctx, scanCallTimeout)
+		out, err := ex.Output(sctx, "tmux", args...)
+		hung := sctx.Err() != nil // до cancel(): таймаут вызова
+		cancel()
 		if err != nil {
-			continue // сокета нет — это не ошибка цикла
+			scans[sock] = scanFailureStatus(hung, sock, table)
+			continue // сокет не отсканирован — это не ошибка цикла
 		}
+		scans[sock] = proto.SocketScanOK
 		panes = append(panes, parsePanes(sock, out, table, cmdlineRe)...)
 	}
-	return panes, table, nil
+	return panes, table, scans, nil
+}
+
+// scanFailureStatus — статус сокета при ошибке list-panes (v0.3.68, ТЗ 1.6):
+// «сервера tmux нет» признаётся, только если в таблице процессов нет
+// tmux-сервера этого пользователя и сокета; зависший вызов (таймаут) —
+// «ошибка». hung — контекст вызова истёк до отмены (зависший вызов).
+func scanFailureStatus(hung bool, sock string, table *procTable) string {
+	if hung {
+		return proto.SocketScanError // зависший вызов — ошибка
+	}
+	if table.tmuxServerOf(sock, os.Geteuid()) {
+		return proto.SocketScanError // сервер есть — ошибка, не «сервера нет»
+	}
+	return proto.SocketScanNoServer
 }
 
 // processTable — `ps -A -o pid=,ppid=,uid=,etimes=,args=` один раз за цикл.
 func processTable(ctx context.Context, ex Execer) (*procTable, error) {
-	out, err := ex.Output(ctx, "ps", "-A", "-o", "pid=,ppid=,uid=,etimes=,args=")
+	// v0.3.68 (ТЗ 1.6): таймаут на вызов ps — зависший вызов не блокирует цикл.
+	sctx, cancel := context.WithTimeout(ctx, scanCallTimeout)
+	out, err := ex.Output(sctx, "ps", "-A", "-o", "pid=,ppid=,uid=,etimes=,args=")
+	cancel()
 	if err != nil {
 		return nil, fmt.Errorf("node: ps: %w", err)
 	}

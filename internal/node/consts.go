@@ -10,6 +10,11 @@ const (
 	// binVersionTimeoutSec — таймаут <bin> version (W12: сверка версии при self-update).
 	binVersionTimeoutSec = 10
 
+	// scanCallTimeoutSec — таймаут одного вызова tmux list-panes / ps /
+	// capture-pane в скан-цикле (v0.3.68, ТЗ 1.6): зависший вызов —
+	// «ошибка» этого сокета, цикл не блокируется.
+	scanCallTimeoutSec = 10
+
 	// binFilePerm — права загруженного бинарника self-update (14.2): исполняемый.
 	binFilePerm = 0o755
 
@@ -122,6 +127,9 @@ const (
 
 	// binVersionTimeout — таймаут <bin> version (W12: сверка версии при self-update).
 	binVersionTimeout = binVersionTimeoutSec * time.Second
+
+	// scanCallTimeout — таймаут одного вызова tmux/ps скана (v0.3.68, ТЗ 1.6).
+	scanCallTimeout = scanCallTimeoutSec * time.Second
 
 	// Связь с оркестратором (ТЗ Relay): запасные значения, если конфиг пуст.
 	// defaultScrollback / defaultAttachMaxKB дублируют defaults.go relay.*;

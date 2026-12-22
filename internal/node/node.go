@@ -87,6 +87,12 @@ type Node struct {
 
 	// captureFailCount — подряд неудачные capture-pane по paneID (v0.3.5).
 	captureFailCount map[string]int
+
+	// lastScans — статус сканирования каждого сокета последнего полного
+	// списка (v0.3.68, ТЗ 1.6): socket → proto.SocketScan*. Узел старой
+	// версии поле не шлёт; координатор по nil отсутствию панели не доверяет.
+	scansMu   sync.Mutex
+	lastScans map[string]string
 }
 
 // New — сборка узла из конфига и встроенного/override-профиля qwen.
@@ -112,6 +118,7 @@ func New(cfg *config.Config, prof *profiles.Qwen, ex Execer, clk clock.Clock, lo
 		healthIv: time.Duration(cfg.Node.HealthIntervalSec) * time.Second,
 		diskPath: defaultDiskPath(),
 		captureFailCount: map[string]int{},
+		lastScans:        map[string]string{},
 	}
 	n.snap = newSnapshotter(clk, n.agentVer, time.Duration(cfg.Node.PulseIntervalSec)*time.Second)
 	n.cmd = NewCommandRunner(ex, re, Profile{
@@ -404,10 +411,13 @@ func (n *Node) Run(ctx context.Context, send func(proto.Msg) error) error {
 // cycle — один цикл: list-panes + ps (один), снимки управляемых, внешние
 // кодеры (8.2), отправка.
 func (n *Node) cycle(ctx context.Context, send func(proto.Msg) error) error {
-	panes, table, err := ScanWithTable(ctx, n.ex, n.AllSockets(), n.prof.Cmdline())
+	panes, table, scans, err := ScanWithTable(ctx, n.ex, n.AllSockets(), n.prof.Cmdline())
 	if err != nil {
 		return err
 	}
+	// v0.3.68 (ТЗ 1.6): статусы сканирования сокетов — в LastScans (первый
+	// полный список) и в дельту pane_gone ниже.
+	n.setLastScans(scans)
 	now := n.clk.Now()
 	// панель → sid (managed: sid, unmanaged: "") для единого правила «кодер
 	// вне очереди»: по потомству панели определяем, сессия ли процесс и какой sid.
@@ -494,8 +504,15 @@ func (n *Node) cycle(ctx context.Context, send func(proto.Msg) error) error {
 	// pane_gone координатору — снимок снимается, сессия ведётся в GONE
 	// (N2/N3). Без дельты координатор знает о гибели панели только при
 	// полном списке на hello (переподключении узла).
+	// v0.3.68 (ТЗ 1.6): сокеты в состоянии «ошибка» — их панели сохранены:
+	// pane_gone не отправляется, system-settings не удаляются (живость
+	// панелей неизвестна — list-panes этого сокета не удался).
+	errSock := n.errorSockets()
 	for id := range n.snap.panes {
 		if !seen[id] {
+			if ps := n.snap.panes[id]; ps != nil && errSock[ps.info.Socket] {
+				continue
+			}
 			if ps := n.snap.panes[id]; ps != nil && ps.info.SID != "" {
 				gm := proto.New(proto.KindPaneGone)
 				gm.PaneID, gm.SID = id, ps.info.SID
@@ -585,10 +602,12 @@ func (n *Node) reportAgentExit(p PaneInfo, send func(proto.Msg) error) {
 // (цикл ещё не отработал), а координатор сверкой с БД помечает живые сессии
 // GONE — ложная потеря на чистом рестарте (панель жива, а список пуст).
 func (n *Node) Prefill(ctx context.Context) error {
-	panes, _, err := ScanWithTable(ctx, n.ex, n.AllSockets(), n.prof.Cmdline())
+	panes, _, scans, err := ScanWithTable(ctx, n.ex, n.AllSockets(), n.prof.Cmdline())
 	if err != nil {
 		return err
 	}
+	// v0.3.68 (ТЗ 1.6): статусы сканирования — в первый полный список (hello).
+	n.setLastScans(scans)
 	now := n.clk.Now()
 	for _, p := range panes {
 		if p.Dead {
@@ -606,7 +625,11 @@ func (n *Node) Prefill(ctx context.Context) error {
 		}
 		st, hash, input, err := capturePane(ctx, n.ex, n.regexps, p)
 		if err != nil {
-			continue // панель исчезла между list и capture
+			// v0.3.68 (ТЗ 1.6): панель без снимка входит в список с состоянием
+			// UNKNOWN — иначе первый полный список приходит уже без панели и
+			// сверка делает сессию GONE.
+			n.snap.captureFailed(p, now)
+			continue
 		}
 		n.snap.sync(p, st, hash, input, now)
 	}
@@ -620,6 +643,40 @@ func (n *Node) PaneList() []proto.Pane {
 		list = append(list, paneMsg(ps.info, ps.state, ps.hash, ps.input, ps.sentAt, n.agentVer))
 	}
 	return list
+}
+
+// LastScans — копия статусов сканирования сокетов последнего полного списка
+// (v0.3.68, ТЗ 1.6): socket → proto.SocketScan*. Уходит в KindPanes (hello
+// WS-узла и стартовый список встроенного узла).
+func (n *Node) LastScans() map[string]string {
+	n.scansMu.Lock()
+	defer n.scansMu.Unlock()
+	out := make(map[string]string, len(n.lastScans))
+	for k, v := range n.lastScans {
+		out[k] = v
+	}
+	return out
+}
+
+// setLastScans — принять статусы сканирования сокета цикла или Prefill.
+func (n *Node) setLastScans(scans map[string]string) {
+	n.scansMu.Lock()
+	defer n.scansMu.Unlock()
+	n.lastScans = scans
+}
+
+// errorSockets — сокеты в состоянии «ошибка» последнего скана (v0.3.68,
+// ТЗ 1.6): их панели сохранены, pane_gone по ним не отправляется.
+func (n *Node) errorSockets() map[string]bool {
+	n.scansMu.Lock()
+	defer n.scansMu.Unlock()
+	out := map[string]bool{}
+	for s, st := range n.lastScans {
+		if st == proto.SocketScanError {
+			out[s] = true
+		}
+	}
+	return out
 }
 
 // Handle — команда координатора. Узловые операции (spawn/list_dirs/update/

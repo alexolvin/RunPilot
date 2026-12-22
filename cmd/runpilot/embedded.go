@@ -99,7 +99,7 @@ func embeddedNode(ctx context.Context, srv *api.Server, hub *api.Hub,
 	if err := n.Prefill(ctx); err != nil {
 		log.Warn("embedded: prefill: " + err.Error())
 	}
-	_ = send(proto.Msg{Type: proto.KindPanes, Panes: n.PaneList()})
+	_ = send(proto.Msg{Type: proto.KindPanes, Panes: n.PaneList(), SocketScans: n.LastScans()})
 	// ТЗ 1.3 (v0.3.68): стартовый полный список — возврат узла: сессии
 	// HOLD(NODE_LOST) хоста возвращаются по таблице 1.3.
 	srv.NodeReturn(nodeID)

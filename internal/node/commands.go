@@ -162,7 +162,11 @@ func (c *CommandRunner) HandleCommand(ctx context.Context, socket string, m prot
 
 // capturePane — снимок + нормализация + классификация (раздел 7 ТЗ).
 func capturePane(ctx context.Context, ex Execer, re detect.Regexps, info PaneInfo) (detect.State, uint64, string, error) {
-	out, err := ex.Output(ctx, "tmux", tmuxArgs(info.Socket, "capture-pane", "-p", "-J", "-t", info.PaneID)...)
+	// v0.3.68 (ТЗ 1.6): таймаут на вызов — зависший tmux не блокирует цикл;
+	// ошибка возврата делает панель «без снимка» (UNKNOWN).
+	sctx, cancel := context.WithTimeout(ctx, scanCallTimeout)
+	out, err := ex.Output(sctx, "tmux", tmuxArgs(info.Socket, "capture-pane", "-p", "-J", "-t", info.PaneID)...)
+	cancel()
 	if err != nil {
 		return detect.Unknown, 0, "", err
 	}

@@ -101,15 +101,56 @@ func TestApplyPanesReconciliation(t *testing.T) {
 	_, st, srv, _ := unmanagedTestServer(t)
 	seedSession(t, st, "LOST", "lost", "h1", model.SessionIdle)
 	// Полный список узла: панель сессии отсутствует (hub пуст).
-	srv.applyPanes("h1", nil)
+	srv.applyPanes("h1", nil, map[string]string{"": proto.SocketScanOK})
 	waitForState(t, st, "LOST", model.SessionGone)
+}
+
+// TestApplyPanesOldNodeNoGone — узел старой версии (SocketScans нет, nil):
+// сверка сессию не завершает (v0.3.68, ТЗ 1.6).
+func TestApplyPanesOldNodeNoGone(t *testing.T) {
+	_, st, srv, _ := unmanagedTestServer(t)
+	seedSession(t, st, "OLD", "old", "h1", model.SessionIdle)
+	srv.applyPanes("h1", nil, nil)
+	rec, err := st.GetSession("OLD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.State != model.SessionIdle {
+		t.Fatalf("state=%v, хочу IDLE (узел старой версии — статусов сокета нет)", rec.State)
+	}
+}
+
+// TestApplyPanesErrorSocketKeeps — сокет в состоянии «ошибка»: панель
+// сохранена, сессия не GONE (v0.3.68, ТЗ 1.6).
+func TestApplyPanesErrorSocketKeeps(t *testing.T) {
+	_, st, srv, hub := unmanagedTestServer(t)
+	seedSession(t, st, "ES1", "es1", "h1", model.SessionIdle)
+	hub.SetPane("h1", proto.Pane{PaneID: "%60", SID: "ES1", State: "IDLE", Socket: "rp-x"})
+	srv.applyPanes("h1", nil, map[string]string{"rp-x": proto.SocketScanError})
+	rec, err := st.GetSession("ES1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.State == model.SessionGone {
+		t.Fatal("сессия GONE при сокете в «ошибке» — панель должна сохраниться")
+	}
+}
+
+// TestApplyPanesNoServerGoesGone — сокет в состоянии «сервера нет»: панели
+// гибнут вместе с сервером → сессия GONE (v0.3.68, ТЗ 1.6).
+func TestApplyPanesNoServerGoesGone(t *testing.T) {
+	_, st, srv, hub := unmanagedTestServer(t)
+	seedSession(t, st, "NS1", "ns1", "h1", model.SessionIdle)
+	hub.SetPane("h1", proto.Pane{PaneID: "%61", SID: "NS1", State: "IDLE", Socket: "rp-x"})
+	srv.applyPanes("h1", nil, map[string]string{"rp-x": proto.SocketScanNoServer})
+	waitForState(t, st, "NS1", model.SessionGone)
 }
 
 // TestApplyPanesKeepsLive — панель есть в полном списке → сессия не тронута.
 func TestApplyPanesKeepsLive(t *testing.T) {
 	_, st, srv, _ := unmanagedTestServer(t)
 	seedSession(t, st, "LIVE", "live", "h1", model.SessionIdle)
-	srv.applyPanes("h1", []proto.Pane{{PaneID: "%50", SID: "LIVE", State: "IDLE"}})
+	srv.applyPanes("h1", []proto.Pane{{PaneID: "%50", SID: "LIVE", State: "IDLE"}}, map[string]string{"": proto.SocketScanOK})
 	rec, err := st.GetSession("LIVE")
 	if err != nil {
 		t.Fatal(err)
@@ -544,7 +585,7 @@ func TestReleaseOrphanPanes(t *testing.T) {
 		{PaneID: "%7", SID: "GONE1", State: "UNKNOWN"},
 		{PaneID: "%8", SID: "LIVE1", State: "IDLE"},
 		{PaneID: "%9", SID: "DELETED", State: "UNKNOWN"}, // запись удалена retention
-	})
+	}, map[string]string{"": proto.SocketScanOK})
 	// Сироты %7 и %9 → release_pane (порядок — по списку панелей); %8 — нет.
 	for _, want := range []string{"%7", "%9"} {
 		select {

@@ -1279,7 +1279,7 @@ func (s *Server) handleNodeWS(w http.ResponseWriter, r *http.Request) {
 		}
 		switch m.Type {
 		case proto.KindPanes:
-			s.applyPanes(nodeID, m.Panes)
+			s.applyPanes(nodeID, m.Panes, m.SocketScans)
 			if firstPanes {
 				firstPanes = false
 				if s.pusher != nil {
@@ -1407,12 +1407,34 @@ func (s *Server) applyNodeHealth(nodeID string, m proto.Msg) {
 
 // applyPanes — полный список панелей узла: снимки в hub + diff на
 // исчезнувшие (PaneGone, Э4) + хук планировщика по каждому снимку.
-func (s *Server) applyPanes(nodeID string, panes []proto.Pane) {
+// scans — статус сканирования каждого сокета (v0.3.68, ТЗ 1.6); nil —
+// узел старой версии (статусов сокета нет).
+func (s *Server) applyPanes(nodeID string, panes []proto.Pane, scans map[string]string) {
 	newIDs := map[string]bool{}
 	for _, p := range panes {
 		newIDs[p.PaneID] = true
 	}
+	// v0.3.68 (ТЗ 1.6): сокеты известных панелей узла ДО дропа — для
+	// расхождения: GONE только по сокетам с «успехом» или «сервера нет».
+	socketsOf := map[string]string{}
+	for _, p := range s.hub.PanesOfHost(nodeID) {
+		if p.Pane.SID != "" {
+			socketsOf[p.Pane.SID] = p.Pane.Socket
+		}
+	}
 	goneSIDs := s.hub.DropPanesOfHost(nodeID, newIDs)
+	// v0.3.68 (ТЗ 1.6): PaneGone для панели сокета в состоянии «ошибка» не
+	// отправляется — панель сохранена, её живость неизвестна.
+	if scans != nil {
+		var kept []string
+		for _, sid := range goneSIDs {
+			if sock, ok := socketsOf[sid]; ok && scans[sock] == proto.SocketScanError {
+				continue
+			}
+			kept = append(kept, sid)
+		}
+		goneSIDs = kept
+	}
 	// C10: снят @runpilot_sid → панель есть, опции нет → сессия GONE, панель UNMANAGED.
 	goneSIDs = append(goneSIDs, s.hub.MarkUnmanaged(nodeID, panes)...)
 	s.hub.SetPanes(nodeID, panes)
@@ -1429,7 +1451,7 @@ func (s *Server) applyPanes(nodeID string, panes []proto.Pane) {
 				model.PaneState(p.State), p.Hash, s.clk.Now(), p.AgentExit)
 		}
 	}
-	s.reconcilePanesWithStore(nodeID, panes)
+	s.reconcilePanesWithStore(nodeID, panes, scans, socketsOf)
 	s.releaseOrphanPanes(nodeID, panes)
 }
 
@@ -1437,7 +1459,14 @@ func (s *Server) applyPanes(nodeID string, panes []proto.Pane) {
 // узла, чья панель отсутствует в полном списке узла → GONE. Закрывает
 // сценарий «потерянная сессия»: координатор перезапустился, полный список
 // пришёл уже без панели (hub её не знал — diff по памяти не сработал).
-func (s *Server) reconcilePanesWithStore(nodeID string, panes []proto.Pane) {
+// scans — статусы сканирования сокетов (v0.3.68, ТЗ 1.6): GONE только по
+// сокетам с «успехом» или «сервера tmux нет»; nil (узел старой версии) —
+// сверка сессию не завершает. socketsOf — сокеты панелей, известных hub
+// до дропа (по ним определяется сокет отсутствующей сессии).
+func (s *Server) reconcilePanesWithStore(nodeID string, panes []proto.Pane, scans map[string]string, socketsOf map[string]string) {
+	if scans == nil {
+		return // узел старой версии: статусов сокетов нет — отсутствию не доверяем
+	}
 	inList := map[string]bool{}
 	for _, p := range panes {
 		if p.SID != "" {
@@ -1456,6 +1485,17 @@ func (s *Server) reconcilePanesWithStore(nodeID string, panes []proto.Pane) {
 			r.State == model.SessionGone || inList[r.SID] {
 			continue
 		}
+		// v0.3.68 (ТЗ 1.6): GONE только по сокетам с «успехом» или «сервера
+		// tmux нет». Сокет сессии известен hub — проверяем его статус; сокет
+		// неизвестен (hub не знал панель) — при любом сокете в «ошибке»
+		// отсутствию не доверяем.
+		if sock, ok := socketsOf[r.SID]; ok {
+			if st := scans[sock]; st != proto.SocketScanOK && st != proto.SocketScanNoServer {
+				continue
+			}
+		} else if scansHaveError(scans) {
+			continue
+		}
 		if s.sched != nil {
 			s.sched.PaneGone(model.PaneKey{}, r.SID)
 		}
@@ -1465,6 +1505,16 @@ func (s *Server) reconcilePanesWithStore(nodeID string, panes []proto.Pane) {
 		s.log.Warn("api: node: сверка с БД: панели не найдены → GONE",
 			"node", nodeID, "count", gone)
 	}
+}
+
+// scansHaveError — есть ли сокет в состоянии «ошибка» (v0.3.68, ТЗ 1.6).
+func scansHaveError(scans map[string]string) bool {
+	for _, st := range scans {
+		if st == proto.SocketScanError {
+			return true
+		}
+	}
+	return false
 }
 
 // releaseOrphanPanes — v0.3.65: сессия GONE (или удалена retention), а панель
@@ -1548,7 +1598,7 @@ func (s *Server) NodeReturn(nodeID string) {
 func (s *Server) ApplyNodeMsg(nodeID string, m proto.Msg) {
 	switch m.Type {
 	case proto.KindPanes:
-		s.applyPanes(nodeID, m.Panes)
+		s.applyPanes(nodeID, m.Panes, m.SocketScans)
 	case proto.KindPane:
 		if m.Pane != nil {
 			s.hub.SetPane(nodeID, *m.Pane)

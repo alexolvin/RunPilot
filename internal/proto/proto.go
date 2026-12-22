@@ -73,6 +73,18 @@ const (
 	ResVllmFailed = "VLLM_FAILED"
 )
 
+// Статусы сканирования сокета (v0.3.68, ТЗ 1.6) — результат list-panes
+// каждого сокета в первом полном списке панелей (Msg.SocketScans):
+// "ok" — успех; "no_server" — сервера tmux этого сокета нет (панели
+// гибнут вместе с сервером); "error" — ошибка (панели сохранены — их
+// живость неизвестна). Узел старой версии поле не шлёт (nil) —
+// координатор отсутствию панели не доверяет.
+const (
+	SocketScanOK       = "ok"
+	SocketScanNoServer = "no_server"
+	SocketScanError    = "error"
+)
+
 // TestSessionPrefixes — префиксы имён тестовых сессий (единый источник).
 var TestSessionPrefixes = []string{"acc-", "test-", "diag-", "hold-", "a4-"}
 
@@ -197,6 +209,9 @@ type Msg struct {
 
 	// panes
 	Panes []Pane `json:"panes,omitempty"`
+	// SocketScans — результат сканирования каждого сокета вместе с полным
+	// списком панелей (v0.3.68, ТЗ 1.6): сокет → статус SocketScan*.
+	SocketScans map[string]string `json:"socket_scans,omitempty"`
 
 	// external_process (8.2): внешние кодеры вне tmux/runpilot.
 	Externals []ExternalProc `json:"externals,omitempty"`
