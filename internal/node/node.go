@@ -680,8 +680,9 @@ func (n *Node) errorSockets() map[string]bool {
 }
 
 // Handle — команда координатора. Узловые операции (spawn/list_dirs/update/
-// uninstall/config/kill_process) работают без панели; панельные (respawn/
-// kill_session/release_pane) получают сокет из последнего скана; остальное —
+// uninstall/config/kill_process) работают без панели; kill_session/restore
+// ищут панель сами (опрос настроенных сокетов, ops.go); respawn/
+// release_pane получают сокет из последнего скана; остальное —
 // в CommandRunner (dispatch/send_keys/capture/…).
 func (n *Node) Handle(ctx context.Context, m proto.Msg) (*Reply, error) {
 	switch m.Type {
@@ -719,6 +720,15 @@ func (n *Node) Handle(ctx context.Context, m proto.Msg) (*Reply, error) {
 		// PANE_GONE без попытки — tmux-сессия выживала удаление (владелец
 		// 2026-12-05). Остальные панельные команды работают по снимку.
 		return n.killSession(ctx, m)
+	case proto.KindRestore:
+		// restore (ТЗ 1.8) ищет панель сам: по pane_id (socketFor) либо по
+		// имени tmux-сессии опросом настроенных сокетов — PaneID пуст у
+		// сессий до учёта pane_id (как kill_session, v0.3.65).
+		socket, info, ok := n.restorePane(ctx, m)
+		if !ok {
+			return &Reply{CmdID: m.CmdID, Result: ResPaneGone}, nil
+		}
+		return n.restore(ctx, socket, info, m)
 	case proto.KindRespawn, proto.KindReleasePane:
 		socket, ok := n.socketFor(m.PaneID)
 		if !ok {

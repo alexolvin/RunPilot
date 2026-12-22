@@ -462,6 +462,116 @@ func (n *Node) releasePane(ctx context.Context, socket string, m proto.Msg) (*Re
 	return &Reply{CmdID: m.CmdID, Result: ResSent, Detail: m.PaneID}, nil
 }
 
+// --- restore (v0.3.68, ТЗ 1.8): «Восстановить» завершённую сессию ---
+
+// restorePane — сокет и панель целевой сессии для восстановления. Панель
+// по pane_id — socketFor (как respawn/adopt); PaneID пуст (сессии до учёта
+// pane_id — все GONE-сессии vzu5-big) — панель по имени tmux-сессии
+// опросом настроенных сокетов (как killSession, v0.3.65). Из нескольких
+// панелей tmux-сессии приоритет — панель с меткой @runpilot_exit или
+// @runpilot_sid (панель кодера сессии), иначе первая.
+func (n *Node) restorePane(ctx context.Context, m proto.Msg) (string, PaneInfo, bool) {
+	if m.PaneID != "" {
+		socket, ok := n.socketFor(m.PaneID)
+		if !ok {
+			return "", PaneInfo{}, false
+		}
+		info, err := n.cmd.paneInfo(ctx, socket, m.PaneID)
+		if err != nil {
+			return "", PaneInfo{}, false
+		}
+		return socket, info, true
+	}
+	for _, socket := range n.cfg.Node.TmuxSockets {
+		if _, err := n.ex.Output(ctx, "tmux",
+			tmuxArgs(socket, "has-session", "-t", "="+m.TmuxSession)...); err != nil {
+			continue
+		}
+		out, err := n.ex.Output(ctx, "tmux",
+			tmuxArgs(socket, "list-panes", "-t", "="+m.TmuxSession, "-F", paneFormat)...)
+		if err != nil {
+			continue
+		}
+		panes := parsePanes(socket, out, &procTable{}, nil)
+		if len(panes) == 0 {
+			continue
+		}
+		best := panes[0]
+		for _, p := range panes {
+			if p.Exit != "" || p.SID != "" {
+				best = p
+				break
+			}
+		}
+		return socket, best, true
+	}
+	return "", PaneInfo{}, false
+}
+
+// restore — «Восстановить» (ТЗ 1.8): сессия возвращается под управление тем
+// же sid, именем, приоритетом и настройками, панель та же. Ветки:
+//   - кодер жив, и адрес его шлюза = /s/<sid>/v1 этой сессии: вернуть метку
+//     @runpilot_sid, заново записать system-settings.json и привязать
+//     панель — процесс кодера не перезапускать, клавиши не отправлять
+//     (повторный вызов идемпотентен — 200 без действий);
+//   - у кодера чужой адрес шлюза → PANE_FOREIGN (Detail — текущий URL);
+//   - кодера нет и qwen_session_id пуст → CONTEXT_UNKNOWN + записи
+//     разговоров каталога панели (Dir);
+//   - кодера нет, qwen_session_id задан → respawn-pane с --resume <uuid>.
+//
+// Панель определяется restorePane (по pane_id либо по имени tmux-сессии);
+// respawn и метка выполняются по PaneID найденной панели (info.PaneID),
+// а не по m.PaneID (он пуст у сессий до учёта pane_id).
+func (n *Node) restore(ctx context.Context, socket string, info PaneInfo, m proto.Msg) (*Reply, error) {
+	paneID := info.PaneID
+	if pids, err := n.coderPIDsInPane(ctx, socket, paneID); err == nil && len(pids) > 0 {
+		want := GatewayCoderURL(n.gatewayURLValue(), m.SID)
+		got := ""
+		for _, pid := range pids {
+			if u := readOpenAIBaseURL(pid); u != "" {
+				got = u
+				break
+			}
+		}
+		if got != want {
+			detail := got
+			if detail == "" {
+				detail = "адрес шлюза кодера не найден"
+			}
+			return &Reply{CmdID: m.CmdID, Result: proto.ResPaneForeign, Detail: detail}, nil
+		}
+		// Ветка 1: кодер жив со своим sid — метка и настройки, без
+		// перезапуска (клавиши не отправляются).
+		if _, err := n.ex.Output(ctx, "tmux", tmuxArgs(socket,
+			"set-option", "-p", "-t", paneID, "@runpilot_sid", m.SID)...); err != nil {
+			return &Reply{CmdID: m.CmdID, Result: ResPaneGone}, nil
+		}
+		_, _ = n.ex.Output(ctx, "tmux", tmuxArgs(socket,
+			"set-option", "-p", "-u", "-t", paneID, "@runpilot_exit")...)
+		n.applySystemSettingsEnv(m.Env, m.SID, m.InputModalities, m.ContextWindow)
+		return &Reply{CmdID: m.CmdID, Result: proto.ResRestored, Detail: paneID}, nil
+	}
+	if m.QwenSessionID == "" {
+		// Контекст неизвестен: кодера нет, qwen_session_id пуст —
+		// координатор показывает владельцу записи разговоров каталога.
+		return &Reply{CmdID: m.CmdID, Result: proto.ResContextUnknown, Chats: chatRecords(info.Dir)}, nil
+	}
+	// Ветка 2: кодера нет, терминал жив — respawn с --resume <uuid>.
+	m.PaneID = paneID
+	rep, err := n.respawn(ctx, socket, m)
+	if err != nil {
+		return nil, err
+	}
+	if rep.Result != proto.ResRespawned {
+		return rep, nil
+	}
+	if _, err := n.ex.Output(ctx, "tmux", tmuxArgs(socket,
+		"set-option", "-p", "-t", paneID, "@runpilot_sid", m.SID)...); err != nil {
+		return &Reply{CmdID: m.CmdID, Result: "RESTORE_FAILED", Detail: "set-option: " + err.Error()}, nil
+	}
+	return rep, nil
+}
+
 // --- adopt (8.3 X1): «Перезапустить под runpilot» ---
 
 // coderInPane — жив ли в панели кодер профиля (совпадение cmdline_regex в

@@ -459,6 +459,51 @@ func (s *Scheduler) nodeReturnSessionLocked(sess store.SessionRecord, pr *paneRe
 	}
 }
 
+// RestoreSession — состояние после «Восстановить» (v0.3.68, ТЗ 1.8):
+// таблица 1.3 по состоянию до обрыва (NodeLostPrevState). Узел уже
+// подтвердил панель (кодер жив со своим sid — метка возвращена; либо кодер
+// перезапущен с --resume), поэтому ветка «кодера нет» (agentExit →
+// HOLD(AGENT_EXITED)) сюда не применяется. Вызывается координатором после
+// успешного KindRestore и привязки панели (PaneUpdate → панель IDLE в
+// paneRec; следующий снимок узла уточнит состояние панели).
+//
+// GONE — терминальное состояние автомата (исходящих переходов нет):
+// переходы выполняются напрямую (SetSessionState), как requeue/approval
+// в строках 2/4/5/6 таблицы 1.3.
+func (s *Scheduler) RestoreSession(sess store.SessionRecord, now time.Time) {
+	pr := s.paneRec[sess.SID]
+	switch sess.NodeLostPrevState {
+	case string(model.SessionIdle):
+		// Строка 1: IDLE → IDLE (панель любая).
+		s.restoreIdleLocked(sess, now)
+	case string(model.SessionQueued), string(model.SessionDispatching):
+		// Строка 2: QUEUED с прежними местом и приоритетом (запись очереди
+		// не пересоздаётся).
+		s.nodeLostRequeueLocked(sess, false, now)
+	default:
+		// RUNNING/DETACHED — строки 3–6 по панели; прежнее состояние
+		// неизвестно — консервативно по панели (как nodeReturnSessionLocked).
+		if pr == nil {
+			pr = &paneRec{state: model.PaneUnknown}
+		}
+		s.nodeReturnRunningLocked(sess, pr, now)
+	}
+	// Прежнее состояние отработало — очищается (ТЗ 1.3/1.8).
+	_ = s.st.SetSessionNodeLostPrev(sess.SID, "")
+}
+
+// restoreIdleLocked — строка 1 таблицы 1.3 для GONE-сессии: переход
+// напрямую (sessionEvent с EvUnhold из GONE невозможен — терминал).
+func (s *Scheduler) restoreIdleLocked(sess store.SessionRecord, now time.Time) {
+	if err := s.st.SetSessionState(sess.SID, model.SessionIdle, "", now); err != nil {
+		s.log.Error("scheduler: restore idle", "sid", sess.SID, "err", err)
+		return
+	}
+	s.eventAt(now, model.KindSessionState, sess.SID, "", map[string]any{
+		"from": string(sess.State), "to": string(model.SessionIdle),
+	})
+}
+
 // nodeReturnRunningLocked — строки 3–6 таблицы 1.3: прежнее RUNNING/
 // DETACHED, панель есть. Маппинг: IDLE/UNKNOWN/WAIT_UI — «кодер в простое
 // или показывает ошибку» (UNKNOWN — снимка нет, WAIT_UI — ожидание ввода:
@@ -497,7 +542,16 @@ func (s *Scheduler) nodeLostTurnOKLocked(sess store.SessionRecord, now time.Time
 		})
 	}
 	_ = s.st.SetSessionLastTurnEnd(sess.SID, now)
-	s.sessionEvent(sess, model.EvUnhold, "") // HOLD → IDLE
+	// Переход напрямую — sessionEvent(EvUnhold) не работает из GONE
+	// (терминальное состояние автомата; ТЗ 1.8 восстанавливает и GONE-
+	// сессии этой же строкой 3 таблицы 1.3).
+	if err := s.st.SetSessionState(sess.SID, model.SessionIdle, "", now); err != nil {
+		s.log.Error("scheduler: turn OK idle", "sid", sess.SID, "err", err)
+		return
+	}
+	s.eventAt(now, model.KindSessionState, sess.SID, "", map[string]any{
+		"from": string(sess.State), "to": string(model.SessionIdle),
+	})
 }
 
 // nodeLostApprovalLocked — строка 6 таблицы 1.3: панель ждёт подтверждения

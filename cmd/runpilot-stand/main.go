@@ -187,6 +187,11 @@ func main() {
 	// дергает их fetch'ем на своих часах) + веб/API (cookie-аутентификация).
 	rootMux := http.NewServeMux()
 	registerControl(rootMux, st, srv, clk)
+	// Канал узла (WS /api/v1/node): Routes() его не содержит — канал узла
+	// принадлежит API-слушателю (Handler(), v2 раздел 2.1); стенд
+	// однопортовый, поэтому монтируем из Handler() — фейковый узел диалит
+	// его напрямую (TestControl5, v0.3.68 п.1.8).
+	rootMux.Handle("GET /api/v1/node", srv.Handler())
 	rootMux.Handle("/", webSrv.Handler())
 
 	go func() {

@@ -221,8 +221,10 @@ func (e *apiExecutor) KillAgent(context.Context, string) (command.Outcome, error
 func (e *apiExecutor) Close(ctx context.Context, sid string) (command.Outcome, error) {
 	return e.s.CmdClose(ctx, sid)
 }
-func (e *apiExecutor) Restore(context.Context, string) (command.Outcome, error) {
-	return unimpl("restore")
+
+// Restore — «Восстановить» (v0.3.68, ТЗ 1.8): CLI /restore <t>.
+func (e *apiExecutor) Restore(ctx context.Context, sid string) (command.Outcome, error) {
+	return e.s.CmdRestore(ctx, sid)
 }
 
 // --- Навигация (веб — URL карточки/терминала) ---

@@ -91,3 +91,13 @@ export function fmtTime(value) {
   const p = (x) => (x < FMT.doubleDigit ? '0' : '') + x;
   return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 }
+
+// fmtSize — размер в байтах: «512 Б», «12.3 КБ», «4.5 МБ» (v0.3.68 ТЗ 1.8:
+// список записей разговоров каталога — файл, время, размер).
+export function fmtSize(n) {
+  if (n === null || n === undefined || n === '') return T.units.none;
+  const v = Number(n);
+  if (v < FMT.kb) return `${Math.round(v)} ${T.units.b}`;
+  if (v < FMT.kb * FMT.kb) return `${round2(v / FMT.kb)} ${T.units.kb}`;
+  return `${round2(v / (FMT.kb * FMT.kb))} ${T.units.mb}`;
+}

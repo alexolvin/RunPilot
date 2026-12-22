@@ -10,8 +10,8 @@ func TestActionsNonEmpty(t *testing.T) {
 		SessionIdle: true, SessionQueued: true, SessionDispatching: true,
 		SessionRunning: true, SessionDetached: true, SessionHold: true, SessionGone: true,
 	} {
-		if n := len(SessionActions(st)); n != 6 {
-			t.Errorf("SessionActions(%s) = %d, хочу 6", st, n)
+		if n := len(SessionActions(st, "")); n != 7 {
+			t.Errorf("SessionActions(%s) = %d, хочу 7", st, n)
 		}
 	}
 	if n := len(ServerActions(ServerUp)); n != 4 {
@@ -46,7 +46,7 @@ func TestSessionActionsTable(t *testing.T) {
 		SessionDetached: {"pause": true, "cancel": true, "connect": true},
 	}
 	for st, on := range want {
-		got := enabledSet(SessionActions(st))
+		got := enabledSet(SessionActions(st, ""))
 		for a, en := range on {
 			if !en {
 				continue
@@ -56,16 +56,36 @@ func TestSessionActionsTable(t *testing.T) {
 			}
 		}
 		// Действия, не отмеченные в want, должны быть off.
-		for _, a := range []string{"pause", "continue", "cancel", "restart", "connect", "close"} {
+		for _, a := range []string{"pause", "continue", "cancel", "restart", "connect", "close", "restore"} {
 			if _, wantOn := on[a]; !wantOn && got[a] {
 				t.Errorf("%s: %s не должен быть enabled: %v", st, a, got)
 			}
 		}
 	}
-	// GONE — только закрытие недоступно; connect off.
-	gone := enabledSet(SessionActions(SessionGone))
+	// GONE — «Восстановить» (v0.3.68 ТЗ 1.8); прочие действия off.
+	gone := enabledSet(SessionActions(SessionGone, ""))
+	if !gone["restore"] {
+		t.Errorf("GONE: restore должен быть enabled: %v", gone)
+	}
 	if gone["pause"] || gone["continue"] || gone["cancel"] || gone["restart"] || gone["connect"] || gone["close"] {
-		t.Errorf("GONE: действий не ожидается: %v", gone)
+		t.Errorf("GONE: других действий не ожидается: %v", gone)
+	}
+}
+
+// v0.3.68 ТЗ 1.8: «Восстановить» доступно на GONE и на HOLD(AGENT_EXITED)
+// (кодер сессии вышел); на прочих состояниях и HOLD-причинах — off.
+func TestSessionActionsRestore(t *testing.T) {
+	held := enabledSet(SessionActions(SessionHold, HoldAgentExited))
+	if !held["restore"] {
+		t.Errorf("HOLD(AGENT_EXITED): restore должен быть enabled: %v", held)
+	}
+	other := enabledSet(SessionActions(SessionHold, HoldApprovalTimeout))
+	if other["restore"] {
+		t.Errorf("HOLD(APPROVAL_TIMEOUT): restore off: %v", other)
+	}
+	idle := enabledSet(SessionActions(SessionIdle, ""))
+	if idle["restore"] {
+		t.Errorf("IDLE: restore off: %v", idle)
 	}
 }
 
@@ -74,7 +94,7 @@ func TestDisabledActionHasReason(t *testing.T) {
 	states := []SessionState{SessionIdle, SessionQueued, SessionRunning,
 		SessionDetached, SessionHold, SessionGone, SessionDispatching}
 	for _, st := range states {
-		for _, a := range SessionActions(st) {
+		for _, a := range SessionActions(st, "") {
 			if !a.Enabled && a.Reason == "" {
 				t.Errorf("SessionActions(%s)[%s]: нет причины недоступности", st, a.ID)
 			}

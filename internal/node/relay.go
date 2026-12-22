@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -34,6 +35,35 @@ func qwenHome() string {
 func recordingPath(cwd, uuid string) string {
 	slug := strings.ReplaceAll(cwd, "/", "-")
 	return filepath.Join(qwenHome(), "projects", slug, "chats", uuid+".jsonl")
+}
+
+// chatRecords — записи разговоров каталога сессии (CONTEXT_UNKNOWN, ТЗ 1.8):
+// <qwen_home>/projects/<slug>/chats/*.jsonl — имя файла, время изменения
+// (unix) и размер. Сортировка — от свежих к старым (выбор владельца).
+func chatRecords(dir string) []proto.ChatRecord {
+	if dir == "" {
+		return nil
+	}
+	slug := strings.ReplaceAll(dir, "/", "-")
+	chatsDir := filepath.Join(qwenHome(), "projects", slug, "chats")
+	matches, err := filepath.Glob(filepath.Join(chatsDir, "*.jsonl"))
+	if err != nil {
+		return nil
+	}
+	var out []proto.ChatRecord
+	for _, p := range matches {
+		fi, err := os.Stat(p)
+		if err != nil {
+			continue
+		}
+		out = append(out, proto.ChatRecord{
+			File:  filepath.Base(p),
+			MTime: fi.ModTime().Unix(),
+			Size:  fi.Size(),
+		})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].MTime > out[j].MTime })
+	return out
 }
 
 // turnReport — разобранный последний ход (ТЗ Relay §2/§6).

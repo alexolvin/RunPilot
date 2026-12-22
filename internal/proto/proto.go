@@ -57,6 +57,14 @@ const (
 	ResNotIdle = "NOT_IDLE"
 	ResManaged = "MANAGED"
 
+	// restore (v0.3.68, ТЗ 1.8): «Восстановить» — живой кодер со своим sid
+	// (метка @runpilot_sid возвращена, процесс не перезапускался); у кодера
+	// чужой адрес шлюза; qwen_session_id пуст и запись разговора не выбрана
+	// (Detail/Chats — записи разговоров каталога).
+	ResRestored       = "RESTORED"
+	ResPaneForeign    = "PANE_FOREIGN"
+	ResContextUnknown = "CONTEXT_UNKNOWN"
+
 	// read_report_file (ТЗ Relay §6.2): файл вне каталога / не .md / сверх лимита.
 	ResPathForbidden = "PATH_FORBIDDEN"
 	ResExtForbidden  = "EXT_FORBIDDEN"
@@ -145,6 +153,11 @@ const (
 	KindConfig        Kind = "config"
 	KindExecRoots     Kind = "exec_roots" // EXEC-корни (PID+время старта+sid) узлу
 	KindAdopt         Kind = "adopt"
+	// restore (v0.3.68, ТЗ 1.8): «Восстановить» — GONE-сессия или сессия
+	// HOLD(AGENT_EXITED) возвращается под управление тем же sid, именем,
+	// приоритетом и настройками (панель та же: метка + system-settings без
+	// перезапуска живого кодера, либо respawn с --resume).
+	KindRestore Kind = "restore"
 	// kill_coder_pane (v0.3.8): «Завершить» — убить кодера UNMANAGED-панели
 	// (каталог удалён): узел находит PID кодера в дереве панели и шлёт TERM.
 	KindKillCoderPane Kind = "kill_coder_pane"
@@ -178,7 +191,7 @@ var AllKinds = map[Kind]bool{
 	KindSpawn: true, KindRespawn: true, KindKillSession: true, KindReleasePane: true,
 	KindKillProcess: true, KindListDirs: true, KindCheckSettings: true,
 	KindUpdate: true, KindUninstall: true,
-	KindConfig: true, KindExecRoots: true, KindAdopt: true,
+	KindConfig: true, KindExecRoots: true, KindAdopt: true, KindRestore: true,
 	KindKillCoderPane: true, KindGPUPowerLimit: true, KindVllmControl: true,
 	KindTurnReport: true, KindReadReportFile: true, KindDialogAnswer: true,
 }
@@ -378,6 +391,18 @@ type Msg struct {
 	// Socket — сокет tmux узла. (ПТЯ-канал убран в v0.3.0 Этап 2.)
 	TmuxSession string `json:"tmux_session,omitempty"`
 	Socket      string `json:"socket,omitempty"`
+
+	// Chats — записи разговоров каталога сессии (ответ restore при
+	// CONTEXT_UNKNOWN, ТЗ 1.8): файл, время изменения (unix), размер.
+	Chats []ChatRecord `json:"chats,omitempty"`
+}
+
+// ChatRecord — запись разговора каталога сессии (CONTEXT_UNKNOWN, ТЗ 1.8):
+// <qwen_home>/projects/<каталог с / → ->/chats/<uuid>.jsonl.
+type ChatRecord struct {
+	File  string `json:"file"`  // имя файла (uuid.jsonl)
+	MTime int64  `json:"mtime"` // unix-время изменения
+	Size  int64  `json:"size"`  // размер, байт
 }
 
 // Pane — состояние управляемой панели (node → coordinator).

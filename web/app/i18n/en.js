@@ -499,6 +499,7 @@ export const T = {
       delete: 'Delete',
       deleteRow: 'Delete',
       connect: 'Connect from outside',
+      restore: 'Restore',
     },
     pauseConfirm: 'The current request will finish, then the lease is released. The session goes on pause.',
     cancelConfirm: 'Esc will be sent to the pane. The lease is released after the cancel.',
@@ -511,6 +512,11 @@ export const T = {
     restartNoConv: 'Context not found — a new conversation will start.',
     restartDone: 'Coder restarted',
     restartErr: 'Failed to restart',
+    // v0.3.68 (TZ 1.8): "Restore" a finished session; CONTEXT_UNKNOWN — pick
+    // a conversation record of the directory (file, time, size).
+    restoreDone: 'Session restored',
+    restorePickConv: 'Context unknown — pick a conversation record:',
+    restoreNoConv: 'No conversation records found — context unknown.',
     // 5.4: closing a session (kill tmux session on the node) and deleting GONE.
     closeTitle: 'Close session',
     closeNote: 'The tmux session "{name}" on the node will be terminated. The session goes to the "Closed" state.',
@@ -940,6 +946,8 @@ export const T = {
     pct: '%',
     tokS: 'tok/s',
     mb: 'MB',
+    kb: 'KB',
+    b: 'B',
     w: 'W',
     ms: 'ms',
     sec: 's',

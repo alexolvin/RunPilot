@@ -91,7 +91,7 @@ type StateView struct {
 
 // sessionView — запись сессии → с действиями (вычисляет сервер, untested C6).
 func sessionView(rec store.SessionRecord) SessionView {
-	return SessionView{SessionRecord: rec, Actions: model.SessionActions(rec.State),
+	return SessionView{SessionRecord: rec, Actions: model.SessionActions(rec.State, rec.HoldReason),
 		Untested: qwenUntested(rec.AgentVersion)}
 }
 

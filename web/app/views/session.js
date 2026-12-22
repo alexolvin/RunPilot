@@ -10,9 +10,9 @@ import { html } from '../html.js';
 import { useState, useEffect } from 'preact/hooks';
 import { useStore, actions } from '../store.js';
 import { navigate, goBack } from '../router.js';
-import { W6, CLASSES, DELETE_AFTER_CLOSE_MS } from '../constants.js';
+import { W6, CLASSES, DELETE_AFTER_CLOSE_MS, JSONL_EXT_LEN } from '../constants.js';
 import { T } from '../i18n/index.js';
-import { sessionStateLabel, whyText, goneLabel, fmtTime } from '../labels.js';
+import { sessionStateLabel, whyText, goneLabel, fmtTime, fmtSize } from '../labels.js';
 import { stateColorVar } from '../state-style.js';
 import { del, get, post, patch } from '../api.js';
 import { Badge } from '../components/badge.js';
@@ -62,10 +62,12 @@ const ACTION_LABELS = {
   restart: () => T.session.a.restart,
   connect: () => T.session.a.connect,
   close: () => T.session.a.close,
+  restore: () => T.session.a.restore,
 };
 
-function actionList(sess, onRestart, onConnect) {
-  if (sess.state === 'GONE') return [];
+// v0.3.68 ТЗ 1.8: GONE-сессия теперь даёт действие «Восстановить» —
+// ранний возврат для GONE убран (фильтр enabled отсёв всё остальное).
+function actionList(sess, onRestart, onConnect, onRestore) {
   const out = [];
   for (const a of (sess.actions || [])) {
     if (!a.enabled) continue;
@@ -78,6 +80,7 @@ function actionList(sess, onRestart, onConnect) {
       case 'restart': fn = onRestart; break;
       case 'connect': fn = onConnect; break;
       case 'close': fn = null; break; // handled separately
+      case 'restore': fn = onRestore; break;
       default: fn = null;
     }
     if (fn) out.push({ id: a.id, label, fn, reason: a.reason });
@@ -163,6 +166,11 @@ export function SessionPage() {
   // v0.3.8 задача 2: диалог перезапуска.
   const [restartOpen, setRestartOpen] = useState(false);
   const [restartBusy, setRestartBusy] = useState(false);
+  // v0.3.68 ТЗ 1.8: «Восстановить» — диалог выбора записи разговора
+  // (CONTEXT_UNKNOWN: кодера нет, qwen_session_id пуст).
+  const [restoreOpen, setRestoreOpen] = useState(false);
+  const [restoreChats, setRestoreChats] = useState([]);
+  const [restoreBusy, setRestoreBusy] = useState(false);
   // Связь с проектом (ТЗ Relay §15.1).
   const [relay, setRelay] = useState(null);
   const [relayOpen, setRelayOpen] = useState(false);
@@ -356,13 +364,40 @@ export function SessionPage() {
       .finally(() => { setRestartBusy(false); setRestartOpen(false); });
   };
 
+  // v0.3.68 ТЗ 1.8: «Восстановить» — тот же sid, имя, приоритет и настройки.
+  // CONTEXT_UNKNOWN — кодера нет и qwen_session_id пуст: диалог со списком
+  // записей разговоров каталога (файл, время, размер); выбранный выбор
+  // передаётся параметром qwen_session_id.
+  const doRestore = (qwenPick) => {
+    setRestoreBusy(true);
+    post(`/api/v1/sessions/${encodeURIComponent(sid)}/restore`,
+      qwenPick ? { qwen_session_id: qwenPick } : {})
+      .then((r) => {
+        if (r.ok) {
+          actions.addToast({ kind: 'info', text: T.session.restoreDone });
+          setRestoreOpen(false);
+          window.__runpilotResync();
+        } else {
+          const d = r.data || {};
+          if (d.code === 'CONTEXT_UNKNOWN') {
+            setRestoreChats(d.chats || []);
+            setRestoreOpen(true);
+          } else {
+            actions.addToast({ kind: 'error', text: d.detail || d.code || ('HTTP ' + r.status) });
+          }
+        }
+      })
+      .catch(() => actions.addToast({ kind: 'error', text: 'network' }))
+      .finally(() => setRestoreBusy(false));
+  };
+
   const acts = actionList(sess, () => setRestartOpen(true), () => {
     setConnectOpen(true);
     // «Ожидание…» на живой сессии = устаревший стор (SSE-поток мог молча
     // отвалиться, например при перезапуске координатора): полный срез /state
     // берёт панели из живого хаба — диалог перерисуется командой.
     if (!cmd && sess.state !== 'GONE') actions.resync();
-  });
+  }, () => doRestore(''));
 
   const doAction = (a) => {
     if (a.id === 'pause') { setConfirmPause(true); return; }
@@ -529,6 +564,24 @@ export function SessionPage() {
         <p class="dialog-note mono">${sess.qwen_session_id}</p>
         ${sess.last_turn_end ? html`<p class="dialog-note">${T.session.restartLast} ${fmtTime(sess.last_turn_end)}</p>` : null}
       ` : html`<p class="dialog-note">${T.session.restartNoConv}</p>`}
+    </${Dialog}>` : null}
+
+    ${restoreOpen ? html`<${Dialog} title=${T.session.a.restore}
+      onClose=${() => { setRestoreOpen(false); setRestoreChats([]); }}
+      footer=${html`
+        <${Button} variant="secondary" label=${T.dialog.close}
+          onClick=${() => { setRestoreOpen(false); setRestoreChats([]); }} />`}>
+      ${restoreChats.length ? html`
+        <p class="dialog-note">${T.session.restorePickConv}</p>
+        <div class="sc-chat-list">
+          ${restoreChats.map((c) => html`<button class="sc-chat-pick"
+            disabled=${restoreBusy}
+            onClick=${() => doRestore(c.file.endsWith('.jsonl') ? c.file.slice(0, -JSONL_EXT_LEN) : c.file)}>
+            <span class="sc-chat-file mono">${c.file}</span>
+            <span class="sc-chat-meta">${fmtTime(c.mtime)}</span>
+            <span class="sc-chat-meta">${fmtSize(c.size)}</span>
+          </button>`)}
+        </div>` : html`<p class="dialog-note">${T.session.restoreNoConv}</p>`}
     </${Dialog}>` : null}
 
     ${connectOpen ? html`<${Dialog} title=${T.session.connectTitle}

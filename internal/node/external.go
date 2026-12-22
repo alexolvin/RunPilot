@@ -326,5 +326,7 @@ func readProcEnvValue(pid int, key string) string {
 }
 
 // readOpenAIBaseURL — OPENAI_BASE_URL из /proc environ. macOS/отсутствие —
-// пустая строка (target = unknown на координаторе).
-func readOpenAIBaseURL(pid int) string { return readProcEnvValue(pid, openaiBaseURLKey) }
+// пустая строка (target = unknown на координаторе). var — подменяется в
+// тестах узла (таблица процессов синтетическая, /proc/<pid>/environ нет),
+// как procStartTimeFn.
+var readOpenAIBaseURL = func(pid int) string { return readProcEnvValue(pid, openaiBaseURLKey) }

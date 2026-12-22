@@ -25,7 +25,11 @@ func a(id string, enabled bool, reasonWhenDisabled string) Action {
 //   - QUEUED   — Пауза (снимает из очереди), Прервать запрос (→ IDLE), Подключиться, Закрыть
 //   - RUNNING  — Пауза (запрос до конца → PAUSED → HOLD), Прервать запрос (Esc), Подключиться
 //   - HOLD     — Продолжить (→ очередь с текущим приоритетом), Перезапустить, Подключиться, Закрыть
-func SessionActions(st SessionState) []Action {
+//
+// v0.3.68 (ТЗ 1.8): «Восстановить» — для GONE и HOLD(AGENT_EXITED) (кодер
+// сессии вышел);hold-причина нужна, чтобы отличать HOLD(AGENT_EXITED) от
+// прочих причин удержания.
+func SessionActions(st SessionState, hold HoldReason) []Action {
 	inWork := st == SessionDispatching || st == SessionRunning || st == SessionDetached
 	return []Action{
 		a("pause", st == SessionIdle || st == SessionQueued || inWork,
@@ -38,6 +42,10 @@ func SessionActions(st SessionState) []Action {
 		a("connect", st != SessionGone, "сессия уже закрыта"),
 		a("close", st == SessionIdle || st == SessionQueued || st == SessionHold,
 			"закрытие доступно в ожидании, очереди или на паузе"),
+		// ТЗ 1.8: «Восстановить» — завершённая сессия (GONE) или
+		// HOLD(AGENT_EXITED) (кодер сессии вышел).
+		a("restore", st == SessionGone || (st == SessionHold && hold == HoldAgentExited),
+			"сессия не завершена и кодер не выходил"),
 	}
 }
 

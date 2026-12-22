@@ -524,6 +524,10 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/v1/sessions/{t}/cancel", s.handleCancel)
 	// W15 этап 3: перезапуск кодера (только IDLE, --continue).
 	mux.HandleFunc("POST /api/v1/sessions/{sid}/restart", s.handleRestart)
+	// v0.3.68 (ТЗ 1.8): «Восстановить» — GONE-сессия или сессия
+	// HOLD(AGENT_EXITED) возвращается под управление тем же sid, именем,
+	// приоритетом и настройками.
+	mux.HandleFunc("POST /api/v1/sessions/{sid}/restore", s.handleRestore)
 	mux.HandleFunc("POST /api/v1/pause", s.handlePause)
 	mux.HandleFunc("POST /api/v1/resume", s.handleResume)
 	// v2 (W7, 6.2): аварийная остановка + снятие.

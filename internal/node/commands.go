@@ -94,6 +94,9 @@ type Reply struct {
 	// Home — домашний каталог пользователя узла (ответ list_dirs).
 	Home       string
 	TurnReport *proto.TurnReport
+	// Chats — записи разговоров каталога сессии (ответ restore при
+	// CONTEXT_UNKNOWN, ТЗ 1.8).
+	Chats []proto.ChatRecord
 	// vllm_control (фаза 1): ответ действия status — профили, активный
 	// профиль, вывод скрипта status; фаза 2 — дисплей watchdog autostop
 	// (минуты из флага + состояние юнита); предложение C — unix-время
@@ -113,6 +116,7 @@ func (r Reply) msg() proto.Msg {
 	m.ProjectRoots = r.Roots
 	m.Home = r.Home
 	m.TurnReport = r.TurnReport
+	m.Chats = r.Chats
 	m.VllmProfiles = r.VllmProfiles
 	m.VllmActive = r.VllmActive
 	m.VllmStatus = r.VllmStatus

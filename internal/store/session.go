@@ -309,6 +309,19 @@ func (s *Store) UpdateSessionAgentVersion(sid, version string) error {
 	})
 }
 
+// SetSessionQwenSessionID — UUID записи разговора (CONTEXT_UNKNOWN выбор,
+// ТЗ 1.8): сессия восстанавливается с выбранной записью — id сохраняется,
+// дальнейшие восстановления используют --resume <uuid>.
+func (s *Store) SetSessionQwenSessionID(sid, uuid string) error {
+	return s.DoWrite(func(tx *sql.Tx) error {
+		res, err := tx.Exec(`UPDATE session SET qwen_session_id = ? WHERE sid = ?`, uuid, sid)
+		if err != nil {
+			return err
+		}
+		return requireRows(res)
+	})
+}
+
 // SetSessionModel — имя модели сессии (схема имён v2, миграция 033).
 // Пустое имя = сброс на глобальный алиас.
 func (s *Store) SetSessionModel(sid, name string) error {

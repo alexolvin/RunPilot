@@ -19,12 +19,14 @@ import (
 	"flag"
 	"fmt"
 	"math"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -32,6 +34,9 @@ import (
 	"github.com/go-rod/rod/lib/launcher"
 	"github.com/go-rod/rod/lib/launcher/flags"
 	"github.com/go-rod/rod/lib/proto"
+	"github.com/gorilla/websocket"
+
+	runpilotproto "runpilot/internal/proto"
 )
 
 const (
@@ -625,4 +630,240 @@ func TestControl4GoneReasonPage(t *testing.T) {
 			targetSID, snip)
 	}
 	t.Logf("страница сессии %s: «Причина завершения» → «Закрыл владелец»", targetSID)
+}
+
+// ---- CONTROL 5: «Восстановить» — кнопка на странице GONE/AGENT_EXITED ----
+// (v0.3.68, ТЗ 1.8: POST /api/v1/sessions/{sid}/restore + кнопка на
+// странице завершённой сессии и сессии HOLD(AGENT_EXITED); CONTEXT_UNKNOWN —
+// диалог со списком записей разговоров каталога (файл, время, размер),
+// выбранная — параметром qwen_session_id).
+//
+// Фейковый узел — WS /api/v1/node (Bearer операторский токен): hello →
+// node-01 (перерегистрация замещает snapshot seedNode живым соединением);
+// на KindRestore отвечает по скрипту (CONTEXT_UNKNOWN со списком записей,
+// затем RESPAWNED/RESTORED).
+
+func TestControl5RestoreButton(t *testing.T) {
+	webURL := startStand(t, "attention")
+	pg := openApp(t, webURL, "queue")
+	requireOnline(t, pg)
+
+	infos := sessionsInfo(t, pg)
+	agent, okA := infos["task-hold-agent"]
+	op, okO := infos["task-hold-op"]
+	if !okA || !okO || agent.Host == "" {
+		t.Fatalf("attention: сессии task-hold-agent/task-hold-op: %v", infos)
+	}
+	node := startFakeRestoreNode(t, webURL, agent.Host)
+
+	gotoSession := func(sid string) {
+		pg.MustEval(fmt.Sprintf("() => { location.hash = '#/sessions/%s'; }", sid))
+		time.Sleep(1200 * time.Millisecond)
+	}
+	restoreButtons := func() int {
+		v, err := pg.Eval("() => Array.from(document.querySelectorAll('.sc-action-grid button'))" +
+			".filter((b) => b.textContent.includes('Восстановить')).length")
+		if err != nil {
+			return -1
+		}
+		n, _ := strconv.Atoi(v.Value.Str())
+		return n
+	}
+	waitButtons := func(want int) {
+		deadline := time.Now().Add(12 * time.Second)
+		for time.Now().Before(deadline) {
+			if restoreButtons() == want {
+				return
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+	}
+	waitToast := func(substr string, want bool) string {
+		deadline := time.Now().Add(15 * time.Second)
+		last := "<нет тоста>"
+		for time.Now().Before(deadline) {
+			v, err := pg.Eval("() => Array.from(document.querySelectorAll('.toast-text'))" +
+				".map((e) => e.textContent).join(' | ')")
+			if err == nil {
+				last = v.Value.Str()
+			}
+			if strings.Contains(last, substr) == want {
+				return last
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+		return last
+	}
+
+	// 1. HOLD(AGENT_EXITED) — кнопка на странице; HOLD(OPERATOR) — кнопки нет.
+	gotoSession(agent.SID)
+	waitButtons(1)
+	if n := restoreButtons(); n != 1 {
+		t.Fatalf("страница HOLD(AGENT_EXITED): кнопок «Восстановить» = %d, хочу 1", n)
+	}
+	gotoSession(op.SID)
+	waitButtons(0)
+	if n := restoreButtons(); n != 0 {
+		t.Fatalf("страница HOLD(OPERATOR): кнопок «Восстановить» = %d, хочу 0", n)
+	}
+
+	// 2. Клик → CONTEXT_UNKNOWN — диалог со списком записей разговоров.
+	node.set(runpilotproto.ResContextUnknown, "контекст неизвестен", []runpilotproto.ChatRecord{
+		{File: "new.jsonl", MTime: time.Now().Unix(), Size: 20480},
+		{File: "old.jsonl", MTime: time.Now().Add(-time.Hour).Unix(), Size: 10},
+	})
+	gotoSession(agent.SID)
+	pg.MustElementR(".sc-action-grid button", "Восстановить").MustClick()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		v, err := pg.Eval("() => document.querySelectorAll('.sc-chat-list .sc-chat-pick').length")
+		if err == nil {
+			n, _ := strconv.Atoi(v.Value.Str())
+			if n == 2 {
+				break
+			}
+		}
+		time.Sleep(150 * time.Millisecond)
+	}
+	v, err := pg.Eval("() => Array.from(document.querySelectorAll('.sc-chat-list .sc-chat-pick'))" +
+		".map((e) => e.innerText.replace(/\\s+/g, ' ').trim()).join(' | ')")
+	if err != nil {
+		t.Fatalf("диалог: текст списка записей: %v", err)
+	}
+	joined := v.Value.Str()
+	picks := strings.Split(joined, " | ")
+	for _, want := range []string{"new.jsonl", "old.jsonl", "20 КБ", "10 Б"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("диалог: в списке записей нет %q: %q", want, joined)
+		}
+	}
+
+	// 3. Выбор записи → RESPAWNED — тост «Сессия восстановлена», диалог
+	// закрывается, кнопка исчезает (сессия больше не HOLD).
+	node.set(runpilotproto.ResRespawned, "%5", nil)
+	pg.MustElement(".sc-chat-list .sc-chat-pick").MustClick()
+	if toasts := waitToast("Сессия восстановлена", true); !strings.Contains(toasts, "Сессия восстановлена") {
+		t.Fatalf("тост после восстановления: %q", toasts)
+	}
+	waitButtons(0)
+
+	// 4. GONE (PANE_GONE) — кнопка снова; RESTORED — тот же путь.
+	waitToast("Сессия восстановлена", false) // старый тост закрылся
+	sidJS, _ := json.Marshal(op.SID)
+	mustPost(t, pg, fmt.Sprintf(
+		`() => fetch('/control/state',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sid:%s,to:'GONE',gone:'PANE_GONE'})}).then(r=>r.status)`, sidJS))
+	node.set(runpilotproto.ResRestored, "%6", nil)
+	gotoSession(op.SID)
+	waitButtons(1)
+	pg.MustElementR(".sc-action-grid button", "Восстановить").MustClick()
+	if toasts := waitToast("Сессия восстановлена", true); !strings.Contains(toasts, "Сессия восстановлена") {
+		t.Fatalf("тост после восстановления GONE: %q", toasts)
+	}
+	waitButtons(0)
+
+	checkConsole(t, pg)
+	writeEvidence(t, "control5_restore.json", map[string]any{
+		"agent_sid": agent.SID, "op_sid": op.SID, "node_host": agent.Host,
+		"picks": picks,
+	})
+	t.Logf("CONTROL 5: agent=%s op=%s узел=%s — кнопка/диалог/тост OK",
+		agent.SID, op.SID, agent.Host)
+}
+
+// sessInfo — сессия /state по имени (SID/Host/State — сырые ключи).
+type sessInfo struct{ SID, Host, State string }
+
+func sessionsInfo(t *testing.T, pg *rod.Page) map[string]sessInfo {
+	t.Helper()
+	b := evalJSON(t, pg, `() => (async()=>{const r=await fetch('/api/v1/state');return JSON.stringify(await r.json());})()`)
+	var s struct {
+		Sessions []struct {
+			SID   string `json:"SID"`
+			Name  string `json:"Name"`
+			Host  string `json:"Host"`
+			State string `json:"State"`
+		} `json:"sessions"`
+	}
+	if err := json.Unmarshal(b, &s); err != nil {
+		t.Fatalf("/state: %v", err)
+	}
+	out := map[string]sessInfo{}
+	for _, x := range s.Sessions {
+		out[x.Name] = sessInfo{x.SID, x.Host, x.State}
+	}
+	return out
+}
+
+// fakeRestoreNode — фейковый узел для теста «Восстановить»: отвечает на
+// KindRestore по скрипту (set — результат/detail/записи разговоров).
+type fakeRestoreNode struct {
+	conn   *websocket.Conn
+	mu     sync.Mutex
+	result string
+	detail string
+	chats  []runpilotproto.ChatRecord
+}
+
+func (f *fakeRestoreNode) set(result, detail string, chats []runpilotproto.ChatRecord) {
+	f.mu.Lock()
+	f.result, f.detail, f.chats = result, detail, chats
+	f.mu.Unlock()
+}
+
+func startFakeRestoreNode(t *testing.T, webURL, host string) *fakeRestoreNode {
+	t.Helper()
+	// Канал узла смонтирован на web-порту стенда из srv.Handler() (main.go);
+	// nodeAuth стенда — без проверки (операторский токен пуст), Bearer —
+	// на будущее (если токен стенду поставят).
+	ws := "ws" + strings.TrimPrefix(webURL, "http") + "/api/v1/node"
+	hdr := http.Header{}
+	hdr.Set("Authorization", "Bearer "+token)
+	conn, resp, err := websocket.DefaultDialer.Dial(ws, hdr)
+	if err != nil {
+		status := 0
+		if resp != nil {
+			status = resp.StatusCode
+		}
+		t.Fatalf("фейковый узел: dial (%d): %v", status, err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	hello := runpilotproto.New(runpilotproto.KindHello)
+	hello.Host = host
+	hello.HostIP = "127.0.0.1" // удалённый адрес соединения — петлевой стенд
+	if err := conn.WriteJSON(hello); err != nil {
+		t.Fatalf("фейковый узел: hello: %v", err)
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	var cfg runpilotproto.Msg
+	if err := conn.ReadJSON(&cfg); err != nil {
+		t.Fatalf("фейковый узел: config после hello: %v", err)
+	}
+	if cfg.Type != runpilotproto.KindConfig {
+		t.Fatalf("фейковый узел: первый ответ = %s, хочу config", cfg.Type)
+	}
+	// Дедлайн чтения config'а снят — дальше соединение живёт до конца теста
+	// (иначе ReadJSON фонового узла вернёт i/o timeout и узел ответит только
+	// на первую команду).
+	_ = conn.SetReadDeadline(time.Time{})
+	f := &fakeRestoreNode{conn: conn}
+	go func() {
+		for {
+			var m runpilotproto.Msg
+			if err := conn.ReadJSON(&m); err != nil {
+				return
+			}
+			if m.Type != runpilotproto.KindRestore {
+				continue
+			}
+			f.mu.Lock()
+			r := runpilotproto.New(runpilotproto.KindReply)
+			r.CmdID = m.CmdID
+			r.Result, r.Detail, r.Chats = f.result, f.detail, f.chats
+			f.mu.Unlock()
+			if err := conn.WriteJSON(r); err != nil {
+				return
+			}
+		}
+	}()
+	return f
 }
