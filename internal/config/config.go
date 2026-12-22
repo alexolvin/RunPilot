@@ -224,7 +224,6 @@ type Turn struct {
 	ApprovalHoldMaxSec   int `yaml:"approval_hold_max_sec"`
 	UnknownMaxSec        int `yaml:"unknown_max_sec"`
 	NodeLostReleaseSec   int `yaml:"node_lost_release_sec"`
-	NodeLostGoneSec      int `yaml:"node_lost_gone_sec"`
 	AutoEnqueueStableSec int `yaml:"auto_enqueue_stable_sec"`
 	// v2 (раздел 4.2): период грации принудительного завершения кодера.
 	KillGraceSec int `yaml:"kill_grace_sec"`
@@ -557,6 +556,14 @@ func Load(path string) (*Config, error) {
 	case err != nil:
 		return nil, err
 	}
+	return LoadBytes(data)
+}
+
+// LoadBytes — разбор Config из YAML-байтов (та же строгость, что у Load).
+// v0.3.68: нужен миграции YAML — устаревшие ключи отсекаются до разбора
+// (pruneStale), чтобы старое значение не мешало старту.
+func LoadBytes(data []byte) (*Config, error) {
+	cfg := Defaults()
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	if err := dec.Decode(cfg); err != nil {
@@ -619,7 +626,6 @@ func (c *Config) Validate() error {
 		"turn.approval_hold_max_sec":      c.Turn.ApprovalHoldMaxSec,
 		"turn.unknown_max_sec":            c.Turn.UnknownMaxSec,
 		"turn.node_lost_release_sec":      c.Turn.NodeLostReleaseSec,
-		"turn.node_lost_gone_sec":         c.Turn.NodeLostGoneSec,
 		"turn.auto_enqueue_stable_sec":    c.Turn.AutoEnqueueStableSec,
 		"gateway.hold_max_sec":            c.Gateway.HoldMaxSec,
 		"gateway.max_body_mb":             c.Gateway.MaxBodyMB,

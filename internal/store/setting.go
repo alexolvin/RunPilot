@@ -10,6 +10,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"time"
 
 	"runpilot/internal/config"
@@ -49,7 +50,9 @@ func (s *Store) LoadWorkingSettings() (map[string]json.RawMessage, error) {
 // нет в текущей схеме (config.WorkingLeafPaths), пропускаются без ошибки: после
 // отката к старой ревизии в setting могут остаться ключи, удалённые из схемы
 // (v0.3.0 Этап 2 — web.terminal_*), и старт/перечитывание не должны падать на
-// несовместимом с конфигурацией ключе.
+// несовместимом с конфигурацией ключе. v0.3.68: каждый устаревший ключ — один
+// WARN (warnObsoleteWorking); в том числе turn.node_lost_gone_sec (стадия GONE
+// по таймауту узла удалена).
 func (s *Store) LoadWorkingInto(cfg *config.Config) error {
 	snap, err := s.LoadWorkingSettings()
 	if err != nil {
@@ -63,15 +66,44 @@ func (s *Store) LoadWorkingInto(cfg *config.Config) error {
 		valid[p] = true
 	}
 	clean := make(map[string]json.RawMessage, len(snap))
+	var obsolete []string
 	for p, v := range snap {
 		if valid[p] {
 			clean[p] = v
+		} else {
+			obsolete = append(obsolete, p)
 		}
 	}
+	s.warnObsoleteWorking(obsolete)
 	if len(clean) == 0 {
 		return nil
 	}
 	return cfg.ApplyWorking(clean)
+}
+
+// warnObsoleteWorking — один WARN на ключ: устаревший ключ схемы игнорируется
+// (v0.3.68: turn.node_lost_gone_sec — стадия GONE по таймауту узла удалена).
+// Повторное перечитывание настроек тот же ключ не переспрашивает.
+func (s *Store) warnObsoleteWorking(keys []string) {
+	if len(keys) == 0 {
+		return
+	}
+	slices.Sort(keys)
+	var fresh []string
+	s.mu.Lock()
+	if s.warnedObsolete == nil {
+		s.warnedObsolete = make(map[string]bool, len(keys))
+	}
+	for _, k := range keys {
+		if !s.warnedObsolete[k] {
+			s.warnedObsolete[k] = true
+			fresh = append(fresh, k)
+		}
+	}
+	s.mu.Unlock()
+	for _, k := range fresh {
+		s.log.Warn("store: рабочая настройка — ключ не в схеме, игнорируется", "key", k)
+	}
 }
 
 // SaveWorkingSettings сохраняет полный рабочий снимок snap и создаёт

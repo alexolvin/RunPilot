@@ -337,35 +337,27 @@ func (s *Scheduler) serverDownLocked(server string, now time.Time) {
 	}
 }
 
-// tickNodeLost — узел отключился без трафика:
-//   - ≥ node_lost_release_sec: все его сессии (IDLE/QUEUED/DISPATCHING/
-//     RUNNING/DETACHED) → HOLD(NODE_LOST), аренды RUNNING снимаются;
-//   - ≥ node_lost_gone_sec: сессии → GONE (узел, evidently, перезагружен —
-//     панели мертвы; NodeSeen сбрасывает таймер).
+// tickNodeLost — узел отключился без трафика: ≥ node_lost_release_sec все
+// его сессии (IDLE/QUEUED/DISPATCHING/RUNNING/DETACHED) → HOLD(NODE_LOST),
+// аренды RUNNING снимаются.
 //
-// NodeSeen сбрасывает таймер (узел снова отвечает) — см. NodeLost/NodeSeen.
+// v0.3.68 (1.1): стадия GONE по таймауту удалена — инвариант: сессия
+// переходит в GONE только когда её закрыл владелец или узел успешно
+// просканировал сокет и панели там нет. HOLD(NODE_LOST) держится до
+// возврата узла (1.3) или решения оператора. NodeSeen сбрасывает таймер —
+// см. NodeLost/NodeSeen.
 func (s *Scheduler) tickNodeLost(now time.Time) {
 	sessions := s.sessionsMap()
 	for host, down := range s.nodeDown {
-		absent := now.Sub(down)
-		if absent < s.nodeLostRelease() {
+		if now.Sub(down) < s.nodeLostRelease() {
 			continue
 		}
-		gone := s.nodeLostGone() > 0 && absent >= s.nodeLostGone()
 		for _, sess := range sessions {
 			if sess.NodeID() != host || sess.State == model.SessionGone {
 				continue
 			}
 			if s.inflight[sess.SID] != 0 {
 				continue // запросы в полёте: узел ещё отвечает
-			}
-			if gone {
-				s.releaseLeaseLocked(sess.SID, model.ReleaseNodeLost, now)
-				_ = s.st.QueueDelete(sess.SID)
-				s.goneLocked(sess, now)
-				s.notifyf("runpilot: %s: узел %s отсутствует >%d мин → сессия завершена (NODE_GONE)",
-					sess.Name, host, int(s.nodeLostGone().Minutes()))
-				continue
 			}
 			if sess.State == model.SessionHold {
 				continue // уже в HOLD (от предыдущего тика) — не дублируем

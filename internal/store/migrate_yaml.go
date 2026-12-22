@@ -15,7 +15,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"os"
+	"slices"
+	"strings"
 
 	"runpilot/internal/clock"
 	"runpilot/internal/config"
@@ -41,6 +44,11 @@ func MigrateFromYAML(dbPath, configPath, version string, clk clock.Clock) (*Migr
 	raw, err := parseRawMap(data)
 	if err != nil {
 		return nil, fmt.Errorf("migrate: разбор конфига: %w", err)
+	}
+	// Устаревшие ключи (нет в текущей схеме) не мешают старту: отсекаются
+	// до строгого разбора, не переносятся; один WARN на запуск.
+	if stale := pruneStale(raw); len(stale) > 0 {
+		slog.Warn("migrate: устаревшие ключи конфига — убраны", "keys", strings.Join(stale, ", "))
 	}
 	if exists, _ := settingTableExists(dbPath); exists {
 		return &MigrateResult{Skipped: true}, nil
@@ -85,7 +93,12 @@ func MigrateFromYAML(dbPath, configPath, version string, clk clock.Clock) (*Migr
 			}
 		}()
 
-		cfg, err := config.Load(configPath)
+		pruned, err := yaml.Marshal(raw)
+		if err != nil {
+			migErr = fmt.Errorf("migrate: сериализация конфига: %w", err)
+			return
+		}
+		cfg, err := config.LoadBytes(pruned)
 		if err != nil {
 			migErr = fmt.Errorf("migrate: load config: %w", err)
 			return
@@ -151,6 +164,41 @@ func parseRawMap(data []byte) (map[string]any, error) {
 		return nil, err
 	}
 	return m, nil
+}
+
+// pruneStale — рекурсивно убирает из raw листья, чьих путей нет в текущей
+// схеме Config (устаревшие ключи, v0.3.68: turn.node_lost_gone_sec): они не
+// мешают строгому разбору (config.LoadBytes, KnownFields(true)) и не
+// мигрируют. Возвращает отсортированный список удалённых путей.
+func pruneStale(raw map[string]any) []string {
+	known := make(map[string]bool)
+	for _, p := range config.AllLeafPaths() {
+		known[p] = true
+	}
+	var stale []string
+	var prune func(m map[string]any, prefix string)
+	prune = func(m map[string]any, prefix string) {
+		for k, v := range m {
+			p := k
+			if prefix != "" {
+				p = prefix + "." + k
+			}
+			if sub, ok := v.(map[string]any); ok {
+				prune(sub, p)
+				if len(sub) == 0 && !known[p] {
+					delete(m, k)
+				}
+				continue
+			}
+			if !known[p] {
+				delete(m, k)
+				stale = append(stale, p)
+			}
+		}
+	}
+	prune(raw, "")
+	slices.Sort(stale)
+	return stale
 }
 
 // walkRaw — листья вложенной карты как путь→значение.

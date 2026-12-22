@@ -4,11 +4,14 @@ import (
 	"database/sql"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
 	"runpilot/internal/clock"
 	"runpilot/internal/config"
+
+	"gopkg.in/yaml.v3"
 
 	_ "modernc.org/sqlite"
 )
@@ -337,5 +340,43 @@ scheduler:
 	gotDB, _ := os.ReadFile(dbPath)
 	if string(gotDB) != string(origDB) {
 		t.Fatal("БД не восстановлена после ошибки")
+	}
+}
+
+// v0.3.68 (1.1): устаревшие ключи YAML (нет в текущей схеме) не мешают
+// старту — pruneStale убирает листья вне схемы и пустые неизвестные секции,
+// известные сохраняет; результат разбирается config.LoadBytes.
+func TestPruneStale(t *testing.T) {
+	raw := map[string]any{
+		"turn": map[string]any{
+			"node_lost_release_sec": 120,
+			"node_lost_gone_sec":    600, // удалён в v0.3.68
+		},
+		"web":         map[string]any{"port": 8790, "terminal_font": "x"},
+		"coordinator": map[string]any{"api_port": 8788},
+		"foo":         map[string]any{"bar": 1}, // неизвестная секция — удалится целиком
+	}
+	stale := pruneStale(raw)
+	want := []string{"foo.bar", "turn.node_lost_gone_sec", "web.terminal_font"}
+	if !slices.Equal(stale, want) {
+		t.Fatalf("stale = %v, want %v", stale, want)
+	}
+	if _, ok := raw["foo"]; ok {
+		t.Fatal("неизвестная секция foo не удалена")
+	}
+	if _, ok := raw["turn"].(map[string]any)["node_lost_release_sec"]; !ok {
+		t.Fatal("известный ключ turn.node_lost_release_sec удалён")
+	}
+	pruned, err := yaml.Marshal(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.LoadBytes(pruned)
+	if err != nil {
+		t.Fatalf("LoadBytes: %v", err)
+	}
+	if cfg.Web.Port != 8790 || cfg.Turn.NodeLostReleaseSec != 120 {
+		t.Fatalf("значения потеряны после prune: web.port=%d, turn.node_lost_release_sec=%d",
+			cfg.Web.Port, cfg.Turn.NodeLostReleaseSec)
 	}
 }

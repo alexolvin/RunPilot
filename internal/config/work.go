@@ -74,6 +74,15 @@ func WorkingLeafPaths() []string {
 	return out
 }
 
+// AllLeafPaths — все листья структуры Config (рабочие + bootstrap + серверы).
+// v0.3.68: для отсечения устаревших ключей YAML до строгого разбора —
+// лист, которого нет здесь, в схему не входит.
+func AllLeafPaths() []string {
+	var all []string
+	walkLeaves(reflect.TypeOf(Config{}), "", &all)
+	return all
+}
+
 // fieldByTag — поле структуры по yaml-тегу.
 func fieldByTag(st reflect.Type, tag string) (reflect.StructField, bool) {
 	for i := 0; i < st.NumField(); i++ {

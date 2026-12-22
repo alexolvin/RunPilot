@@ -58,6 +58,11 @@ type Store struct {
 	// Вызывается асинхронно (из write-loop синхронная запись = deadlock).
 	writeErrHookMu sync.Mutex
 	writeErrHook   func(err error)
+
+	// warnedObsolete — ключи, уже получившие WARN в LoadWorkingInto (один
+	// WARN на ключ за процесс; mu). v0.3.68: устаревший ключ не мешает
+	// старту и не спамит при каждом перечитывании настроек.
+	warnedObsolete map[string]bool
 }
 
 // SetWriteErrorHook — хук на ошибку записи (K6). nil — отключить.

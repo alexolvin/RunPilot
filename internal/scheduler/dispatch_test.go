@@ -209,22 +209,35 @@ func TestNodeLostIdleSession(t *testing.T) {
 	}
 }
 
-// NODE_GONE: узел отсутствует > node_lost_gone_sec → сессия GONE.
-func TestNodeLostGone(t *testing.T) {
+// v0.3.68 (1.1): стадия GONE по таймауту узла удалена — сессия остаётся в
+// HOLD(NODE_LOST) сколь угодно долго; GONE только от успешного сканирования
+// сокета без панели или от закрытия владельцем.
+func TestNodeLostNoGone(t *testing.T) {
 	h := newHarn(t, []ServerView{srv("s", 10, 1)})
-	h.addSession("s1", "s1", "node1", model.SessionIdle, model.ClassNormal, model.NoConstraint)
-	h.idlePane("s1", "node1")
+	h.addSession("s1", "s1", "node1", model.SessionRunning, model.ClassNormal, model.NoConstraint)
+	if _, err := h.st.LeaseCreate(model.Lease{SID: "s1", Server: "s", Slot: 1,
+		State: model.LeaseActive, Origin: model.LeaseOriginImplicit, GrantedAt: h.clk.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	h.setPane("s1", "node1", model.PaneBusy, 1, false)
 	h.sch.NodeLost("node1")
-	// На node_lost_release: HOLD(NODE_LOST).
+	// На node_lost_release: HOLD(NODE_LOST), аренда RUNNING снята.
 	h.advance(120 * time.Second)
 	h.tick()
 	if st := h.sessionState("s1"); st != model.SessionHold {
 		t.Fatalf("на node_lost_release: state=%s, хочу HOLD", st)
 	}
-	// На node_lost_gone: GONE.
-	h.advance(480 * time.Second)
+	if _, ok := h.leaseOf("s1"); ok {
+		t.Fatalf("NODE_LOST: аренда не снята")
+	}
+	// Час отсутствия — дольше старого node_lost_gone_sec (600): ни GONE,
+	// ни повторных изменений состояния и hold_reason.
+	h.advance(3600 * time.Second)
 	h.tick()
-	if st := h.sessionState("s1"); st != model.SessionGone {
-		t.Fatalf("на node_lost_gone: state=%s, хочу GONE", st)
+	if st := h.sessionState("s1"); st != model.SessionHold {
+		t.Fatalf("после часа отсутствия: state=%s, хочу HOLD (стадия GONE удалена)", st)
+	}
+	if hr := h.session("s1").HoldReason; hr != model.HoldNodeLost {
+		t.Fatalf("hold_reason=%s, хочу NODE_LOST", hr)
 	}
 }
