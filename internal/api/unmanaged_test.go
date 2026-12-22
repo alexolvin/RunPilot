@@ -562,7 +562,10 @@ func TestTmuxKillBadRequest(t *testing.T) {
 // метку (release_pane). Иначе панель-сирота невидима и в управляемых (сессия
 // GONE), и в «Вне runpilot» (метка есть), и блокирует одноимённый спавн.
 // Панель с живой сессией не тронута; панель с удалённой retention-записью —
-// тоже сирота.
+// тоже сирота. v0.3.68 (ТЗ 1.7): метка снимается, только если сессию закрыл
+// ВЛАДЕЛЕЦ (gone_reason=OWNER) или запись удалена (retention); GONE по
+// другой причине (панель пропала) с живой панелью — метка остаётся:
+// сессия возвращается операцией «Восстановить» (ТЗ 1.8).
 func TestReleaseOrphanPanes(t *testing.T) {
 	ts, st, srv, hub := unmanagedTestServer(t)
 	gotRelease := make(chan string, 8)
@@ -580,13 +583,27 @@ func TestReleaseOrphanPanes(t *testing.T) {
 	if err := st.SetSessionState("GONE1", model.SessionGone, "", time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
+	// ТЗ 1.7: сессию закрыл владелец — метка снимается.
+	if err := st.SetSessionGoneReason("GONE1", string(model.GoneOwner)); err != nil {
+		t.Fatal(err)
+	}
+	// ТЗ 1.7: GONE по другой причине (панель пропала) — метка остаётся (1.8).
+	seedSession(t, st, "GONE2", "other", "h1", model.SessionIdle)
+	if err := st.SetSessionState("GONE2", model.SessionGone, "", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetSessionGoneReason("GONE2", string(model.GonePaneGone)); err != nil {
+		t.Fatal(err)
+	}
 	seedSession(t, st, "LIVE1", "live", "h1", model.SessionIdle)
 	srv.applyPanes("h1", []proto.Pane{
 		{PaneID: "%7", SID: "GONE1", State: "UNKNOWN"},
 		{PaneID: "%8", SID: "LIVE1", State: "IDLE"},
 		{PaneID: "%9", SID: "DELETED", State: "UNKNOWN"}, // запись удалена retention
+		{PaneID: "%10", SID: "GONE2", State: "UNKNOWN"},  // GONE не владельцем (ТЗ 1.7)
 	}, map[string]string{"": proto.SocketScanOK})
-	// Сироты %7 и %9 → release_pane (порядок — по списку панелей); %8 — нет.
+	// Сироты %7 (владелец закрыл) и %9 (запись удалена) → release_pane
+	// (порядок — по списку панелей); %8 (живая) и %10 (GONE не владельцем) — нет.
 	for _, want := range []string{"%7", "%9"} {
 		select {
 		case got := <-gotRelease:
@@ -642,6 +659,11 @@ func TestCmdCloseGoneSurvivedPane(t *testing.T) {
 	}
 	if _, ok := hub.PaneBySID("CL3"); ok {
 		t.Fatal("снимок панели остался после close")
+	}
+	// v0.3.68 (ТЗ 1.7): владельца панель закрыла — причина OWNER (метка
+	// сироты снимается releaseOrphanPanes).
+	if rec, err := st.GetSession("CL3"); err != nil || rec.GoneReason != string(model.GoneOwner) {
+		t.Fatalf("gone_reason = %q, %v; хочу OWNER", rec.GoneReason, err)
 	}
 }
 

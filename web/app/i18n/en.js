@@ -423,6 +423,8 @@ export const T = {
     relayErrInUse: 'Chat already linked to another session',
     whyTitle: 'Why it waits',
     whyNone: 'No reason',
+    // v0.3.68 (ТЗ 1.7): why a GONE session closed — on its page.
+    goneTitle: 'Why it closed',
     // v0.3.11 item 3: pause (hold) — hint and marker in the list.
     pauseMark: 'pause',
     pauseHint: 'The session will not get a server while pause is on',
@@ -894,6 +896,17 @@ export const T = {
       AGENT_EXITED: 'Coder exited',
       EMERGENCY: 'Emergency stop',
       APPROVAL_TIMEOUT: 'Waiting for approval (timeout)',
+    },
+    // v0.3.68 (ТЗ 1.7): gone reasons for GONE sessions (mirror of
+    // internal/texts goneReasonText).
+    gone: {
+      OWNER: 'Closed by owner',
+      PANE_GONE: 'Pane is gone',
+      UNMANAGED: 'Pane label removed',
+      CRASH: 'Coder exited unexpectedly',
+      CLIENT_LOST: 'Job client lost',
+      DONE: 'Job finished',
+      PROBE: 'Media probe finished',
     },
     ineligible: {
       pause: 'Queue paused',

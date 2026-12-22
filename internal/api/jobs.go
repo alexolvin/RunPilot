@@ -305,6 +305,7 @@ func (s *Server) handleJobFinish(w http.ResponseWriter, r *http.Request) {
 		}),
 	})
 	_ = s.store.SetSessionState(si, model.SessionGone, "", now)
+	_ = s.store.SetSessionGoneReason(si, string(model.GoneDone)) // ТЗ 1.7
 	_ = sess.Name // имя для лога
 	s.log.Info("api: jobs: задание завершено", "sid", si, "outcome", outcome,
 		"exit_code", req.ExitCode, "signal", req.Signal)

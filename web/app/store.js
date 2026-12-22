@@ -97,6 +97,8 @@ function normSession(s) {
     // страница (эндпоинт + настройки клиента), не tmux-карточка.
     kind: s.Kind || '',
     hold_reason: s.HoldReason || '', class: s.Class,
+    // v0.3.68 (ТЗ 1.7): причина завершения GONE-сессии (видна на странице).
+    gone_reason: s.GoneReason || '',
     // п.6: время начала удержания (queue_entry.held_request=true); живое
     // (из /state), а не из снапшота /queue — им ведём видимость «Очередь».
     held_since: s.held_since || null,

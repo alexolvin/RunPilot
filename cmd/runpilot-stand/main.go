@@ -242,6 +242,9 @@ func registerControl(mux *http.ServeMux, st *store.Store, srv *api.Server, clk c
 			SID  string `json:"sid"`
 			To   string `json:"to"`
 			Hold string `json:"hold"`
+			// v0.3.68 (ТЗ 1.7): причина завершения GONE-сессии (пишется
+			// только GONE-запись — после SetSessionState).
+			Gone string `json:"gone"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.SID == "" || req.To == "" {
 			http.Error(w, "bad request", http.StatusBadRequest)
@@ -254,6 +257,9 @@ func registerControl(mux *http.ServeMux, st *store.Store, srv *api.Server, clk c
 		if err := st.SetSessionState(req.SID, model.SessionState(req.To), model.HoldReason(req.Hold), clk.Now()); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
+		}
+		if req.Gone != "" {
+			_ = st.SetSessionGoneReason(req.SID, req.Gone)
 		}
 		b, _ := jsonMarshal(map[string]any{"from": from, "to": req.To})
 		_ = st.EventRecord(model.Event{TS: clk.Now(), Kind: model.KindSessionState, SID: req.SID, Payload: b})

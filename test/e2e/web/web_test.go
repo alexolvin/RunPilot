@@ -124,8 +124,15 @@ func findModuleRoot() (string, error) {
 // startStand — аqm-stand как подпроцесс (свой порт/БД), info-file → web_url.
 func startStand(t *testing.T, scenario string) string {
 	t.Helper()
-	infoFile := filepath.Join(t.TempDir(), "stand.json")
-	cmd := exec.Command(standBin, "-token", token, "-start", startT,
+	dir := t.TempDir()
+	infoFile := filepath.Join(dir, "stand.json")
+	// Токен — только через файл (v0.3.5: не из CLI args, чтобы не светился
+	// в ps; стенд читает --token-file или env RUNPILOT_STAND_TOKEN).
+	tokenFile := filepath.Join(dir, "token")
+	if err := os.WriteFile(tokenFile, []byte(token), 0o600); err != nil {
+		t.Fatalf("token-file: %v", err)
+	}
+	cmd := exec.Command(standBin, "-token-file", tokenFile, "-start", startT,
 		"-scenario", scenario, "-info-file", infoFile)
 	cmd.Stdout = os.Stderr
 	cmd.Stderr = os.Stderr
@@ -531,6 +538,7 @@ func TestControl3WhyTextMeta(t *testing.T) {
 	var meta struct {
 		Ineligible  map[string]string `json:"ineligible"`
 		HoldReasons map[string]string `json:"hold_reasons"`
+		GoneReasons map[string]string `json:"gone_reasons"`
 	}
 	if err := json.Unmarshal(b, &meta); err != nil {
 		t.Fatalf("meta: %v", err)
@@ -549,14 +557,72 @@ func TestControl3WhyTextMeta(t *testing.T) {
 			bad++
 		}
 	}
+	for code, txt := range meta.GoneReasons {
+		if strings.TrimSpace(txt) == "" || strings.TrimSpace(txt) == code {
+			t.Errorf("gone_reason %q: why.text пуст или = коду", code)
+			bad++
+		}
+	}
 	writeEvidence(t, "control3_why_meta.json", map[string]any{
 		"ineligible": len(meta.Ineligible), "hold_reasons": len(meta.HoldReasons),
-		"bad": bad, "pass": bad == 0 && len(meta.Ineligible) > 0 && len(meta.HoldReasons) > 0,
+		"gone_reasons": len(meta.GoneReasons),
+		"bad": bad, "pass": bad == 0 && len(meta.Ineligible) > 0 &&
+			len(meta.HoldReasons) > 0 && len(meta.GoneReasons) > 0,
 	})
 	checkConsole(t, pg)
-	if len(meta.Ineligible) == 0 || len(meta.HoldReasons) == 0 {
-		t.Fatalf("meta неполный: ineligible=%d hold_reasons=%d", len(meta.Ineligible), len(meta.HoldReasons))
+	if len(meta.Ineligible) == 0 || len(meta.HoldReasons) == 0 || len(meta.GoneReasons) == 0 {
+		t.Fatalf("meta неполный: ineligible=%d hold_reasons=%d gone_reasons=%d",
+			len(meta.Ineligible), len(meta.HoldReasons), len(meta.GoneReasons))
 	}
-	t.Logf("why.text: ineligible=%d hold_reasons=%d, пусто/дублей кода: %d",
-		len(meta.Ineligible), len(meta.HoldReasons), bad)
+	t.Logf("why.text: ineligible=%d hold_reasons=%d gone_reasons=%d, пусто/дублей кода: %d",
+		len(meta.Ineligible), len(meta.HoldReasons), len(meta.GoneReasons), bad)
+}
+
+// ---- CONTROL 4: причина завершения GONE-сессии видна на её странице ----
+// (v0.3.68, ТЗ 1.7: «Причина завершения хранится в записи сессии и видна
+// на её странице»).
+
+func TestControl4GoneReasonPage(t *testing.T) {
+	webURL := startStand(t, "normal")
+	pg := openApp(t, webURL, "queue")
+	requireOnline(t, pg)
+
+	before := serverSnap(t, pg)
+	var targetSID string
+	for sid := range before.Sessions {
+		targetSID = sid
+		break
+	}
+	if targetSID == "" {
+		t.Fatal("в /state нет сессий")
+	}
+	// Сессия → GONE с причиной OWNER (её закрыл владелец).
+	sidJS, _ := json.Marshal(targetSID)
+	mustPost(t, pg, fmt.Sprintf(
+		`() => fetch('/control/state',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sid:%s,to:'GONE',gone:'OWNER'})}).then(r=>r.status)`, sidJS))
+	// Страница сессии (карточка — #/sessions/<sid>): строка «Причина
+	// завершения» + подпись причины.
+	pg.MustEval(fmt.Sprintf("() => { location.hash = '#/sessions/%s'; }", targetSID))
+	deadline := time.Now().Add(10 * time.Second)
+	var body string
+	for time.Now().Before(deadline) {
+		v, err := pg.Eval("() => document.body.innerText")
+		if err == nil {
+			body = v.Value.Str()
+		}
+		if strings.Contains(body, "Причина завершения") && strings.Contains(body, "Закрыл владелец") {
+			break
+		}
+		time.Sleep(150 * time.Millisecond)
+	}
+	checkConsole(t, pg)
+	if !strings.Contains(body, "Причина завершения") || !strings.Contains(body, "Закрыл владелец") {
+		snip := body
+		if len(snip) > 400 {
+			snip = snip[:400] + "…"
+		}
+		t.Fatalf("страница сессии %s: нет строки «Причина завершения»/«Закрыл владелец»; innerText: %q",
+			targetSID, snip)
+	}
+	t.Logf("страница сессии %s: «Причина завершения» → «Закрыл владелец»", targetSID)
 }

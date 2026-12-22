@@ -243,6 +243,24 @@ const (
 	HoldApprovalTimeout HoldReason = "APPROVAL_TIMEOUT" // кодер ждёт разрешения дольше approval_hold_max_sec
 )
 
+// GoneReason — коды причин завершения GONE-сессии (v0.3.68, ТЗ 1.7):
+// хранятся в записи сессии (gone_reason, миграция 037) и видны на её
+// странице. releaseOrphanPanes снимает метку панели только с OWNER-сессии
+// (или если запись удалена retention); остальные причины — сессия
+// возвращается операцией «Восстановить» (ТЗ 1.8). Пусто = старая запись
+// (до миграции 037).
+type GoneReason string
+
+const (
+	GoneOwner      GoneReason = "OWNER"       // сессию закрыл владелец
+	GonePaneGone   GoneReason = "PANE_GONE"   // панель пропала (успешное сканирование сокета)
+	GoneUnmanaged  GoneReason = "UNMANAGED"   // метка снята с панели — панель вне runpilot
+	GoneCrash      GoneReason = "CRASH"       // корень кодера мёртв без штатного finish
+	GoneClientLost GoneReason = "CLIENT_LOST" // клиент runpilot exec пропал (JOB)
+	GoneDone       GoneReason = "DONE"        // задание завершено (JOB)
+	GoneProbe      GoneReason = "PROBE"       // медиа-проба завершена
+)
+
 // ConstraintKind — вид ограничения записи (раздел 4).
 type ConstraintKind string
 

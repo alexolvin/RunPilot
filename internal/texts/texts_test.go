@@ -32,6 +32,13 @@ var allHold = []model.HoldReason{
 	model.HoldAgentExited, model.HoldEmergency,
 }
 
+// allGone — ВСЕ коды gone_reason (v0.3.68, ТЗ 1.7). CONTROL W4: каждый
+// код обязан иметь подпись (why.text), а не сырой код.
+var allGone = []model.GoneReason{
+	model.GoneOwner, model.GonePaneGone, model.GoneUnmanaged, model.GoneCrash,
+	model.GoneClientLost, model.GoneDone, model.GoneProbe,
+}
+
 // TestWhyTextAllCodes — why.text для каждого кода ineligible_reason
 // (приложение А базового ТЗ и раздел 3.3) и hold_reason: подпись
 // непустая и не совпадает с кодом (то есть реально отображается текст).
@@ -56,6 +63,16 @@ func TestWhyTextAllCodes(t *testing.T) {
 			t.Errorf("hold %q: why.text = коду (нет подписи)", hr)
 		}
 	}
+	for _, g := range allGone {
+		got := GoneLabel(g)
+		if got == "" {
+			t.Errorf("gone %q: why.text пуст", g)
+			continue
+		}
+		if got == string(g) {
+			t.Errorf("gone %q: why.text = коду (нет подписи)", g)
+		}
+	}
 }
 
 // TestMetaWhyMapsComplete — meta (GET /api/v1/meta) несёт подписи для
@@ -71,6 +88,11 @@ func TestMetaWhyMapsComplete(t *testing.T) {
 	for _, hr := range allHold {
 		if _, ok := d.HoldReasons[string(hr)]; !ok {
 			t.Errorf("meta.hold_reasons нет кода %q", hr)
+		}
+	}
+	for _, g := range allGone {
+		if _, ok := d.GoneReasons[string(g)]; !ok {
+			t.Errorf("meta.gone_reasons нет кода %q", g)
 		}
 	}
 }

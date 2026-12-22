@@ -718,4 +718,8 @@ func TestTE_X5(t *testing.T) {
 	if st := h.sessionState(sid); st != model.SessionGone {
 		t.Fatalf("X5: state=%s, хочу GONE", st)
 	}
+	// v0.3.68 (ТЗ 1.7): причина завершения — CLIENT_LOST.
+	if rec, err := h.st.GetSession(sid); err != nil || rec.GoneReason != string(model.GoneClientLost) {
+		t.Fatalf("X5: gone_reason=%q, %v; хочу CLIENT_LOST", rec.GoneReason, err)
+	}
 }

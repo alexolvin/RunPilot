@@ -12,7 +12,7 @@ import { useStore, actions } from '../store.js';
 import { navigate, goBack } from '../router.js';
 import { W6, CLASSES, DELETE_AFTER_CLOSE_MS } from '../constants.js';
 import { T } from '../i18n/index.js';
-import { sessionStateLabel, whyText, fmtTime } from '../labels.js';
+import { sessionStateLabel, whyText, goneLabel, fmtTime } from '../labels.js';
 import { stateColorVar } from '../state-style.js';
 import { del, get, post, patch } from '../api.js';
 import { Badge } from '../components/badge.js';
@@ -265,6 +265,8 @@ export function SessionPage() {
   const pane = s.panes[sid];
   const tone = stateColorVar(sess.state);
   const why = sess.state === 'HOLD' ? whyText(s.meta, 'hold', sess.hold_reason) : '';
+  // v0.3.68 (ТЗ 1.7): причина завершения GONE-сессии — на её странице.
+  const goneWhy = sess.state === 'GONE' ? goneLabel(s.meta, sess.gone_reason) : '';
   const cmd = connectCmd(sess, pane, s.nodes);
 
   // v0.3.35: список моделей — пин-сервер или объединение пула (dedup);
@@ -422,6 +424,10 @@ export function SessionPage() {
 
         ${why ? html`<dl class="sc-dl">
           <div><dt>${T.session.whyTitle}</dt><dd class="sc-why">${why}</dd></div>
+        </dl>` : null}
+
+        ${goneWhy ? html`<dl class="sc-dl">
+          <div><dt>${T.session.goneTitle}</dt><dd class="sc-why">${goneWhy}</dd></div>
         </dl>` : null}
 
         ${sess.state === 'HOLD' ? html`<p class="srow-hint">${T.session.pauseHint}</p>` : null}

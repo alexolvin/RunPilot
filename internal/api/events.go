@@ -162,13 +162,6 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		defer tick.Stop()
 		serverMetricsCh = tick.C
 	}
-	// connNxt — счётчик per-connection событий (SERVER_METRICS): единая
-	// возрастающая последовательность id.
-	connNxt := maxID
-	nextConnID := func() int64 {
-		connNxt++
-		return connNxt
-	}
 	sendServerMetrics := func() {
 		if s.sched == nil {
 			return
@@ -177,10 +170,14 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		if len(rows) == 0 {
 			return
 		}
-		id := nextConnID()
 		payload, _ := json.Marshal(rows)
-		ev := model.Event{ID: id, Kind: model.KindServerMetrics, TS: s.clk.Now(), Payload: payload}
-		fmt.Fprintf(w, "id: %d\ndata: %s\n\n", id, encodeSSE(ev))
+		ev := model.Event{Kind: model.KindServerMetrics, TS: s.clk.Now(), Payload: payload}
+		// Кадр без поля «id:»: SERVER_METRICS не пишется в БД, и его id был бы
+		// выдуманным (per-connection счётчик от maxID) — коллизия с id ленты БД
+		// откатывала маркер data-sse-id назад (flaky Control1) и портила буфер
+		// Last-Event-ID при переподключении. Без «id:» браузер держит в буфере
+		// и маркере только реальные id событий БД.
+		fmt.Fprintf(w, "data: %s\n\n", encodeSSE(ev))
 		flusher.Flush()
 	}
 

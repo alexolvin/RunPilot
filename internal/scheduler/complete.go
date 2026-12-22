@@ -588,6 +588,7 @@ func (s *Scheduler) tickJobStale(now time.Time) {
 		delete(s.inflight, sid)
 		s.event(model.KindJobState, sid, "", map[string]any{"outcome": "LOST"})
 		s.sessionEvent(sess, model.EvPaneGone, "") // RUNNING → GONE
+		_ = s.st.SetSessionGoneReason(sess.SID, string(model.GoneClientLost))
 		s.notifyf("runpilot: задание %s прервано: клиент пропал (CLIENT_LOST)", sess.Name)
 	}
 }

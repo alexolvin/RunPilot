@@ -121,3 +121,43 @@ func TestSessionNameUniqueLive(t *testing.T) {
 		t.Fatalf("имя GONE-сессии должно освободиться: %v", err)
 	}
 }
+
+// TestSetSessionGoneReason — причина завершения GONE-сессии (v0.3.68, ТЗ
+// 1.7): пишется только GONE-записи; первая причина сохраняется
+// (асинхронная pane_gone-дельта не перетирает причину «закрыл владелец»).
+func TestSetSessionGoneReason(t *testing.T) {
+	st := openTestStore(t)
+	now := time.Now().UTC()
+	base := SessionRecord{
+		Host: "h1", HostIP: "127.0.0.1", Profile: "qwen",
+		State: model.SessionIdle, StateChangedAt: now, CreatedAt: now,
+	}
+	base.SID, base.Name = "GRSN1", "gone-reason"
+	if err := st.CreateSession(base); err != nil {
+		t.Fatal(err)
+	}
+	// Не-GONE — причина не пишется (0 строк — не ошибка).
+	if err := st.SetSessionGoneReason(base.SID, string(model.GoneOwner)); err != nil {
+		t.Fatal(err)
+	}
+	if rec, err := st.GetSession(base.SID); err != nil || rec.GoneReason != "" {
+		t.Fatalf("причина на не-GONE записи: %q, %v", rec.GoneReason, err)
+	}
+	// GONE — причина пишется; повтор не перетирает первую.
+	if err := st.SetSessionState(base.SID, model.SessionGone, "", now); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetSessionGoneReason(base.SID, string(model.GoneOwner)); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetSessionGoneReason(base.SID, string(model.GonePaneGone)); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := st.GetSession(base.SID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.GoneReason != string(model.GoneOwner) {
+		t.Fatalf("gone_reason = %q, хочу OWNER (первая причина)", rec.GoneReason)
+	}
+}

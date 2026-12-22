@@ -896,8 +896,11 @@ func (s *Server) handlePane(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleState — срез координатора (state, mode, nodes) для веба и CLI.
+// v0.3.68 (ТЗ 1.7): GONE-сессии входят в срез — страница завершённой
+// сессии (причина завершения, кнопка «Восстановить» по 1.8) рисуется из
+// /state; списки страниц фильтруют состояние сами (GONE не показывают).
 func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
-	sessions, err := s.store.ListSessions(false)
+	sessions, err := s.store.ListSessions(true)
 	if err != nil {
 		httpError(w, http.StatusInternalServerError, "STORE", err.Error())
 		return
@@ -1373,6 +1376,7 @@ func (s *Server) onExecRootDead(sid string, pid int) {
 			"outcome": "LOST", "reason": "exec_root_dead", "pid": pid,
 		})})
 	_ = s.store.SetSessionState(sid, model.SessionGone, "", now)
+	_ = s.store.SetSessionGoneReason(sid, string(model.GoneCrash)) // ТЗ 1.7
 	// Корень больше не живой (GONE): снять из пуша (узел хоста сбросит map).
 	s.ExecRootsPush()
 }
@@ -1436,7 +1440,7 @@ func (s *Server) applyPanes(nodeID string, panes []proto.Pane, scans map[string]
 		goneSIDs = kept
 	}
 	// C10: снят @runpilot_sid → панель есть, опции нет → сессия GONE, панель UNMANAGED.
-	goneSIDs = append(goneSIDs, s.hub.MarkUnmanaged(nodeID, panes)...)
+	unlabeled := s.hub.MarkUnmanaged(nodeID, panes)
 	s.hub.SetPanes(nodeID, panes)
 	// C6: узел сообщает версию кодера в снимке (version_cmd при запуске).
 	for _, p := range panes {
@@ -1446,10 +1450,23 @@ func (s *Server) applyPanes(nodeID string, panes []proto.Pane, scans map[string]
 		for _, sid := range goneSIDs {
 			s.sched.PaneGone(model.PaneKey{}, sid)
 		}
+		for _, sid := range unlabeled {
+			s.sched.PaneGone(model.PaneKey{}, sid)
+		}
 		for _, p := range panes {
 			s.sched.PaneUpdate(model.PaneKeyOf(nodeID, p.PaneID), p.SID,
 				model.PaneState(p.State), p.Hash, s.clk.Now(), p.AgentExit)
 		}
+	}
+	// v0.3.68 (ТЗ 1.7): причина завершения в записи сессии — после перехода
+	// PaneGone (метод store пишет только GONE-запись; первая причина
+	// сохраняется — асинхронная дельта не перетирает причину «закрыл
+	// владелец»). C10 (метка снята) — своя причина.
+	for _, sid := range goneSIDs {
+		_ = s.store.SetSessionGoneReason(sid, string(model.GonePaneGone))
+	}
+	for _, sid := range unlabeled {
+		_ = s.store.SetSessionGoneReason(sid, string(model.GoneUnmanaged))
 	}
 	s.reconcilePanesWithStore(nodeID, panes, scans, socketsOf)
 	s.releaseOrphanPanes(nodeID, panes)
@@ -1499,6 +1516,7 @@ func (s *Server) reconcilePanesWithStore(nodeID string, panes []proto.Pane, scan
 		if s.sched != nil {
 			s.sched.PaneGone(model.PaneKey{}, r.SID)
 		}
+		_ = s.store.SetSessionGoneReason(r.SID, string(model.GonePaneGone)) // ТЗ 1.7
 		gone++
 	}
 	if gone > 0 {
@@ -1522,12 +1540,15 @@ func scansHaveError(scans map[string]string) bool {
 // (владельцем или успешным сканированием сокета без панели), но tmux-панель
 // выжила (инцидент владельца 2026-12-18: vzu5-big). Метка остаётся вечно — панель невидима и
 // в управляемых (сессия GONE), и в «Вне runpilot» (метка есть), и блокирует
-// спавн одноимённой сессии (TMUX_SESSION_EXISTS без контекста). Снимаем
-// метку (release_pane, 5.4): панель с живым кодером переходит в «Вне
-// runpilot» (принимается), панель без кодера просто перестаёт быть сиротой
-// (узел пошлёт pane_gone — снимок снят). Диспетчим асинхронно: метка снята —
-// в следующем полном списке панели уже нет, повтор не нужен; сбой — повтор
-// в следующем цикле (идемпотентно).
+// спавн одноимённой сессии (TMUX_SESSION_EXISTS без контекста).
+// v0.3.68 (ТЗ 1.7): метка снимается, только если сессию закрыл владелец
+// (gone_reason=OWNER) или её запись удалена (retention); GONE по другой
+// причине с живой панелью — метка остаётся, сессия возвращается операцией
+// «Восстановить» (ТЗ 1.8). Снимаем метку (release_pane, 5.4): панель с
+// живым кодером переходит в «Вне runpilot» (принимается), панель без кодера
+// просто перестаёт быть сиротой (узел пошлёт pane_gone — снимок снят).
+// Диспетчим асинхронно: метка снята — в следующем полном списке панели уже
+// нет, повтор не нужен; сбой — повтор в следующем цикле (идемпотентно).
 func (s *Server) releaseOrphanPanes(nodeID string, panes []proto.Pane) {
 	var orphans []proto.Pane
 	for _, p := range panes {
@@ -1540,6 +1561,12 @@ func (s *Server) releaseOrphanPanes(nodeID string, panes []proto.Pane) {
 		}
 		if err == nil && rec.State != model.SessionGone {
 			continue // сессия жива — метка на месте
+		}
+		// v0.3.68 (ТЗ 1.7): GONE по другой причине — метка остаётся, сессия
+		// возвращается операцией «Восстановить» (ТЗ 1.8). ErrNotFound выше
+		// (запись удалена retention) — метка снимается.
+		if err == nil && rec.GoneReason != string(model.GoneOwner) {
+			continue
 		}
 		orphans = append(orphans, p)
 	}
@@ -1640,6 +1667,9 @@ func (s *Server) onPaneGone(nodeID, paneID, sid string) {
 	}
 	if s.sched != nil && sid != "" {
 		s.sched.PaneGone(key, sid)
+	}
+	if sid != "" {
+		_ = s.store.SetSessionGoneReason(sid, string(model.GonePaneGone)) // ТЗ 1.7
 	}
 }
 

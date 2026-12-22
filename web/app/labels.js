@@ -33,6 +33,11 @@ export function severityLabel(meta, code) {
 export function holdLabel(meta, code) {
   return T.status.hold[code] || (meta && meta.hold_reasons && meta.hold_reasons[code]) || code || '';
 }
+// goneLabel — подпись причины завершения (кода gone_reason, v0.3.68 ТЗ 1.7):
+// словарь T.status.gone, затем meta (R3: фолбэк), затем сам код.
+export function goneLabel(meta, code) {
+  return T.status.gone[code] || (meta && meta.gone_reasons && meta.gone_reasons[code]) || code || '';
+}
 export function ineligibleLabel(meta, code) {
   return T.status.ineligible[code] || (meta && meta.ineligible && meta.ineligible[code]) || code || '';
 }

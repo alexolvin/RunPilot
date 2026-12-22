@@ -27,6 +27,7 @@ type Data struct {
 	Modes       []Enum            `json:"modes"`
 	Severities  []Enum            `json:"severities"`
 	HoldReasons map[string]string `json:"hold_reasons"`
+	GoneReasons map[string]string `json:"gone_reasons"`
 	Ineligible  map[string]string `json:"ineligible"`
 	Units       map[string]string `json:"units"`
 }
@@ -43,6 +44,7 @@ func Meta(version, mode string) *Data {
 		Modes:       modeLabels(),
 		Severities:  severityLabels(),
 		HoldReasons: holdReasonText(),
+		GoneReasons: goneReasonText(),
 		Ineligible:  ineligibleText(),
 		Units:       unitLabels(),
 	}
@@ -136,6 +138,20 @@ func holdReasonText() map[string]string {
 	}
 }
 
+// goneReasonText — подписи причин завершения (коды gone_reason, v0.3.68
+// ТЗ 1.7). Зеркало web/app/i18n — статус.gone (ru/en).
+func goneReasonText() map[string]string {
+	return map[string]string{
+		string(model.GoneOwner):      "Закрыл владелец",
+		string(model.GonePaneGone):   "Панель пропала",
+		string(model.GoneUnmanaged):  "Метка с панели снята",
+		string(model.GoneCrash):      "Кодер завершился аварийно",
+		string(model.GoneClientLost): "Клиент задания пропал",
+		string(model.GoneDone):       "Задание завершено",
+		string(model.GoneProbe):      "Медиа-проба завершена",
+	}
+}
+
 func ineligibleText() map[string]string {
 	return map[string]string{
 		model.ReasonPause:          "Очередь на паузе",
@@ -188,6 +204,14 @@ func HoldLabel(h model.HoldReason) string {
 		return t
 	}
 	return string(h)
+}
+
+// GoneLabel — текст причины завершения (кода gone_reason, v0.3.68 ТЗ 1.7).
+func GoneLabel(g model.GoneReason) string {
+	if t, ok := goneReasonText()[string(g)]; ok {
+		return t
+	}
+	return string(g)
 }
 
 // IneligibleLabel — текст ineligible_reason.

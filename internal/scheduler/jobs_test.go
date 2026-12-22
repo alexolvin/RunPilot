@@ -118,6 +118,10 @@ func TestJobClientLost(t *testing.T) {
 	if st := h.sessionState("J0"); st != model.SessionGone {
 		t.Fatalf("X5: состояние=%s, хочу GONE", st)
 	}
+	// v0.3.68 (ТЗ 1.7): причина завершения — CLIENT_LOST.
+	if rec, err := h.st.GetSession("J0"); err != nil || rec.GoneReason != string(model.GoneClientLost) {
+		t.Fatalf("X5: gone_reason=%q, %v; хочу CLIENT_LOST", rec.GoneReason, err)
+	}
 	if e, err := h.st.QueueGet("J0"); err == nil && e.SID != "" {
 		t.Fatalf("X5: запись очереди не удалена (без перепостановки)")
 	}

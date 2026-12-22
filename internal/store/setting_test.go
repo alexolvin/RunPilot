@@ -299,7 +299,8 @@ func TestMigration029MasksLegacySecretRevision(t *testing.T) {
 	// перезапустятся). Колонки поздних миграций тоже удаляем (истинная
 	// v28-схема): priority у session/queue_entry (031), allowed_models у
 	// api_client (032), model у session (033), node_lost_prev_state у
-	// session (035), node_lost_resume_sent у session (036).
+	// session (035), node_lost_resume_sent у session (036), gone_reason у
+	// session (037).
 	if _, err := s.db.Exec(`DELETE FROM schema_version WHERE version >= 29`); err != nil {
 		t.Fatal(err)
 	}
@@ -319,6 +320,9 @@ func TestMigration029MasksLegacySecretRevision(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := s.db.Exec(`ALTER TABLE session DROP COLUMN node_lost_resume_sent`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`ALTER TABLE session DROP COLUMN gone_reason`); err != nil {
 		t.Fatal(err)
 	}
 	diff := `[{"path":"notify.telegram.token","old":null,"new":"` + tok + `"}]`
@@ -341,14 +345,14 @@ func TestMigration029MasksLegacySecretRevision(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	// Перезапуск → миграции 029+…+035+036 (схема 28 → 36).
+	// Перезапуск → миграции 029+…+035+036+037 (схема 28 → 37).
 	s2, err := Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s2.Close() })
-	if v, _ := s2.SchemaVersion(); v != 36 {
-		t.Fatalf("schema_version = %d, ждём 36", v)
+	if v, _ := s2.SchemaVersion(); v != 37 {
+		t.Fatalf("schema_version = %d, ждём 37", v)
 	}
 	r, err := s2.GetRevision(rid)
 	if err != nil {

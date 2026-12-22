@@ -126,6 +126,7 @@ func (s *Server) CmdClose(ctx context.Context, sid string) (command.Outcome, err
 	if err == nil && rec.State != model.SessionGone {
 		// Живая сессия без панели (потерянная) — GONE без операции узла.
 		s.sched.PaneGone(model.PaneKey{}, sid)
+		_ = s.store.SetSessionGoneReason(sid, string(model.GoneOwner)) // ТЗ 1.7
 		return command.Outcome{Code: "OK", Text: "закрыта (панель отсутствовала)"}, nil
 	}
 	return command.Outcome{Code: "OK", Text: "сессия уже закрыта"}, nil
@@ -152,6 +153,10 @@ func (s *Server) killPaneOfSID(ctx context.Context, sid string) (command.Outcome
 	case proto.ResKilled, proto.ResPaneGone:
 		s.hub.DropPane(key)
 		s.sched.PaneGone(key, sid)
+		// ТЗ 1.7: владельца панель закрыла — причина OWNER (метка сироты
+		// снимается releaseOrphanPanes). После PaneGone: store пишет только
+		// GONE-запись.
+		_ = s.store.SetSessionGoneReason(sid, string(model.GoneOwner))
 		return command.Outcome{Code: "OK", Text: "закрыта: " + reply.Detail}, true
 	default:
 		return command.Outcome{Code: reply.Result, Text: "не удалось закрыть: " + reply.Detail}, true

@@ -231,6 +231,7 @@ func (s *Server) cleanupProbeSession(si string) {
 	_ = s.store.QueueDelete(si)
 	_ = s.store.JobDelete(si)
 	_ = s.store.SetSessionState(si, model.SessionGone, "", s.clk.Now())
+	_ = s.store.SetSessionGoneReason(si, string(model.GoneProbe)) // ТЗ 1.7
 }
 
 // chatContent — choices[0].message из ответа chat/completions: content +

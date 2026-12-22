@@ -79,6 +79,10 @@ type SessionRecord struct {
 	// (v0.3.68, ТЗ 1.3): «resume_text отправляется не более одного раза на
 	// один обрыв». Сброс — новый обрыв или подтверждение старта.
 	NodeLostResumeSent bool
+	// GoneReason — причина завершения GONE-сессии (v0.3.68, ТЗ 1.7): видна
+	// на странице сессии; releaseOrphanPanes снимает метку панели только с
+	// OWNER. Пусто = старая запись (до миграции 037).
+	GoneReason string
 }
 
 const sessionCols = `sid, name, host, os_user, host_ip, tmux_session, window, pane_id,
@@ -86,7 +90,7 @@ profile, agent_version, kind, state, state_changed_at, hold_reason, class,
 priority, constraint_kind, constraint_server, auto_enqueue, last_server,
 last_turn_end, last_migrated_from, attempts, created_at, launch_command,
 exec_pid, exec_starttime, exec_pgid, qwen_session_id, orch_url, relay_enabled,
-model, node_lost_prev_state, node_lost_resume_sent`
+model, node_lost_prev_state, node_lost_resume_sent, gone_reason`
 
 // NodeID — идентичность узла сессии: host:os_user (ТЗ «запуск сессий на
 // узле выбранного пользователя»). Пустой os_user (старые записи) → host.
@@ -108,7 +112,7 @@ func scanSession(row interface{ Scan(...any) error }) (SessionRecord, error) {
 		&r.LastServer, &turnEnd, &r.LastMigratedFrom, &r.Attempts, &created,
 		&r.LaunchCommand, &r.ExecPID, &r.ExecStarttime, &r.ExecPGID,
 		&r.QwenSessionID, &r.OrchURL, &relayEnabled, &r.Model,
-		&r.NodeLostPrevState, &nlResumeSent)
+		&r.NodeLostPrevState, &nlResumeSent, &r.GoneReason)
 	if err == nil {
 		r.Class = model.QueueClass(class)
 	}
@@ -443,6 +447,19 @@ func (s *Store) SetSessionState(sid string, st model.SessionState, reason model.
 			return err
 		}
 		return requireRows(res)
+	})
+}
+
+// SetSessionGoneReason — причина завершения GONE-сессии (v0.3.68, ТЗ 1.7).
+// Условие state='GONE' — не-GONE запись не трогаем (PaneGone по живой
+// сессии — недопустимый переход); пустая причина — первая сохраняется
+// (асинхронная pane_gone-дельта не перетирает причину «закрыл
+// владелец»). 0 строк — не ошибка: сессия не GONE или причина уже записана.
+func (s *Store) SetSessionGoneReason(sid, reason string) error {
+	return s.DoWrite(func(tx *sql.Tx) error {
+		_, err := tx.Exec(`UPDATE session SET gone_reason = ?
+			WHERE sid = ? AND state = 'GONE' AND gone_reason = ''`, reason, sid)
+		return err
 	})
 }
 
