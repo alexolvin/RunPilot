@@ -576,6 +576,9 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/v1/nodes/enroll", s.handleNodeEnroll)
 	mux.HandleFunc("GET /api/v1/nodes", s.handleNodes)
 	mux.HandleFunc("GET /api/v1/nodes/settings-check", s.handleNodeSettingsCheck)
+	// v0.3.68 (ТЗ 3.2): connected nodes and their gpu_server — doctor check
+	// «two nodes with the same gpu_server».
+	mux.HandleFunc("GET /api/v1/nodes/gpu-servers", s.handleNodesGPUServers)
 	mux.HandleFunc("DELETE /api/v1/nodes/{host}", s.handleNodeDelete)
 	mux.HandleFunc("POST /api/v1/nodes/{host}/update", s.handleNodeUpdate)
 	mux.HandleFunc("GET /api/v1/nodes/{host}/update/{id}", s.handleNodeUpdateStatus)
@@ -1215,6 +1218,8 @@ func (s *Server) handleNodeWS(w http.ResponseWriter, r *http.Request) {
 		RUNPILOTVersion: hello.RUNPILOTVersion, TmuxVersion: hello.TmuxVersion,
 		TmuxBin: hello.TmuxBin,
 		OS:      hello.OS, Sockets: hello.Sockets, TestDirs: hello.TestDirs, Conn: lc,
+		// v0.3.68 (ТЗ 3.2): gpu_server узла — выбор исполнителя vllm-команд.
+		GpuServer: hello.GpuServer,
 	})
 	// Миграция старых сессий (os_user пуст) на идентичность узла host:os_user.
 	if err := s.store.MigrateSessionOsUser(host, hello.OsUser); err != nil {

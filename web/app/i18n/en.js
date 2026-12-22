@@ -651,6 +651,9 @@ export const T = {
     vllmLoading: 'loading',
     vllmExecutor: 'Executor',
     vllmExecutorDockerOk: 'docker available',
+    // v0.3.68 (ТЗ 3.2): duplicate gpu_server — warning on the server page
+    // (FAIL in doctor).
+    vllmExecutorDup: (nodes) => 'several nodes declare the same gpu_server: ' + nodes + ' — executor is ambiguous',
     vllmActive: 'Active',
     vllmLastProfile: 'Last profile',
   },

@@ -66,6 +66,10 @@ type Context struct {
 	// NodeVersion — версия самого бинарника (runpilot version); для
 	// checkNodeVersion (сверка с версией координатора, W12: автообновления нет).
 	NodeVersion string
+	// NodeGPUServers — GET /api/v1/nodes/gpu-servers с координатора:
+	// подключённые узлы и их gpu_server; nil — не подключено. Для проверки
+	// «два узла с одним gpu_server» (ТЗ v0.3.68 3.2).
+	NodeGPUServers func() ([]NodeGPUServerInfo, error)
 	// Cmdline — cmdline_regex профиля кодера (profiles.Qwen.Cmdline()); nil —
 	// профиль не загружен, проверки деградируют до pane_pid.
 	Cmdline *regexp.Regexp
@@ -87,6 +91,13 @@ type NodeSettingsResult struct {
 	Node   string
 	Level  string // PASS | FAIL | WARN
 	Detail string
+}
+
+// NodeGPUServerInfo — узел и его gpu_server (эндпоинт координатора
+// /api/v1/nodes/gpu-servers; ТЗ v0.3.68 3.2).
+type NodeGPUServerInfo struct {
+	Node      string `json:"node"`
+	GPUServer string `json:"gpu_server"`
 }
 
 // Check — одна проверка.
@@ -203,6 +214,7 @@ func RoleChecks(r Role) []Check {
 			{Name: "coder_out_of_queue", Run: checkCoderOutOfQueue},
 			{Name: "gateway_bypass", Run: checkGatewayBypass},
 			{Name: "gpu", Run: checkGPU},
+			{Name: "node_gpu_servers", Run: checkNodeGPUServers},
 			{Name: "file_mode", Run: checkFileMode},
 			{Name: "node_coordinator", Run: checkNodeCoordinator},
 			{Name: "node_version", Run: checkNodeVersion},
@@ -1266,6 +1278,40 @@ func checkGPU(ctx *Context) Result {
 		return result(name, WARN, "node.gpu="+gpu+", но не задан node.gpu_server")
 	default:
 		return result(name, PASS, "node.gpu="+gpu+", node.gpu_server="+ctx.Cfg.Node.GPUServer)
+	}
+}
+
+// checkNodeGPUServers — ТЗ v0.3.68 3.2: два узла с одним gpu_server — FAIL.
+// Исполнитель vllm-команд один — узел, у которого gpu_server равен имени
+// сервера; дубль есть, пока настройки не перенесены (до переноса vzu5-big
+// объявляют vzu5 и admin, и botagent). Список узлов — с координатора: сам
+// узел чужих gpu_server не видит.
+func checkNodeGPUServers(ctx *Context) Result {
+	const name = "node_gpu_servers"
+	if ctx.Cfg == nil || ctx.Cfg.Node.GPUServer == "" {
+		return result(name, PASS, "gpu_server не объявлен — проверка пропущена")
+	}
+	if ctx.NodeGPUServers == nil {
+		return result(name, WARN, "список узлов недоступен — gpu_server не проверен")
+	}
+	list, err := ctx.NodeGPUServers()
+	if err != nil {
+		return result(name, WARN, "координатор недоступен — gpu_server не проверен")
+	}
+	var same []string
+	for _, n := range list {
+		if n.GPUServer == ctx.Cfg.Node.GPUServer {
+			same = append(same, n.Node)
+		}
+	}
+	switch {
+	case len(same) == 0:
+		return result(name, WARN, "gpu_server="+ctx.Cfg.Node.GPUServer+" не значится среди подключённых узлов")
+	case len(same) == 1:
+		return result(name, PASS, "gpu_server="+ctx.Cfg.Node.GPUServer+" — единственный исполнитель ("+same[0]+")")
+	default:
+		return result(name, FAIL, fmt.Sprintf("gpu_server %s объявляют %d узлов: %s — оставьте на одном (перенос настроек, ТЗ 3.1)",
+			ctx.Cfg.Node.GPUServer, len(same), strings.Join(same, ", ")))
 	}
 }
 

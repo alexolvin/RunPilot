@@ -655,6 +655,9 @@ export const T = {
     vllmLoading: 'загружается',
     vllmExecutor: 'Исполнитель',
     vllmExecutorDockerOk: 'docker доступен',
+    // v0.3.68 (ТЗ 3.2): дубль gpu_server — предупреждение на странице
+    // сервера (в doctor — FAIL).
+    vllmExecutorDup: (nodes) => 'несколько узлов объявляют один gpu_server: ' + nodes + ' — исполнитель не определён',
     vllmActive: 'Активный',
     vllmLastProfile: 'Последний профиль',
   },

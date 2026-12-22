@@ -19,6 +19,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -983,6 +984,28 @@ func (s *Server) handleNodeSettingsCheck(w http.ResponseWriter, r *http.Request)
 		}
 		out = append(out, nodeSettingsCheck{Node: nodeID, Level: rep.Result, Detail: rep.Detail})
 	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{"nodes": out})
+}
+
+// nodeGPUServer — подключённый узел и его gpu_server (hello).
+type nodeGPUServer struct {
+	Node      string `json:"node"`
+	GPUServer string `json:"gpu_server"`
+}
+
+// handleNodesGPUServers — GET /api/v1/nodes/gpu-servers (doctor,
+// ТЗ v0.3.68 3.2): подключённые узлы и их gpu_server — проверка «два узла с
+// одним gpu_server» выполняется на стороне координатора.
+func (s *Server) handleNodesGPUServers(w http.ResponseWriter, r *http.Request) {
+	out := make([]nodeGPUServer, 0)
+	for _, n := range s.hub.Nodes() {
+		if n.GpuServer == "" {
+			continue
+		}
+		out = append(out, nodeGPUServer{Node: n.ID(), GPUServer: n.GpuServer})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Node < out[j].Node })
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{"nodes": out})
 }

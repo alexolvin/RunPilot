@@ -56,6 +56,13 @@ func (s *Server) serverVllmStatus(w http.ResponseWriter, r *http.Request) {
 		modelState, modelStateAt, modelStateDetail = string(ms.Fact), ms.At, ms.Detail
 		modelNode = ms.Node
 	}
+	// v0.3.68 (ТЗ 3.2): узлы, объявляющие gpu_server=<имя>. Больше одного —
+	// дубль: предупреждение на странице сервера (в doctor — FAIL).
+	execNodes := s.hub.NodesWithGPUServer(name)
+	gpuNodes := make([]string, 0, len(execNodes))
+	for _, n := range execNodes {
+		gpuNodes = append(gpuNodes, n.ID())
+	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{
 		"server":            name,
@@ -70,6 +77,7 @@ func (s *Server) serverVllmStatus(w http.ResponseWriter, r *http.Request) {
 		"model_state_at":    modelStateAt,
 		"model_state_detail": modelStateDetail,
 		"model_node":        modelNode,
+		"gpu_server_nodes":  gpuNodes,
 	})
 }
 
@@ -225,15 +233,17 @@ func (s *Server) waitMachineUp(name string, ctx context.Context) bool {
 
 
 // dispatchVllm — команда KindVllmControl узлу сервера. Разрешение узла —
-// gpuNodeFor (телеметрия GPU-сервера, иначе HostIP апстрима): узел стоит на
-// машине GPU-сервера — тот же источник, что и для ограничения мощности.
+// hub.NodesWithGPUServer (ТЗ v0.3.68 3.2): подключённый узел, у которого gpu_server
+// равен имени сервера; подбор первого узла с тем же IP убран — на машине с
+// двумя узлами он выбирал не исполнителя. Узла нет — ошибка
+// «узел-исполнитель <имя> не подключён» (502 NODE_UNREACHABLE).
 // Таймаут: start/stop — перезагрузка модели (узел держит до 240 с),
 // status/autostop — быстрые.
 func (s *Server) dispatchVllm(ctx context.Context, c config.Server,
 	action, profile string, minutes int) (proto.Msg, error) {
-	nodeID, ok := s.gpuNodeFor(c)
-	if !ok {
-		return proto.Msg{}, fmt.Errorf("узел сервера %s не найден", c.Name)
+	nodes := s.hub.NodesWithGPUServer(c.Name)
+	if len(nodes) == 0 {
+		return proto.Msg{}, fmt.Errorf("узел-исполнитель %s не подключён", c.Name)
 	}
 	m := proto.New(proto.KindVllmControl)
 	m.VllmAction, m.VllmProfile, m.VllmMinutes = action, profile, minutes
@@ -241,5 +251,5 @@ func (s *Server) dispatchVllm(ctx context.Context, c config.Server,
 	if action == "status" || action == "autostop" {
 		d = vllmTimeoutShort
 	}
-	return s.dispatchToNodeTimeout(ctx, nodeID, m, d)
+	return s.dispatchToNodeTimeout(ctx, nodes[0].ID(), m, d)
 }

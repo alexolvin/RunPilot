@@ -18,14 +18,18 @@ import (
 )
 
 // vllmConfigFixture — config.yaml с дублем ключа qwen4-35b (как на проде).
+// Поле container нужно проверке факта (ТЗ 3.4): без него состояние модели —
+// UNKNOWN, и start/stop не подтвердились бы.
 const vllmConfigFixture = `defaults:
   image: vllm/vllm-openai:v0.30.0
   port: 8005
 profiles:
   qwen4-35b:
     model: /models/a
+    container: vllm-a
   qwen4-35b-u:
     model: /models/b
+    container: vllm-b
   qwen4-35b:
     model: /models/c
 `
@@ -184,10 +188,22 @@ func TestNodeVllmStartUnknownProfile(t *testing.T) {
 	}
 }
 
-// start известного профиля — вызов vllm start <профиль>, VLLM_OK.
+// start известного профиля — вызов vllm start <профиль> и проверка факта
+// (ТЗ v0.3.68 3.4): контейнер running, апстрим ещё не отвечает → LOADING →
+// VLLM_OK.
 func TestNodeVllmStartOK(t *testing.T) {
 	vllmTestEnv(t)
+	if err := os.WriteFile(filepath.Join(vllmStateDir, "default"),
+		[]byte("qwen4-35b-u\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	ex := &fakeExec{}
+	ex.respond = func(name string, args ...string) (string, error) {
+		if name == dockerBin {
+			return "vllm-b\trunning\n", nil
+		}
+		return "active model: model\n", nil
+	}
 	n := newTestNode(t, ex)
 	m := proto.New(proto.KindVllmControl)
 	m.CmdID, m.VllmAction, m.VllmProfile = "v4", "start", "qwen4-35b-u"
@@ -196,10 +212,36 @@ func TestNodeVllmStartOK(t *testing.T) {
 		t.Fatal(err)
 	}
 	if rep.Result != proto.ResVllmOK {
-		t.Fatalf("result = %s, хочу VLLM_OK", rep.Result)
+		t.Fatalf("result = %s, хочу VLLM_OK (detail = %q)", rep.Result, rep.Detail)
 	}
 	if !ex.callContains("/usr/local/bin/vllm", "start", "qwen4-35b-u") {
 		t.Fatalf("нет вызова vllm start qwen4-35b-u: %+v", ex.calls)
+	}
+	if !ex.callContains(dockerBin, "ps") {
+		t.Fatalf("нет проверки факта (docker ps): %+v", ex.calls)
+	}
+}
+
+// ТЗ v0.3.68 3.4: код 0 скрипта start не гарантия — контейнер не запущен
+// (факт UNLOADED): VLLM_FAILED, в Detail факт и ожидаемое состояние.
+func TestNodeVllmStartFactNotConfirmed(t *testing.T) {
+	vllmTestEnv(t)
+	if err := os.WriteFile(filepath.Join(vllmStateDir, "default"),
+		[]byte("qwen4-35b-u\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ex := &fakeExec{}
+	n := newTestNode(t, ex)
+	m := proto.New(proto.KindVllmControl)
+	m.CmdID, m.VllmAction, m.VllmProfile = "v16", "start", "qwen4-35b-u"
+	rep, err := n.Handle(context.Background(), m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Result != proto.ResVllmFailed ||
+		!strings.Contains(rep.Detail, "UNLOADED") ||
+		!strings.Contains(rep.Detail, "LOADING или LOADED") {
+		t.Fatalf("reply = %+v, хочу VLLM_FAILED + факт UNLOADED", rep)
 	}
 }
 
@@ -222,10 +264,21 @@ func TestNodeVllmStartFailed(t *testing.T) {
 	}
 }
 
-// stop — вызов vllm stop, VLLM_OK; ошибка — VLLM_FAILED.
+// stop — вызов vllm stop и проверка факта (ТЗ v0.3.68 3.4): контейнеров нет
+// → UNLOADED → VLLM_OK; ошибка скрипта — VLLM_FAILED.
 func TestNodeVllmStop(t *testing.T) {
 	vllmTestEnv(t)
+	if err := os.WriteFile(filepath.Join(vllmStateDir, "default"),
+		[]byte("qwen4-35b\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	ex := &fakeExec{}
+	ex.respond = func(name string, args ...string) (string, error) {
+		if name == dockerBin {
+			return "", nil // контейнеров нет — модель выгружена
+		}
+		return "vLLM остановлен, порт освобождён\n", nil
+	}
 	n := newTestNode(t, ex)
 	m := proto.New(proto.KindVllmControl)
 	m.CmdID, m.VllmAction = "v6", "stop"
@@ -234,10 +287,13 @@ func TestNodeVllmStop(t *testing.T) {
 		t.Fatal(err)
 	}
 	if rep.Result != proto.ResVllmOK {
-		t.Fatalf("result = %s, хочу VLLM_OK", rep.Result)
+		t.Fatalf("result = %s, хочу VLLM_OK (detail = %q)", rep.Result, rep.Detail)
 	}
 	if !ex.callContains("/usr/local/bin/vllm", "stop") {
 		t.Fatalf("нет вызова vllm stop: %+v", ex.calls)
+	}
+	if !ex.callContains(dockerBin, "ps") {
+		t.Fatalf("нет проверки факта (docker ps): %+v", ex.calls)
 	}
 	ex2 := &fakeExec{}
 	ex2.respond = func(name string, args ...string) (string, error) {
@@ -251,6 +307,33 @@ func TestNodeVllmStop(t *testing.T) {
 	}
 	if rep.Result != proto.ResVllmFailed || !strings.Contains(rep.Detail, "no container") {
 		t.Fatalf("reply = %+v, хочу VLLM_FAILED + Detail", rep)
+	}
+}
+
+// ТЗ v0.3.68 3.4: stop с кодом 0, но контейнер активного профиля ещё
+// работает (факт LOADING): VLLM_FAILED, Detail содержит факт.
+func TestNodeVllmStopFactNotConfirmed(t *testing.T) {
+	vllmTestEnv(t)
+	if err := os.WriteFile(filepath.Join(vllmStateDir, "default"),
+		[]byte("qwen4-35b\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ex := &fakeExec{}
+	ex.respond = func(name string, args ...string) (string, error) {
+		if name == dockerBin {
+			return "vllm-a\trunning\n", nil
+		}
+		return "", nil
+	}
+	n := newTestNode(t, ex)
+	m := proto.New(proto.KindVllmControl)
+	m.CmdID, m.VllmAction = "v17", "stop"
+	rep, err := n.Handle(context.Background(), m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Result != proto.ResVllmFailed || !strings.Contains(rep.Detail, "LOADING") {
+		t.Fatalf("reply = %+v, хочу VLLM_FAILED + факт LOADING", rep)
 	}
 }
 

@@ -9,6 +9,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"sort"
 	"sync"
 	"time"
 
@@ -70,6 +71,10 @@ type NodeInfo struct {
 	Sockets     []string
 	// TestDirs — разрешённые каталоги тестовых сессий узла (hello).
 	TestDirs    []string
+	// GpuServer — gpu_server узла (hello, node.gpu_server): имя GPU-сервера,
+	// который узел обслуживает. По нему координатор выбирает узла-исполнителя
+	// vllm-команд сервера (ТЗ v0.3.68 3.2).
+	GpuServer   string
 	Conn        NodeConn
 }
 
@@ -80,6 +85,22 @@ func (n *NodeInfo) ID() string {
 		return n.Host
 	}
 	return n.Host + ":" + n.OsUser
+}
+
+// NodesWithGPUServer — подключённые узлы, у которых gpu_server равен name,
+// по возрастанию nodeID (детерминизм выбора). Основа маршрутизации vllm-
+// команд и обнаружения дублей gpu_server (ТЗ v0.3.68 3.2).
+func (h *Hub) NodesWithGPUServer(name string) []*NodeInfo {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var out []*NodeInfo
+	for _, n := range h.nodes {
+		if n.GpuServer == name {
+			out = append(out, n)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID() < out[j].ID() })
+	return out
 }
 
 // GPUInfo — телеметрия GPU от узла (раздел 10 ТЗ): карты сервера

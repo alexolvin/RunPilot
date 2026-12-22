@@ -2,16 +2,20 @@
 set -euo pipefail
 export PYTHONUTF8="${PYTHONUTF8:-1}"
 
-CONFIG=/opt/vllm/config.yaml
-STATE=/opt/vllm/state
+# Пути и порт — env-переменные для песочных тестов (deploy/vllm.sandbox-test.sh);
+# на машине по умолчанию — рабочие пути vLLM.
+CONFIG="${VLLM_CONFIG:-/opt/vllm/config.yaml}"
+STATE="${VLLM_STATE:-/opt/vllm/state}"
+# VLLM_PORT — порт vLLM (апстрим gate; defaults.port в config.yaml).
+VLLM_PORT="${VLLM_PORT:-8005}"
 ACTIVE_COMPOSE="$STATE/active-compose.yml"
 COMPOSE_PROJECT="vllm-active"
 mkdir -p "$STATE"
 
 force_cleanup() {
-  echo "Очистка порта 8005 и контейнеров..."
+  echo "Очистка порта $VLLM_PORT и контейнеров..."
   local names cfg_names
-  names=$(docker ps -aq --filter "publish=8005" 2>/dev/null || true)
+  names=$(docker ps -aq --filter "publish=$VLLM_PORT" 2>/dev/null || true)
   if [[ -n "$names" ]]; then
     docker stop $names 2>/dev/null || true
     docker rm $names 2>/dev/null || true
@@ -33,13 +37,25 @@ PY
   docker stop $all_known 2>/dev/null || true
   docker rm $all_known 2>/dev/null || true
 
-  fuser -k 8005/tcp 2>/dev/null || true
+  fuser -k "$VLLM_PORT"/tcp 2>/dev/null || true
   sleep 1
   # ss в PATH агента узла RunPilot нет (/usr/sbin) — проверка через /dev/tcp.
-  if (exec 3<>"/dev/tcp/127.0.0.1/8005") 2>/dev/null; then
-    echo "Предупреждение: порт 8005 всё ещё занят"
+  if (exec 3<>"/dev/tcp/127.0.0.1/$VLLM_PORT") 2>/dev/null; then
+    echo "Предупреждение: порт $VLLM_PORT всё ещё занят"
   else
-    echo "Порт 8005 свободен"
+    echo "Порт $VLLM_PORT свободен"
+  fi
+}
+
+# require_docker — проверка доступа к docker перед start/stop/status
+# (ТЗ v0.3.68 3.3). Без доступа — ненулевой код и текст ошибки docker:
+# раньше `|| true` внутри команд глотал отказ, и «vllm stop» выходил с кодом 0,
+# не трогая контейнер (V6).
+require_docker() {
+  local err
+  if ! err="$(docker info 2>&1 >/dev/null)"; then
+    echo "docker недоступен: ${err:-docker не выдал текст ошибки}" >&2
+    exit 1
   fi
 }
 
@@ -93,13 +109,18 @@ PY
     ;;
 
   start)
+    require_docker
     profile="${1:-}"
     if [[ -z "$profile" ]]; then
       profile=$(cat "$STATE/default" 2>/dev/null || true)
       [[ -z "$profile" ]] && { echo "Нет дефолтного профиля"; exit 1; }
     fi
 
-    eval "$(python3 - "$CONFIG" "$profile" "$ACTIVE_COMPOSE" <<'PY'
+    # ТЗ v0.3.68 3.3: start сначала готовит compose — при ошибке подготовки
+    # (в т.ч. падении python) скрипт выходит ДО записи state/default и
+    # state/internal_model: работающая модель не останавливается, состояние
+    # не меняется.
+    PREP="$(python3 - "$CONFIG" "$profile" "$ACTIVE_COMPOSE" <<'PY'
 import json
 import os
 import re
@@ -342,6 +363,7 @@ print("QUANT=" + shlex.quote(str(quant_override or "")))
 print("SERVED_MODEL=" + shlex.quote(str(served_model)))
 PY
 )"
+    eval "$PREP"
 
     echo "$profile" > "$STATE/default"
     if [[ -n "${SERVED_MODEL:-}" ]]; then
@@ -352,7 +374,7 @@ PY
     echo "Запуск: $profile (model=$MODEL_PATH, util=$UTIL, spec=${SPEC:-off}, quant=${QUANT:-auto})"
 
     export MODEL_DIR="$MODEL_DIR_HOST"
-    export PORT=8005
+    export PORT="$VLLM_PORT"
     export BIND_HOST=127.0.0.1
     export GPU_MEMORY_UTILIZATION="$UTIL"
     export ESTATE_CONTAINER="$CONTAINER"
@@ -374,7 +396,31 @@ PY
     ;;
 
   stop)
+    require_docker
     force_cleanup
+    # Проверка факта (ТЗ v0.3.68 3.3): stop успешен только если контейнер
+    # активного профиля остановлен и порт апстрима свободен.
+    stop_profile=$(cat "$STATE/default" 2>/dev/null || true)
+    if [[ -n "$stop_profile" ]]; then
+      stop_container=$(python3 - "$CONFIG" "$stop_profile" <<'PY' 2>/dev/null || true
+import sys, yaml
+with open(sys.argv[1], encoding="utf-8") as f:
+    c = yaml.safe_load(f) or {}
+p = (c.get("profiles") or {}).get(sys.argv[2]) or {}
+srv = (c.get("server") or {}).get("name") or ""
+print(p.get("container") or sys.argv[2] or srv)
+PY
+)
+      if [[ -n "$stop_container" ]] \
+        && [[ "$(docker inspect -f '{{.State.Running}}' "$stop_container" 2>/dev/null || true)" == "true" ]]; then
+        echo "stop: контейнер $stop_container ещё работает" >&2
+        exit 1
+      fi
+    fi
+    if (exec 3<>"/dev/tcp/127.0.0.1/$VLLM_PORT") 2>/dev/null; then
+      echo "stop: порт $VLLM_PORT ещё занят" >&2
+      exit 1
+    fi
     echo "vLLM остановлен, порт освобождён"
     ;;
 
@@ -430,6 +476,7 @@ PY
     ;;
 
   status)
+    require_docker
     running=$(docker ps --filter name=vllm --format '{{.Names}}' 2>/dev/null || true)
     if [[ -n "$running" ]]; then
       echo "container: running"
@@ -440,10 +487,10 @@ PY
     systemctl is-active --quiet vllm-gate && echo "gate: active" || echo "gate: inactive"
     [[ -f $STATE/default ]] && echo "profile: $(cat "$STATE/default")"
     # ss в PATH агента узла RunPilot нет (/usr/sbin) — проверка через /dev/tcp.
-    if (exec 3<>"/dev/tcp/127.0.0.1/8005") 2>/dev/null; then
-      echo "port 8005: busy"
+    if (exec 3<>"/dev/tcp/127.0.0.1/$VLLM_PORT") 2>/dev/null; then
+      echo "port $VLLM_PORT: busy"
     else
-      echo "port 8005: free"
+      echo "port $VLLM_PORT: free"
     fi
     ;;
 

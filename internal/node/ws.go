@@ -347,6 +347,9 @@ func (w *WSClient) hello(ctx context.Context, conn *websocket.Conn) error {
 	m.OS = OS()
 	m.Sockets = w.node.AllSockets()
 	m.TestDirs = w.node.cfg.Node.Tests.AllowedDirs
+	// v0.3.68 (ТЗ 3.2): gpu_server узла — координатор выбирает по нему узла-
+	// исполнителя vllm-команд сервера; у узла без gpu_server поле пустое.
+	m.GpuServer = w.node.cfg.Node.GPUServer
 	// proto 2: возможности узла (15.5). tmux-узел: spawn/paste/pty/update/
 	// agent_run; external — концепт шлюза, не узла.
 	m.Features = []string{"spawn", "paste", "pty", "update", "agent_run"}

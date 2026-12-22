@@ -23,6 +23,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"runpilot/internal/model"
 	"runpilot/internal/proto"
 )
 
@@ -245,8 +246,36 @@ func (n *Node) vllmAutostopState(cctx context.Context) (int, string) {
 	return minutes, service
 }
 
+// vllmFactCheck — исход start/stop определяется фактом, а не кодом скрипта
+// (ТЗ v0.3.68 3.4): скрипт может выйти с кодом 0, не тронув контейнер (V6 —
+// «vllm stop без доступа к docker» завершался нулём). stop — факт обязан
+// быть UNLOADED, start — LOADING или LOADED; иначе VLLM_FAILED, а факт и его
+// пояснение уходят в Detail (на страницу сервера).
+func (n *Node) vllmFactCheck(ctx context.Context, action string) *Reply {
+	fact, detail := n.vllmModelFact(ctx)
+	ok := false
+	wanted := "UNLOADED"
+	switch action {
+	case "stop":
+		ok = fact == model.ModelUnloaded
+	case "start":
+		wanted = "LOADING или LOADED"
+		ok = fact == model.ModelLoading || fact == model.ModelLoaded
+	}
+	if ok {
+		return &Reply{Result: proto.ResVllmOK}
+	}
+	rep := &Reply{Result: proto.ResVllmFailed,
+		Detail: "факт: " + string(fact) + " (ожидалось " + wanted + ")"}
+	if detail != "" {
+		rep.Detail += " — " + detail
+	}
+	return rep
+}
+
 // vllmStart — запустить профиль скрипта (профиль сверяется с config.yaml
-// узла: неизвестный — отказ, вызова скрипта нет).
+// узла: неизвестный — отказ, вызова скрипта нет). VLLM_OK — только после
+// проверки факта: контейнер активного профиля запущен (LOADING/LOADED).
 func (n *Node) vllmStart(ctx context.Context, profile string) (*Reply, error) {
 	profiles, err := vllmProfiles()
 	if err != nil {
@@ -269,10 +298,13 @@ func (n *Node) vllmStart(ctx context.Context, profile string) (*Reply, error) {
 	if err != nil {
 		return &Reply{Result: proto.ResVllmFailed, Detail: execDetail(out, err)}, nil
 	}
-	return &Reply{Result: proto.ResVllmOK}, nil
+	return n.vllmFactCheck(ctx, "start"), nil
 }
 
-// vllmStop — остановить vLLM и освободить порт скриптом stop.
+// vllmStop — остановить vLLM и освободить порт скриптом stop. VLLM_OK —
+// только после проверки факта: контейнер активного профиля не работает
+// (UNLOADED); скрипт сам проверяет это же (ТЗ 3.3), узел перепроверяет
+// независимо — код 0 ничего не гарантирует.
 func (n *Node) vllmStop(ctx context.Context) (*Reply, error) {
 	cctx, cancel := context.WithTimeout(ctx, vllmTimeoutLong)
 	defer cancel()
@@ -280,7 +312,7 @@ func (n *Node) vllmStop(ctx context.Context) (*Reply, error) {
 	if err != nil {
 		return &Reply{Result: proto.ResVllmFailed, Detail: execDetail(out, err)}, nil
 	}
-	return &Reply{Result: proto.ResVllmOK}, nil
+	return n.vllmFactCheck(ctx, "stop"), nil
 }
 
 // vllmAutostop — автовыключение машины при простое (минуты; 0 — выключить).

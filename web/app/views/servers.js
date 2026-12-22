@@ -225,6 +225,11 @@ function VllmSection({ name, state }) {
   const active = (st && st.active) || '';
   const modelNode = (st && st.model_node) || '';
   const modelDetail = (st && st.model_state_detail) || '';
+  // v0.3.68 (ТЗ 3.2): узлы, объявляющие gpu_server=<имя>; больше одного —
+  // дубль: предупреждение под строкой «Исполнитель» (в doctor — FAIL).
+  const dupNodes = st && Array.isArray(st.gpu_server_nodes) && st.gpu_server_nodes.length > 1
+    ? st.gpu_server_nodes.join(', ')
+    : '';
   const switching = profile !== '' && active !== '' && profile !== active;
   const modelOff = state === 'MODEL_OFF';
   const primaryLabel = modelOff
@@ -283,6 +288,9 @@ function VllmSection({ name, state }) {
                       ? (modelDetail || T.units.none)
                       : T.servers.vllmExecutorDockerOk}`
                   : T.units.none}
+                ${dupNodes
+                  ? html`<div class="field-err">${T.servers.vllmExecutorDup(dupNodes)}</div>`
+                  : null}
               </dd></div>
             </div>
             <div class="sc-dl-group">

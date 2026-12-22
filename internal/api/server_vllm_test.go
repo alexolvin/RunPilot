@@ -47,6 +47,14 @@ type fakeVllmNode struct {
 
 func dialFakeVllmNode(t *testing.T, ts *httptest.Server) *fakeVllmNode {
 	t.Helper()
+	return dialFakeVllmNodeAs(t, ts, "h1", "srv-vl")
+}
+
+// dialFakeVllmNodeAs — узел на WS с указанными host и gpu_server (hello):
+// дубли gpu_server и выбор исполнителя (ТЗ v0.3.68 3.2). gpuServer "" —
+// узел gpu_server не объявляет.
+func dialFakeVllmNodeAs(t *testing.T, ts *httptest.Server, host, gpuServer string) *fakeVllmNode {
+	t.Helper()
 	dialer := websocket.Dialer{}
 	conn, _, err := dialer.Dial(wsURL(ts.URL), nil)
 	if err != nil {
@@ -55,7 +63,8 @@ func dialFakeVllmNode(t *testing.T, ts *httptest.Server) *fakeVllmNode {
 	t.Cleanup(func() { conn.Close() })
 	f := &fakeVllmNode{t: t, conn: conn, got: make(chan proto.Msg, 8)}
 	hello := proto.New(proto.KindHello)
-	hello.Host, hello.HostIP = "h1", "127.0.0.1"
+	hello.Host, hello.HostIP = host, "127.0.0.1"
+	hello.GpuServer = gpuServer
 	f.wmu.Lock()
 	err = conn.WriteJSON(hello)
 	f.wmu.Unlock()
@@ -762,4 +771,94 @@ func TestModelFactNotify(t *testing.T) {
 	f.sendModelFact(string(model.ModelUnloaded), "")
 	waitFact("UNLOADED")
 	noMore()
+}
+
+// waitGPUServers — GET /api/v1/nodes/gpu-servers: ждёт появления want
+// записей (регистрация узлов асинхронна) и возвращает список.
+func waitGPUServers(t *testing.T, ts *httptest.Server, want int) []map[string]any {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		var out struct {
+			Nodes []map[string]any `json:"nodes"`
+		}
+		getJSON(t, ts.URL+"/api/v1/nodes/gpu-servers", &out)
+		if len(out.Nodes) == want {
+			return out.Nodes
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("gpu-servers: %v, хочу %d записей", out.Nodes, want)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// ТЗ v0.3.68 3.2: узел подключён, но gpu_server не объявляет — исполнитель
+// не определён: 502 NODE_UNREACHABLE с текстом «узел-исполнитель <имя> не
+// подключён».
+func TestServerVllmExecutorNotDeclared(t *testing.T) {
+	ts, _, hub := testServer(t)
+	hub.SetGPU("srv-vl", "h1", []proto.GPUCard{{Index: 0, PowerW: 10}})
+	dialFakeVllmNodeAs(t, ts, "h1", "")
+	if code, m := doJSON(t, http.MethodPost, ts.URL+"/api/v1/servers",
+		map[string]any{"name": "srv-vl"}); code != http.StatusCreated {
+		t.Fatalf("POST /servers = %d %v, хочу 201", code, m)
+	}
+	code, m := doJSON(t, http.MethodPost, ts.URL+"/api/v1/servers/srv-vl/vllm",
+		map[string]any{"action": "stop"})
+	if code != http.StatusBadGateway {
+		t.Fatalf("код = %d %v, хочу 502", code, m)
+	}
+	if m["code"] != "NODE_UNREACHABLE" {
+		t.Fatalf("код ошибки = %v, хочу NODE_UNREACHABLE", m["code"])
+	}
+	if !strings.Contains(m["detail"], "узел-исполнитель srv-vl не подключён") {
+		t.Fatalf("detail = %q", m["detail"])
+	}
+}
+
+// ТЗ v0.3.68 3.2: два узла с одним gpu_server — исполнитель детерминирован
+// (сортировка по ID, диспатч nodes[0]); второй узел команду не получает.
+// status отдаёт gpu_server_nodes — источник предупреждения веба.
+func TestServerVllmDuplicateExecutorDeterministic(t *testing.T) {
+	ts, _, hub := testServer(t)
+	hub.SetGPU("srv-vl", "h1", []proto.GPUCard{{Index: 0, PowerW: 10}})
+	f2 := dialFakeVllmNodeAs(t, ts, "h2", "srv-vl")
+	f1 := dialFakeVllmNodeAs(t, ts, "h1", "srv-vl")
+	waitGPUServers(t, ts, 2)
+	if code, m := doJSON(t, http.MethodPost, ts.URL+"/api/v1/servers",
+		map[string]any{"name": "srv-vl"}); code != http.StatusCreated {
+		t.Fatalf("POST /servers = %d %v, хочу 201", code, m)
+	}
+	var out map[string]any
+	getJSON(t, ts.URL+"/api/v1/servers/srv-vl/vllm", &out)
+	// Диспатч ушёл узлу с меньшим ID (h1): команда получена; h2 — тишина.
+	f1.wait(t)
+	select {
+	case extra := <-f2.got:
+		t.Fatalf("второй узел получил команду %v — выбор недетерминирован", extra.Type)
+	case <-time.After(300 * time.Millisecond):
+	}
+	nodes, _ := out["gpu_server_nodes"].([]any)
+	if len(nodes) != 2 {
+		t.Fatalf("gpu_server_nodes = %v, хочу 2 узла", out["gpu_server_nodes"])
+	}
+	first, _ := nodes[0].(string)
+	if first != "h1" {
+		t.Fatalf("gpu_server_nodes[0] = %q, хочу h1", first)
+	}
+}
+
+// GET /api/v1/nodes/gpu-servers — только узлы с gpu_server, сортировка по
+// имени узла (doctor FAIL при дублях опирается на детерминированный список).
+func TestNodesGPUServersEndpoint(t *testing.T) {
+	ts, _, _ := testServer(t)
+	dialFakeVllmNodeAs(t, ts, "h2", "srv-b")
+	dialFakeVllmNodeAs(t, ts, "h1", "srv-a")
+	dialFakeVllmNodeAs(t, ts, "h3", "")
+	nodes := waitGPUServers(t, ts, 2)
+	if nodes[0]["node"] != "h1" || nodes[0]["gpu_server"] != "srv-a" ||
+		nodes[1]["node"] != "h2" || nodes[1]["gpu_server"] != "srv-b" {
+		t.Fatalf("список = %v, хочу h1/srv-a и h2/srv-b", nodes)
+	}
 }

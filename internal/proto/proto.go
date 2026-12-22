@@ -225,6 +225,10 @@ type Msg struct {
 	// TestDirs — разрешённые каталоги тестовых сессий (node.tests.allowed_dirs)
 	// для проверки координатором (до диспатча).
 	TestDirs []string `json:"test_dirs,omitempty"`
+	// GpuServer — gpu_server узла (node.gpu_server): имя GPU-сервера, который
+	// обслуживает узел. Координатор выбирает по нему узла-исполнителя vllm-
+	// команд сервера (ТЗ v0.3.68 3.2). Узлы без gpu_server поле не шлют.
+	GpuServer string `json:"gpu_server,omitempty"`
 
 	// panes
 	Panes []Pane `json:"panes,omitempty"`

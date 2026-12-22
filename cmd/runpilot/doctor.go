@@ -89,7 +89,25 @@ func newDoctorCmd() *cobra.Command {
 				}
 				return out, nil
 			}
-			results := doctor.Run(&doctor.Context{Cfg: cfg, CfgPath: resolvedPath, NodeVersion: versionInfo.Version, Cmdline: cmdline, ExecRoots: execRoots, NodeSettingsCheck: nodeSettingsCheck}, checks)
+			// ТЗ v0.3.68 3.2: список подключённых узлов и их gpu_server —
+			// проверка «два узла с одним gpu_server» (FAIL).
+			nodeGPUServersCheck := func() ([]doctor.NodeGPUServerInfo, error) {
+				var resp struct {
+					Nodes []struct {
+						Node      string `json:"node"`
+						GPUServer string `json:"gpu_server"`
+					} `json:"nodes"`
+				}
+				if _, err := apiClient.Do("GET", "/api/v1/nodes/gpu-servers", nil, &resp); err != nil {
+					return nil, err
+				}
+				out := make([]doctor.NodeGPUServerInfo, 0, len(resp.Nodes))
+				for _, n := range resp.Nodes {
+					out = append(out, doctor.NodeGPUServerInfo{Node: n.Node, GPUServer: n.GPUServer})
+				}
+				return out, nil
+			}
+			results := doctor.Run(&doctor.Context{Cfg: cfg, CfgPath: resolvedPath, NodeVersion: versionInfo.Version, Cmdline: cmdline, ExecRoots: execRoots, NodeSettingsCheck: nodeSettingsCheck, NodeGPUServers: nodeGPUServersCheck}, checks)
 			for _, r := range results {
 				fmt.Println(r)
 			}
