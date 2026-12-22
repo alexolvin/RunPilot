@@ -13,6 +13,7 @@ package notify
 import (
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -93,6 +94,23 @@ func (r *renderer) serverOccupancy() string {
 	return strings.Join(parts, ", ")
 }
 
+// nodeSessions — имена сессий узла через запятую (v0.3.68, ТЗ 1.2:
+// уведомление об offline-узле — со списком имён). Пусто, если сессий нет.
+func (r *renderer) nodeSessions(node string) string {
+	recs, err := r.st.ListSessions(false)
+	if err != nil {
+		return ""
+	}
+	var names []string
+	for _, rec := range recs {
+		if rec.NodeID() == node {
+			names = append(names, rec.Name)
+		}
+	}
+	sort.Strings(names)
+	return strings.Join(names, ", ")
+}
+
 // openURL — страница в вебе для вида/сущности (кнопка «Открыть»).
 func (r *renderer) openURL(c *msgCtx) string {
 	if r.publicURL == "" {
@@ -153,6 +171,11 @@ func (r *renderer) render(c *msgCtx) (text, summary, open string, ok bool) {
 		summary = fmt.Sprintf("сервер %s спит", c.server)
 	case "NODE_OFFLINE":
 		text = fmt.Sprintf("Узел %s оффлайн.", c.node)
+		// v0.3.68 (ТЗ 1.2): уведомление об offline-узле — одно на узел
+		// со списком имён его сессий (не по одному на сессию).
+		if names := r.nodeSessions(c.node); names != "" {
+			text += " Сессии: " + names + "."
+		}
 		summary = fmt.Sprintf("узел %s оффлайн", c.node)
 	case "SERVER_DOWN":
 		text = fmt.Sprintf("Сервер %s DOWN.", c.server)

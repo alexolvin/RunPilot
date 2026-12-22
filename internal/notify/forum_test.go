@@ -485,6 +485,77 @@ func TestForum_ReloadNoRestart(t *testing.T) {
 	}
 }
 
+// TestForum_NodeOfflineSessionList — v0.3.68 (ТЗ 1.2): уведомление об
+// offline-узле — ОДНО на узел со списком имён его сессий (не по одному на
+// сессию); при возврате узла это же сообщение обновляется (правка
+// «✔ решено через N мин»).
+func TestForum_NodeOfflineSessionList(t *testing.T) {
+	t0 := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	f, tg, vclk := newTestForum(t, func(tc *config.Telegram) {
+		tc.Token = "test-token"
+		tc.Kinds = []string{"NODE_OFFLINE"}
+		tc.Targets = []config.Target{{Name: "A", ChatID: -1001, ThreadID: 1}}
+	}, t0)
+	ctx := context.Background()
+	for _, s := range []struct{ sid, name string }{
+		{"01AB3DEF7K2M", "OlvinLab"}, {"02CD4EFG8L3N", "PartyPad"},
+	} {
+		if err := f.st.CreateSession(store.SessionRecord{
+			SID: s.sid, Name: s.name, Host: "n1", OsUser: "nodeuser",
+			State: model.SessionIdle,
+		}); err != nil {
+			t.Fatalf("session: %v", err)
+		}
+	}
+	// Узел оффлайн: одно сообщение со списком имён обеих сессий.
+	_ = f.st.EventRecord(model.Event{TS: vclk.Now(), Kind: model.KindNodeState,
+		Payload: []byte(`{"state":"DOWN","host":"n1:nodeuser"}`)})
+	pollUntil(t, "сообщение об offline-узле", func() bool {
+		f.tickEvents(ctx)
+		return countByChat(tg, "sendMessage", -1001) >= 1
+	})
+	if n := countByChat(tg, "sendMessage", -1001); n != 1 {
+		t.Fatalf("sendMessage=%d, хочу 1 (одно на узел, не по одному на сессию)", n)
+	}
+	var text string
+	for _, c := range tg.callsCopy() {
+		if c.method == "sendMessage" {
+			text, _ = c.body["text"].(string)
+		}
+	}
+	if !strings.Contains(text, "OlvinLab") || !strings.Contains(text, "PartyPad") {
+		t.Fatalf("текст без списка имён сессий узла: %q", text)
+	}
+	// Повторный тик: сообщение не дублируется (условие держится).
+	f.tickEvents(ctx)
+	if n := countByChat(tg, "sendMessage", -1001); n != 1 {
+		t.Fatalf("sendMessage после повтора=%d, хочу 1", n)
+	}
+
+	// Возврат узла: то же сообщение обновляется правкой «✔ решено».
+	_ = f.st.EventRecord(model.Event{TS: vclk.Now(), Kind: model.KindNodeState,
+		Payload: []byte(`{"state":"UP","host":"n1:nodeuser"}`)})
+	pollUntil(t, "правка при возврате узла", func() bool {
+		f.tickEvents(ctx)
+		return countByChat(tg, "editMessageText", -1001) >= 1
+	})
+	var editID int
+	var editText string
+	for _, c := range tg.callsCopy() {
+		if c.method == "editMessageText" {
+			v, _ := c.body["message_id"].(float64)
+			editID = int(v)
+			editText, _ = c.body["text"].(string)
+		}
+	}
+	if editID == 0 {
+		t.Fatalf("правка без message_id исходного сообщения")
+	}
+	if !strings.Contains(editText, "✔ решено") {
+		t.Fatalf("текст правки: %q, хочу «✔ решено…»", editText)
+	}
+}
+
 func countByChat(tg *fakeTG, method string, chatID int64) int {
 	n := 0
 	for _, c := range tg.callsCopy() {

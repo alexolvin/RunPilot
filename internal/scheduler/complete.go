@@ -2,6 +2,8 @@ package scheduler
 
 import (
 	"net/http"
+	"sort"
+	"strings"
 	"time"
 
 	"runpilot/internal/model"
@@ -338,8 +340,8 @@ func (s *Scheduler) serverDownLocked(server string, now time.Time) {
 }
 
 // tickNodeLost — узел отключился без трафика: ≥ node_lost_release_sec все
-// его сессии (IDLE/QUEUED/DISPATCHING/RUNNING/DETACHED) → HOLD(NODE_LOST),
-// аренды RUNNING снимаются.
+// его сессии (IDLE/QUEUED/DISPATCHING/RUNNING/DETACHED) → HOLD(NODE_LOST).
+// Аренды снимаются и у RUNNING, и у DISPATCHING (v0.3.68, ТЗ 1.2).
 //
 // v0.3.68 (1.1): стадия GONE по таймауту удалена — инвариант: сессия
 // переходит в GONE только когда её закрыл владелец или узел успешно
@@ -352,6 +354,7 @@ func (s *Scheduler) tickNodeLost(now time.Time) {
 		if now.Sub(down) < s.nodeLostRelease() {
 			continue
 		}
+		var names []string
 		for _, sess := range sessions {
 			if sess.NodeID() != host || sess.State == model.SessionGone {
 				continue
@@ -360,13 +363,27 @@ func (s *Scheduler) tickNodeLost(now time.Time) {
 				continue // запросы в полёте: узел ещё отвечает
 			}
 			if sess.State == model.SessionHold {
-				continue // уже в HOLD (от предыдущего тика) — не дублируем
+				continue // уже в HOLD (другая причина или предыдущий тик) — не дублируем
 			}
-			if sess.State == model.SessionRunning {
+			if sess.State == model.SessionRunning || sess.State == model.SessionDispatching {
 				s.releaseLeaseLocked(sess.SID, model.ReleaseNodeLost, now)
 			}
+			// ТЗ 1.2: прежнее состояние — в БД; переживает рестарт
+			// координатора, при возврате узла сессия возвращается по нему
+			// (ТЗ 1.3). Пишется до перехода — sessionEvent меняет state.
+			if err := s.st.SetSessionNodeLostPrev(sess.SID, string(sess.State)); err != nil {
+				s.log.Error("scheduler: node_lost_prev_state", "sid", sess.SID, "err", err)
+			}
 			s.sessionEvent(sess, model.EvNodeLost, model.HoldNodeLost)
-			s.notifyf("runpilot: %s: узел %s не отвечает (NODE_LOST)", sess.Name, host)
+			names = append(names, sess.Name)
+		}
+		// ТЗ 1.2: уведомление ОДНО на узел со списком имён, а не по
+		// одному на сессию. При возврате узла сообщение обновляется
+		// (Forum: NODE_OFFLINE → resolve по UP-событию).
+		if len(names) > 0 {
+			sort.Strings(names)
+			s.notifyf("runpilot: узел %s не отвечает (NODE_LOST): %s",
+				host, strings.Join(names, ", "))
 		}
 	}
 }

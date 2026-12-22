@@ -71,6 +71,10 @@ type SessionRecord struct {
 	// сессии, проверяемое по model_aliases серверов на создании/pin и
 	// рендеримое в env кодера. Пусто = глобальный алиас.
 	Model string
+	// NodeLostPrevState — состояние сессии до обрыва узла (v0.3.68, ТЗ
+	// 1.2): при переходе в HOLD(NODE_LOST) переживает рестарт
+	// координатора; пусто = не сохранялось (до миграции 035).
+	NodeLostPrevState string
 }
 
 const sessionCols = `sid, name, host, os_user, host_ip, tmux_session, window, pane_id,
@@ -78,7 +82,7 @@ profile, agent_version, kind, state, state_changed_at, hold_reason, class,
 priority, constraint_kind, constraint_server, auto_enqueue, last_server,
 last_turn_end, last_migrated_from, attempts, created_at, launch_command,
 exec_pid, exec_starttime, exec_pgid, qwen_session_id, orch_url, relay_enabled,
-model`
+model, node_lost_prev_state`
 
 // NodeID — идентичность узла сессии: host:os_user (ТЗ «запуск сессий на
 // узле выбранного пользователя»). Пустой os_user (старые записи) → host.
@@ -99,7 +103,8 @@ func scanSession(row interface{ Scan(...any) error }) (SessionRecord, error) {
 		&hold, &class, &r.Priority, &ckind, &r.ConstraintServer, &auto,
 		&r.LastServer, &turnEnd, &r.LastMigratedFrom, &r.Attempts, &created,
 		&r.LaunchCommand, &r.ExecPID, &r.ExecStarttime, &r.ExecPGID,
-		&r.QwenSessionID, &r.OrchURL, &relayEnabled, &r.Model)
+		&r.QwenSessionID, &r.OrchURL, &relayEnabled, &r.Model,
+		&r.NodeLostPrevState)
 	if err == nil {
 		r.Class = model.QueueClass(class)
 	}
@@ -134,8 +139,8 @@ func (s *Store) CreateSession(r SessionRecord) error {
 			class, priority, constraint_kind, constraint_server, auto_enqueue, last_server,
 			last_turn_end, last_migrated_from, attempts, created_at,
 			launch_command, exec_pid, exec_starttime, exec_pgid, qwen_session_id,
-			orch_url, relay_enabled, model
-		) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			orch_url, relay_enabled, model, node_lost_prev_state
+		) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			r.SID, r.Name, r.Host, r.OsUser, r.HostIP, r.TmuxSession, r.Window,
 			r.PaneID, r.Profile, r.AgentVersion, r.Kind, r.State,
 			ts(r.StateChangedAt), r.HoldReason, int(r.Class), r.Priority,
@@ -143,7 +148,7 @@ func (s *Store) CreateSession(r SessionRecord) error {
 			r.LastServer, ts(r.LastTurnEnd), r.LastMigratedFrom, r.Attempts,
 			ts(r.CreatedAt), r.LaunchCommand, r.ExecPID, r.ExecStarttime,
 			r.ExecPGID, r.QwenSessionID, r.OrchURL, boolInt(r.RelayEnabled),
-			r.Model)
+			r.Model, r.NodeLostPrevState)
 		return err
 	})
 }
@@ -179,6 +184,20 @@ func (s *Store) SetSessionOrchLink(sid, orchURL string, enabled bool) error {
 			return err
 		}
 		return nil
+	})
+}
+
+// SetSessionNodeLostPrev — прежнее состояние сессии при обрыве узла
+// (v0.3.68, ТЗ 1.2): пишется при переходе в HOLD(NODE_LOST) и переживает
+// рестарт координатора; очищается ("" ) при возврате узла (ТЗ 1.3).
+func (s *Store) SetSessionNodeLostPrev(sid, state string) error {
+	return s.DoWrite(func(tx *sql.Tx) error {
+		res, err := tx.Exec(`UPDATE session SET node_lost_prev_state = ? WHERE sid = ?`,
+			state, sid)
+		if err != nil {
+			return err
+		}
+		return requireRows(res)
 	})
 }
 

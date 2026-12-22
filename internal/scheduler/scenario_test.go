@@ -52,6 +52,12 @@ type harn struct {
 	// heldClosed — v0.3.9 (п.2.2): sid, для которых сторож закрыл
 	// удержанный запрос (вызов HeldClose), число вызовов.
 	heldClosed map[string]int
+	// notified — v0.3.68 (ТЗ 1.2): перехват уведомлений оператора
+	// (notifyf). Запись только из синхронных тиков теста.
+	notified []string
+	// dbPath — путь файла БД (для теста «переживает рестарт
+	// координатора»: повторный Store.Open на том же файле).
+	dbPath string
 }
 
 func testConfig() *config.Config {
@@ -76,7 +82,8 @@ func testConfig() *config.Config {
 
 func newHarn(t *testing.T, servers []ServerView) *harn {
 	t.Helper()
-	st, err := store.Open(filepath.Join(t.TempDir(), "runpilot.db"))
+	dbPath := filepath.Join(t.TempDir(), "runpilot.db")
+	st, err := store.Open(dbPath)
 	if err != nil {
 		t.Fatalf("store: %v", err)
 	}
@@ -102,7 +109,7 @@ func newHarn(t *testing.T, servers []ServerView) *harn {
 	fs := &fakeServers{list: servers}
 	panes := &fakePanes{bySID: map[string]PaneSnap{}, byPane: map[string]PaneSnap{}}
 	h := &harn{t: t, clk: clk, st: st, srv: fs, panes: panes, cfg: cfg,
-		heldClosed: map[string]int{}}
+		heldClosed: map[string]int{}, dbPath: dbPath}
 	sch := New(Options{
 		Cfg: cfg, Store: st, Clk: clk, Servers: fs, Panes: panes,
 		Dispatch: func(ctx context.Context, key model.PaneKey, m proto.Msg) (proto.Msg, error) {
@@ -112,7 +119,9 @@ func newHarn(t *testing.T, servers []ServerView) *harn {
 		NoAsyncDispatch: true,
 		// v0.3.9 (п.2.2): захват закрытий удержанных запросов сторожем.
 		HeldClose: func(sid string) bool { h.heldClosed[sid]++; return true },
-		Reload:    func() error { return st.LoadWorkingInto(cfg) },
+		// v0.3.68 (ТЗ 1.2): захват уведомлений оператора.
+		Notify: func(text string) { h.notified = append(h.notified, text) },
+		Reload: func() error { return st.LoadWorkingInto(cfg) },
 	})
 	h.sch = sch
 	return h
