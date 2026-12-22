@@ -303,6 +303,219 @@ func TestAdoptEndpointUnknownPane(t *testing.T) {
 	}
 }
 
+// capNode — WS-узел с настраиваемыми ответами (v0.3.68, ТЗ 1.9):
+// KindAdopt → adoptResult (+ записи разговоров), KindRestore → restoreResult
+// (Detail = "%40"). Команды узел пишет в каналы (buffered — тест читает
+// после HTTP-ответа).
+type capNode struct {
+	adopted  chan proto.Msg
+	restored chan proto.Msg
+}
+
+func newCapNode(t *testing.T, ts *httptest.Server, host, adoptResult, restoreResult string) *capNode {
+	t.Helper()
+	dialer := websocket.Dialer{}
+	conn, _, err := dialer.Dial(wsURL(ts.URL), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	hello := proto.New(proto.KindHello)
+	hello.Host, hello.HostIP = host, "127.0.0.1"
+	if err := conn.WriteJSON(hello); err != nil {
+		t.Fatal(err)
+	}
+	c := &capNode{
+		adopted:  make(chan proto.Msg, 4),
+		restored: make(chan proto.Msg, 4),
+	}
+	go func() {
+		for {
+			var m proto.Msg
+			if err := conn.ReadJSON(&m); err != nil {
+				return
+			}
+			switch m.Type {
+			case proto.KindAdopt:
+				c.adopted <- m
+				reply := proto.New(proto.KindReply)
+				reply.CmdID, reply.Result = m.CmdID, adoptResult
+				reply.Chats = []proto.ChatRecord{{File: "new.jsonl", Size: 20}}
+				if err := conn.WriteJSON(reply); err != nil {
+					return
+				}
+			case proto.KindRestore:
+				c.restored <- m
+				reply := proto.New(proto.KindReply)
+				reply.CmdID, reply.Result = m.CmdID, restoreResult
+				reply.Detail = "%40"
+				if err := conn.WriteJSON(reply); err != nil {
+					return
+				}
+			}
+		}
+	}()
+	return c
+}
+
+// TestAdoptEndpointResumeID — v0.3.68 (ТЗ 1.9, дефект 1): «Сохранить
+// контекст» (дефолт, пустое тело) — идентификатор берётся из аргументов
+// кодера (ResumeID снимка) → узел получает QwenSessionID = resume_id;
+// запись сессии — с pane_id, tmux_session и qwen_session_id.
+func TestAdoptEndpointResumeID(t *testing.T) {
+	ts, st, _, hub := unmanagedTestServer(t)
+	cn := newCapNode(t, ts, "h1", proto.ResAdopted, "")
+	waitNode(t, hub, "h1")
+	hub.SetUnmanaged("h1", []proto.UnmanagedPane{
+		{PaneID: "%30", Session: "manproj", Dir: "~/proj", ResumeID: "uuid-ctx"},
+	})
+	status, m := doJSONFull(t, http.MethodPost,
+		ts.URL+"/api/v1/unmanaged/h1/"+url.PathEscape("%30")+"/adopt", nil)
+	if status != http.StatusOK {
+		t.Fatalf("adopt: %d %v, хочу 200", status, m)
+	}
+	select {
+	case am := <-cn.adopted:
+		if am.QwenSessionID != "uuid-ctx" {
+			t.Fatalf("узел получил QwenSessionID = %q, хочу uuid-ctx (resume_id)", am.QwenSessionID)
+		}
+		if am.Fresh {
+			t.Fatal("узел получил Fresh — «Сохранить контекст» не fresh")
+		}
+	default:
+		t.Fatal("узел не получил команду adopt")
+	}
+	rec, err := st.GetSession(m["sid"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.QwenSessionID != "uuid-ctx" || rec.PaneID != "%30" || rec.TmuxSession != "manproj" {
+		t.Fatalf("запись: %+v, хочу qwen_session_id=uuid-ctx pane_id=%%30 tmux_session=manproj", rec)
+	}
+}
+
+// TestAdoptEndpointFresh — v0.3.68 (ТЗ 1.9, дефект 1): «Начать заново»
+// (fresh=true) — идентификатор НЕ берётся из аргументов кодера: узел
+// получает пустой QwenSessionID (respawn без --resume).
+func TestAdoptEndpointFresh(t *testing.T) {
+	ts, _, _, hub := unmanagedTestServer(t)
+	cn := newCapNode(t, ts, "h1", proto.ResAdopted, "")
+	waitNode(t, hub, "h1")
+	hub.SetUnmanaged("h1", []proto.UnmanagedPane{
+		{PaneID: "%30", Session: "manproj", Dir: "~/proj", ResumeID: "uuid-ctx"},
+	})
+	status, _ := doJSONFull(t, http.MethodPost,
+		ts.URL+"/api/v1/unmanaged/h1/"+url.PathEscape("%30")+"/adopt",
+		map[string]any{"fresh": true})
+	if status != http.StatusOK {
+		t.Fatalf("adopt: %d, хочу 200", status)
+	}
+	select {
+	case am := <-cn.adopted:
+		if am.QwenSessionID != "" {
+			t.Fatalf("узел получил QwenSessionID = %q — «Начать заново» без идентификатора", am.QwenSessionID)
+		}
+		if !am.Fresh {
+			t.Fatal("узел не получил Fresh")
+		}
+	default:
+		t.Fatal("узел не получил команду adopt")
+	}
+}
+
+// TestAdoptEndpointContextUnknown — v0.3.68 (ТЗ 1.9, дефект 1):
+// идентификатора нет → 409 CONTEXT_UNKNOWN + записи разговоров каталога
+// (выбор владельца; та же ветка, что restore, ТЗ 1.8).
+func TestAdoptEndpointContextUnknown(t *testing.T) {
+	ts, _, _, hub := unmanagedTestServer(t)
+	newCapNode(t, ts, "h1", proto.ResContextUnknown, "")
+	waitNode(t, hub, "h1")
+	hub.SetUnmanaged("h1", []proto.UnmanagedPane{
+		{PaneID: "%30", Session: "manproj", Dir: "~/proj"},
+	})
+	status, m := doJSONFull(t, http.MethodPost,
+		ts.URL+"/api/v1/unmanaged/h1/"+url.PathEscape("%30")+"/adopt", nil)
+	if status != http.StatusConflict || m["code"] != "CONTEXT_UNKNOWN" {
+		t.Fatalf("adopt: %d %v, хочу 409 CONTEXT_UNKNOWN", status, m)
+	}
+	chats, _ := m["chats"].([]any)
+	if len(chats) != 1 {
+		t.Fatalf("chats = %v, хочу 1 запись разговора", m["chats"])
+	}
+	first, _ := chats[0].(map[string]any)
+	if first["file"] != "new.jsonl" {
+		t.Fatalf("chats[0] = %v, хочу new.jsonl", first)
+	}
+}
+
+// TestAdoptEndpointRestoreViaGatewaySID — v0.3.68 (ТЗ 1.9, дефект 3): sid
+// в адресе шлюза кодера принадлежит GONE-сессии → кнопка выполняет
+// «Восстановить» (1.8) вместо adopt: узел получает KindRestore, ответ —
+// restored:true, новая сессия не создаётся.
+func TestAdoptEndpointRestoreViaGatewaySID(t *testing.T) {
+	ts, st, _, hub := unmanagedTestServer(t)
+	cn := newCapNode(t, ts, "h1", proto.ResAdopted, proto.ResRespawned)
+	waitNode(t, hub, "h1")
+	seedSession(t, st, "SG1", "manproj", "h1", model.SessionGone)
+	if err := st.UpdateSessionPane("SG1", "manproj", "%40", "", 0); err != nil {
+		t.Fatal(err)
+	}
+	hub.SetUnmanaged("h1", []proto.UnmanagedPane{
+		{PaneID: "%30", Session: "manproj", Dir: "~/proj", GatewaySID: "SG1"},
+	})
+	status, m := doJSONFull(t, http.MethodPost,
+		ts.URL+"/api/v1/unmanaged/h1/"+url.PathEscape("%30")+"/adopt", nil)
+	if status != http.StatusOK {
+		t.Fatalf("adopt: %d %v, хочу 200", status, m)
+	}
+	if m["restored"] != true || m["sid"] != "SG1" {
+		t.Fatalf("ответ: %v, хочу restored=true sid=SG1", m)
+	}
+	select {
+	case rm := <-cn.restored:
+		if rm.SID != "SG1" {
+			t.Fatalf("узел получил restore SID = %q, хочу SG1", rm.SID)
+		}
+	default:
+		t.Fatal("узел не получил команду restore")
+	}
+	select {
+	case am := <-cn.adopted:
+		t.Fatalf("выполнен adopt (%+v) — нужен restore вместо adopt", am)
+	default:
+	}
+}
+
+// TestAdoptEndpointFields — v0.3.68 (ТЗ 1.9, дефект 2): запись сессии
+// заполняет все поля — host/os_user (сплит идентичности «host:os_user»),
+// pane_id, tmux_session, qwen_session_id.
+func TestAdoptEndpointFields(t *testing.T) {
+	ts, st, _, hub := unmanagedTestServer(t)
+	cn := newCapNode(t, ts, "h1:bot", proto.ResAdopted, "")
+	waitNode(t, hub, "h1:bot")
+	hub.SetUnmanaged("h1:bot", []proto.UnmanagedPane{
+		{PaneID: "%30", Session: "manproj", Dir: "~/proj", ResumeID: "uuid-ctx"},
+	})
+	status, m := doJSONFull(t, http.MethodPost,
+		ts.URL+"/api/v1/unmanaged/h1:bot/"+url.PathEscape("%30")+"/adopt", nil)
+	if status != http.StatusOK {
+		t.Fatalf("adopt: %d %v, хочу 200", status, m)
+	}
+	rec, err := st.GetSession(m["sid"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Host != "h1" || rec.OsUser != "bot" {
+		t.Fatalf("host/os_user = %q/%q, хочу h1/bot (сплит «h1:bot»)", rec.Host, rec.OsUser)
+	}
+	if rec.PaneID != "%30" || rec.TmuxSession != "manproj" || rec.QwenSessionID != "uuid-ctx" {
+		t.Fatalf("запись: %+v, хочу pane_id=%%30 tmux_session=manproj qwen_session_id=uuid-ctx", rec)
+	}
+	if len(cn.adopted) != 1 {
+		t.Fatal("узел не получил команду adopt")
+	}
+}
+
 // TestCmdCloseLostSession — «Закрыть» для потерянной сессии (панели в hub
 // нет) → GONE без операции узла.
 func TestCmdCloseLostSession(t *testing.T) {

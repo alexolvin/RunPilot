@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -605,6 +606,11 @@ func (n *Node) coderInPane(ctx context.Context, socket, paneID string) bool {
 // NOT_IDLE: выполняются шаги 2–3 (штатный выход с ожиданием), таймаут →
 // принудительный шаг 4. «Подключить» завершается на любой нераспознанной
 // панели; видимые BUSY/PROMPT/WAIT_UI по-прежнему не прерываются.
+//
+// v0.3.68 (ТЗ 1.9, дефект 1): разговор не теряется — «Сохранить контекст»
+// (дефолт): respawn с --resume <идентификатор из аргументов кодера или
+// выбор владельца>; «Начать заново» (Fresh) — без --resume; идентификатора
+// нет и Fresh не задан → CONTEXT_UNKNOWN + записи разговоров каталога.
 func (n *Node) adopt(ctx context.Context, m proto.Msg) (*Reply, error) {
 	socket, ok := n.socketFor(m.PaneID)
 	if !ok {
@@ -632,6 +638,14 @@ func (n *Node) adopt(ctx context.Context, m proto.Msg) (*Reply, error) {
 	noCoder := st == detect.Unknown && !n.coderInPane(ctx, socket, m.PaneID)
 	if st != detect.Idle && st != detect.Unknown {
 		return &Reply{CmdID: m.CmdID, Result: proto.ResNotIdle, Detail: st.String()}, nil
+	}
+	// v0.3.68 (ТЗ 1.9, дефект 1): «Сохранить контекст» (дефолт adopt) требует
+	// идентификатор разговора — аргументы кодера (координатор передаёт их в
+	// m.QwenSessionID) или выбор владельца. Идентификатора нет и «Начать
+	// заново» не задано → CONTEXT_UNKNOWN + записи разговоров каталога
+	// (та же ветка, что restore, ТЗ 1.8).
+	if m.QwenSessionID == "" && !m.Fresh {
+		return &Reply{CmdID: m.CmdID, Result: proto.ResContextUnknown, Chats: chatRecords(info.Dir)}, nil
 	}
 	if !noCoder {
 		// Штатный выход кодера: quit_text (побайто) + submit-клавиша профиля.
@@ -718,6 +732,73 @@ func (n *Node) coderPIDsInPane(ctx context.Context, socket, paneID string) ([]in
 		return pids, nil
 	}
 	return nil, nil // панель исчезла — кодера нет
+}
+
+// gatewaySIDFromURL — sid из адреса шлюза кодера (<base>/s/<sid>/v1):
+// подстрока между "/s/" и "/v1" (ТЗ 1.9, дефект 3 — restore вместо adopt).
+// Пусто — подстроки нет (кодер идёт в vllm напрямую или адрес не читается).
+func gatewaySIDFromURL(u string) string {
+	i := strings.Index(u, "/s/")
+	if i < 0 {
+		return ""
+	}
+	rest := u[i+len("/s/"):]
+	j := strings.Index(rest, "/v1")
+	if j <= 0 {
+		return ""
+	}
+	return rest[:j]
+}
+
+// resumeIDFromArgs — uuid разговора из командной строки кодера: значение
+// после --resume, иначе после --session-id (ТЗ 1.9, дефект 1: идентификатор
+// «Сохранить контекст» берётся из аргументов кодера). Пусто — аргументов нет.
+func resumeIDFromArgs(args string) string {
+	f := strings.Fields(args)
+	resume, session := "", ""
+	for i, a := range f {
+		if i+1 >= len(f) {
+			break
+		}
+		switch a {
+		case "--resume":
+			if resume == "" {
+				resume = f[i+1]
+			}
+		case "--session-id":
+			if session == "" {
+				session = f[i+1]
+			}
+		}
+	}
+	if resume != "" {
+		return resume
+	}
+	return session
+}
+
+// coderPIDInTable — первый PID кодера в дереве панели (потомок panePID, чей
+// cmdline совпадает с re): по нему читаются адрес шлюза и аргументы (ТЗ 1.9,
+// дефекты 1 и 3). 0 — кодера в панели нет (или re пуст).
+func coderPIDInTable(t *procTable, panePID int, re *regexp.Regexp) int {
+	if re == nil {
+		return 0
+	}
+	seen := map[int]bool{}
+	queue := []int{panePID}
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		if seen[cur] {
+			continue
+		}
+		seen[cur] = true
+		if re.MatchString(t.args[cur]) {
+			return cur
+		}
+		queue = append(queue, t.children[cur]...)
+	}
+	return 0
 }
 
 // killCoderPane — «Завершить» (v0.3.8, UNMANAGED с удалённым cwd): узел находит

@@ -8,7 +8,7 @@ import { useState } from 'preact/hooks';
 import { useStore, actions } from '../store.js';
 import { post } from '../api.js';
 import { T } from '../i18n/index.js';
-import { sessionStateLabel, whyText } from '../labels.js';
+import { sessionStateLabel, whyText, fmtTime, fmtSize } from '../labels.js';
 import { EmptyState } from '../components/empty-state.js';
 import { SessionRow } from '../components/session-row.js';
 import { Section } from '../components/section.js';
@@ -16,7 +16,7 @@ import { Button } from '../components/button.js';
 import { IconButton } from '../components/icon-button.js';
 import { Dialog } from '../components/dialog.js';
 import { buildConnectCmd } from '../connect-cmd.js';
-import { W6 } from '../constants.js';
+import { W6, JSONL_EXT_LEN, HTTP } from '../constants.js';
 
 // Порядок групп: требующие внимания и работающие — выше. GONE в основном
 // списке не показывается (фильтр «Показать закрытые» убран, владелец 2026-12-08).
@@ -40,6 +40,9 @@ export function SessionsPage() {
   const s = useStore();
   // 8.3 X1: панель на подтверждении adopt (или null).
   const [adopt, setAdopt] = useState(null);
+  // v0.3.68 (ТЗ 1.9, дефект 1): записи разговоров каталога — 409
+  // CONTEXT_UNKNOWN (идентификатора нет) → выбор владельцем в диалоге.
+  const [adoptChats, setAdoptChats] = useState([]);
   const [busy, setBusy] = useState(false);
   // v0.3.8: «Завершить» UNMANAGED-панели (подтверждение).
   const [killTarget, setKillTarget] = useState(null);
@@ -60,21 +63,33 @@ export function SessionsPage() {
   const visible = unmanaged.filter((u) => !u.ignored).sort((a, b) => byName(a.session, b.session));
   const hidden = unmanaged.filter((u) => u.ignored).sort((a, b) => byName(a.session, b.session));
 
-  const doAdopt = () => {
+  // v0.3.68 (ТЗ 1.9, дефект 1): «Сохранить контекст» (дефолт — координатор
+  // берёт идентификатор из аргументов кодера) / «Начать заново» (fresh);
+  // идентификатора нет → 409 CONTEXT_UNKNOWN → выбор из записей разговоров
+  // каталога. Дефект 3: sid шлюза кодера = завершённая сессия → координатор
+  // выполняет «Восстановить» (restored: true).
+  const closeAdopt = () => { setAdopt(null); setAdoptChats([]); };
+  const doAdopt = (fresh, qsid) => {
     setBusy(true);
+    const body = fresh ? { fresh: true } : (qsid ? { qwen_session_id: qsid } : {});
     post('/api/v1/unmanaged/' + encodeURIComponent(adopt.host) + '/' +
-      encodeURIComponent(adopt.pane_id) + '/adopt', {})
+      encodeURIComponent(adopt.pane_id) + '/adopt', body)
       .then((r) => {
         const d = r.data || {};
         if (r.ok) {
-          actions.addToast({ kind: 'info', text: T.sessions.unmanaged.adoptDone + ': ' + (d.name || adopt.session || adopt.pane_id) });
+          const msg = d.restored ? T.session.restoreDone : T.sessions.unmanaged.adoptDone;
+          actions.addToast({ kind: 'info', text: msg + ': ' + (d.name || adopt.session || adopt.pane_id) });
           window.__runpilotResync();
+          closeAdopt();
+        } else if (r.status === HTTP.conflict && d.code === 'CONTEXT_UNKNOWN') {
+          setAdoptChats(d.chats || []);
         } else {
           actions.addToast({ kind: 'error', text: d.detail || d.code || ('HTTP ' + r.status) });
+          closeAdopt();
         }
       })
       .catch(() => actions.addToast({ kind: 'error', text: 'network' }))
-      .finally(() => { setBusy(false); setAdopt(null); });
+      .finally(() => setBusy(false));
   };
   // v0.3.8: «Завершить» UNMANAGED-панели (kill_coder_pane).
   const doKill = () => {
@@ -171,7 +186,8 @@ export function SessionsPage() {
         ${u.cwd_deleted ? html`<${IconButton} variant="danger" icon="x"
           title=${T.sessions.unmanaged.kill} onClick=${() => setKillTarget(u)} />`
           : html`<${IconButton} variant="secondary" icon="play"
-            title=${T.sessions.unmanaged.adopt} onClick=${() => setAdopt(u)} />`}
+            title=${T.sessions.unmanaged.adopt}
+            onClick=${() => { setAdopt(u); setAdoptChats([]); }} />`}
         <${IconButton} variant="text" icon="more-vertical"
           title=${T.sessions.unmanaged.hide} onClick=${() => doHide(u)} />
       </div>
@@ -225,13 +241,30 @@ export function SessionsPage() {
       </div>` : null}
     </div>` : null}
     ${adopt ? html`<${Dialog} title=${T.sessions.unmanaged.adopt + ': ' + (adopt.session || adopt.pane_id)}
-      onClose=${() => setAdopt(null)}
+      onClose=${closeAdopt}
       footer=${html`
-        <${Button} variant="secondary" label=${T.dialog.close} onClick=${() => setAdopt(null)} />
-        <${Button} variant="danger" label=${T.sessions.unmanaged.adoptBtn} loading=${busy}
-          onClick=${doAdopt} />`}>
-      <p class="dialog-note">${T.sessions.unmanaged.adoptWarn}</p>
-      ${adopt.dir ? html`<p class="dialog-note mono">${adopt.dir} · ${adopt.host}</p>` : null}
+        <${Button} variant="secondary" label=${T.dialog.close} onClick=${closeAdopt} />
+        ${adoptChats.length ? null : html`
+          <${Button} variant="secondary" label=${T.session.restartSave} loading=${busy}
+            onClick=${() => doAdopt(false, '')} />
+          <${Button} variant="danger" label=${T.session.restartFresh} loading=${busy}
+            onClick=${() => doAdopt(true, '')} />`}`}>
+      ${adoptChats.length ? html`
+        <p class="dialog-note">${T.session.restorePickConv}</p>
+        <div class="sc-chat-list">
+          ${adoptChats.map((c) => html`<button class="sc-chat-pick"
+            disabled=${busy}
+            onClick=${() => doAdopt(false, c.file.endsWith('.jsonl') ? c.file.slice(0, -JSONL_EXT_LEN) : c.file)}>
+            <span class="sc-chat-file mono">${c.file}</span>
+            <span class="sc-chat-meta">${fmtTime(c.mtime)}</span>
+            <span class="sc-chat-meta">${fmtSize(c.size)}</span>
+          </button>`)}
+        </div>` : html`
+        <p class="dialog-note">${T.sessions.unmanaged.adoptWarn}</p>
+        ${adopt.resume_id ? html`
+          <p class="dialog-note">${T.session.restartConv}</p>
+          <p class="dialog-note mono">${adopt.resume_id}</p>` : null}
+        ${adopt.dir ? html`<p class="dialog-note mono">${adopt.dir} · ${adopt.host}</p>` : null}`}
     </${Dialog}>` : null}
     ${killTarget ? html`<${Dialog} title=${T.sessions.unmanaged.killTitle}
       onClose=${() => setKillTarget(null)}

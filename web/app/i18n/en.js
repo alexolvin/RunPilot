@@ -311,8 +311,9 @@ export const T = {
       title: 'Outside runpilot',
       hint: 'tmux panes with a coder started without runpilot',
       adopt: 'Restart under runpilot',
-      adoptWarn: 'The coder will be stopped and restarted with the runpilot environment. The current conversation context will be lost.',
-      adoptBtn: 'Restart',
+      // v0.3.68 (TZ 1.9, defect 1): «Save context» / «Start fresh» choice —
+      // button texts shared with restart (session.restart*).
+      adoptWarn: 'The coder will be restarted with the runpilot environment; by default the conversation continues.',
       adoptDone: 'Session created',
       // v0.3.8 task 1.
       kill: 'Terminate',
@@ -357,7 +358,7 @@ export const T = {
     existsTitle: (name, node) => 'Session ' + name + ' on node ' + node + ' already exists',
     existsConnect: 'Connect to RunPilot',
     existsConnecting: 'Connecting…',
-    existsWarn: 'The coder will be stopped and restarted with the runpilot environment. The current conversation context will be lost.',
+    existsWarn: 'The coder will be restarted with the runpilot environment — the conversation will continue.',
     existsContext: 'Context (pane)',
     existsContextLabel: (win, proj) => 'Window ' + win + ' · ' + proj,
     existsNoContext: 'Session found on the node, but no coder detected in the "Outside runpilot" list. Refresh the list or terminate the session on the node.',

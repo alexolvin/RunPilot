@@ -52,11 +52,13 @@ export const TOUCH_MIN_PX = 44;
 // API-сессия: префикс sid псевдо-сессии API-клиента (api:<name>).
 export const API_PREFIX = 'api:';
 
-// HTTP-коды (W1/W6): неверный токен, лимит попыток, «принято» (удаляется).
+// HTTP-коды (W1/W6): неверный токен, лимит попыток, «принято» (удаляется),
+// конфликт (v0.3.68 ТЗ 1.9: CONTEXT_UNKNOWN — выбор записи разговора).
 export const HTTP = {
   unauthorized: 401,
   rateLimited: 429,
   accepted: 202,
+  conflict: 409,
 };
 
 // W6 (5.1/11.5/11.10): диалоги, spawn, автодополнение, ревизии.

@@ -14,7 +14,8 @@ import { useState, useEffect, useRef } from 'preact/hooks';
 import { useStore, actions } from '../store.js';
 import { get, post, qs } from '../api.js';
 import { T } from '../i18n/index.js';
-import { W6 } from '../constants.js';
+import { fmtTime, fmtSize } from '../labels.js';
+import { W6, JSONL_EXT_LEN, HTTP } from '../constants.js';
 import { Dialog } from './dialog.js';
 import { Button } from './button.js';
 import { Icon } from './icon-view.js';
@@ -102,6 +103,10 @@ export function NewSessionDialog() {
   const [ctxPane, setCtxPane] = useState('');
   const [busyConn, setBusyConn] = useState(false);
   const [connErr, setConnErr] = useState('');
+  // v0.3.68 (ТЗ 1.9, дефект 1): записи разговоров каталога — 409
+  // CONTEXT_UNKNOWN (идентификатора из аргументов кодера нет) → выбор
+  // владельцем в диалоге «Сессия уже существует».
+  const [connChats, setConnChats] = useState([]);
 
   // Имя = последний компонент пути папки (пока оператор не правил).
   // Занято → -2, -3… (первое свободное).
@@ -232,7 +237,7 @@ export function NewSessionDialog() {
         else if (code === 'TMUX_SESSION_EXISTS' && r.data) {
           // tmux-сессия с таким именем уже существует на узле → диалог
           // «Подключить к RunPilot» / «Отмена» (adopt) с выбором контекста.
-          setCtxPane(''); setConnErr('');
+          setCtxPane(''); setConnErr(''); setConnChats([]);
           setExists({ node: r.data.node, name: r.data.name });
         }
         else setErr((r.data && r.data.detail) || code || ('HTTP ' + r.status));
@@ -264,19 +269,26 @@ export function NewSessionDialog() {
 
   // «Подключить к RunPilot» — тот же путь, что «Перезапустить под runpilot»
   // (adopt выбранной панели), затем полный срез /state.
-  const connectToRunpilot = () => {
+  // v0.3.68 (ТЗ 1.9, дефект 1): qsid — выбранная запись разговора; пусто —
+  // «Сохранить контекст» (координатор берёт идентификатор из аргументов
+  // кодера); идентификатора нет → 409 CONTEXT_UNKNOWN → connChats.
+  const connectToRunpilot = (qsid) => {
     const pane = contexts.find((u) => u.pane_id === ctxPane);
     if (!pane || busyConn) return;
     setBusyConn(true); setConnErr('');
+    const body = qsid ? { qwen_session_id: qsid } : {};
     post('/api/v1/unmanaged/' + encodeURIComponent(pane.host) + '/' +
-      encodeURIComponent(pane.pane_id) + '/adopt', {})
+      encodeURIComponent(pane.pane_id) + '/adopt', body)
       .then((r) => {
         const d = r.data || {};
         if (r.ok) {
-          actions.addToast({ kind: 'info', text: T.newSession.existsDone + ': ' + (d.name || pane.session) });
+          const msg = d.restored ? T.session.restoreDone : T.newSession.existsDone;
+          actions.addToast({ kind: 'info', text: msg + ': ' + (d.name || pane.session) });
           window.__runpilotResync();
           setExists(null);
           close();
+        } else if (r.status === HTTP.conflict && d.code === 'CONTEXT_UNKNOWN') {
+          setConnChats(d.chats || []);
         } else {
           setConnErr(d.detail || d.code || ('HTTP ' + r.status));
         }
@@ -291,20 +303,35 @@ export function NewSessionDialog() {
 
   // v0.3.11 пункт 1: tmux-сессия уже существует → выбор контекста +
   // «Подключить к RunPilot» (adopt) / «Отмена».
+  // v0.3.68 (ТЗ 1.9, дефект 1): CONTEXT_UNKNOWN → выбор записи разговора
+  // вместо подключения (смена контекста сбрасывает выбор).
   if (exists) {
     return html`<${Dialog} title=${T.newSession.existsTitle(exists.name, exists.node)} onClose=${close}
-      footer=${html`
+      footer=${connChats.length ? html`
+        <${Button} variant="secondary" label=${T.dialog.cancel} onClick=${close} />` : html`
         <${Button} variant="secondary" label=${T.dialog.cancel} onClick=${close} />
         <${Button} variant="primary" label=${busyConn ? T.newSession.existsConnecting : T.newSession.existsConnect}
-          loading=${busyConn} disabled=${!ctxPane} onClick=${connectToRunpilot} />`}>
-      <p class="dialog-note">${T.newSession.existsWarn}</p>
-      ${contexts.length ? html`
-        <div class="field">
-          <label>${T.newSession.existsContext}</label>
-          <select value=${ctxPane} onChange=${(e) => setCtxPane(e.target.value)}>
-            ${contexts.map((u) => html`<option value=${u.pane_id}>${ctxLabel(u)}</option>`)}
-          </select>
-        </div>` : html`<p class="dialog-note">${T.newSession.existsNoContext}</p>`}
+          loading=${busyConn} disabled=${!ctxPane} onClick=${() => connectToRunpilot('')} />`}>
+      ${connChats.length ? html`
+        <p class="dialog-note">${T.session.restorePickConv}</p>
+        <div class="sc-chat-list">
+          ${connChats.map((c) => html`<button class="sc-chat-pick"
+            disabled=${busyConn}
+            onClick=${() => connectToRunpilot(c.file.endsWith('.jsonl') ? c.file.slice(0, -JSONL_EXT_LEN) : c.file)}>
+            <span class="sc-chat-file mono">${c.file}</span>
+            <span class="sc-chat-meta">${fmtTime(c.mtime)}</span>
+            <span class="sc-chat-meta">${fmtSize(c.size)}</span>
+          </button>`)}
+        </div>` : html`
+        <p class="dialog-note">${T.newSession.existsWarn}</p>
+        ${contexts.length ? html`
+          <div class="field">
+            <label>${T.newSession.existsContext}</label>
+            <select value=${ctxPane}
+              onChange=${(e) => { setCtxPane(e.target.value); setConnChats([]); }}>
+              ${contexts.map((u) => html`<option value=${u.pane_id}>${ctxLabel(u)}</option>`)}
+            </select>
+          </div>` : html`<p class="dialog-note">${T.newSession.existsNoContext}</p>`}`}
       ${connErr ? html`<p class="dialog-err">${connErr}</p>` : null}
     </${Dialog}>`;
   }

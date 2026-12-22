@@ -42,9 +42,10 @@ func TestMigrateAndSchemaVersion(t *testing.T) {
 	// 028_unmanaged_ignore_session, 029_mask_secret_revisions,
 	// 030_node_settings, 031_session_settings, 032_api_client_allowed_models,
 	// 033_session_model, 034_class_realtime_rename, 035_session_node_lost,
-	// 036_session_node_lost_resume_sent, 037_session_gone_reason.
-	if v != 37 {
-		t.Fatalf("schema_version = %d, ждём 37", v)
+	// 036_session_node_lost_resume_sent, 037_session_gone_reason,
+	// 038_adopt_fields.
+	if v != 38 {
+		t.Fatalf("schema_version = %d, ждём 38", v)
 	}
 	// Повторное открытие — идемпотентно.
 	if err := s.Close(); err != nil {
@@ -90,8 +91,48 @@ func TestOpenIdempotent(t *testing.T) {
 		t.Fatalf("повторное Open: %v", err)
 	}
 	defer func() { _ = s2.Close() }()
-	if v, _ := s2.SchemaVersion(); v != 37 {
-		t.Fatalf("schema_version после повторного Open = %d (хотим 37)", v)
+	if v, _ := s2.SchemaVersion(); v != 38 {
+		t.Fatalf("schema_version после повторного Open = %d (хотим 38)", v)
+	}
+}
+
+// TestMigration038AdoptFields — 038_adopt_fields (v0.3.68, ТЗ 1.9 дефект 2):
+// запись v0.3.67 с «host:os_user» в поле host и пустым os_user — после
+// миграции host/os_user разделены, tmux_session = имя сессии (имя adopt
+// берётся из имени tmux-панели). pane_id/qwen_session_id не восстанавливаются
+// (неизвестны БД).
+func TestMigration038AdoptFields(t *testing.T) {
+	s, path := openTest(t)
+	now := time.Now().UTC()
+	if err := s.CreateSession(SessionRecord{
+		SID: "AD1", Name: "OlvinLab", Host: "big:bot",
+		Profile: "qwen", State: model.SessionGone, StateChangedAt: now,
+		Class: model.ClassNormal, ConstraintKind: model.ConstraintNone,
+		CreatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Откатить 038 и перезапустить миграцию (как БД v0.3.67 → v0.3.68).
+	if _, err := s.db.Exec(`DELETE FROM schema_version WHERE version >= 38`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s2, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s2.Close() })
+	rec, err := s2.GetSession("AD1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Host != "big" || rec.OsUser != "bot" || rec.TmuxSession != "OlvinLab" {
+		t.Fatalf("запись: %+v, хочу host=big os_user=bot tmux_session=OlvinLab", rec)
+	}
+	if rec.PaneID != "" || rec.QwenSessionID != "" {
+		t.Fatalf("pane_id/qwen_session_id не восстанавливаются: %+v", rec)
 	}
 }
 

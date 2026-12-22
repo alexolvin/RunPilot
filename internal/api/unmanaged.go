@@ -19,10 +19,32 @@ import (
 	"runpilot/internal/store"
 )
 
+// adoptBody — тело POST /adopt (v0.3.68, ТЗ 1.9): fresh — «Начать заново»
+// (respawn без --resume); ложь/пусто — «Сохранить контекст» (дефолт).
+// qwen_session_id — выбранная запись разговора (409 CONTEXT_UNKNOWN).
+type adoptBody struct {
+	Fresh         bool   `json:"fresh"`
+	QwenSessionID string `json:"qwen_session_id"`
+}
+
 // handleAdopt — POST /api/v1/unmanaged/{host}/{pane_id}/adopt:
-// «Перезапустить под runpilot» (8.3 X1). Узел: quit_text + submit (операторский
-// ввод), ожидание выхода кодера, respawn-pane -k с окружением профиля и
-// @runpilot_sid. Контекст разговора кодера теряется (вебо предупреждает).
+// «Перезапустить под runpilot» (8.3 X1). Узел: quit_text + submit
+// (операторский ввод), ожидание выхода кодера, respawn-pane -k с окружением
+// профиля и @runpilot_sid.
+//
+// v0.3.68 (ТЗ 1.9, дефект 1): разговор не теряется — «Сохранить контекст»
+// (дефолт): идентификатор разговора — qwen_session_id (выбор владельца)
+// либо resume_id кодера (аргументы --resume/--session-id); «Начать заново»
+// (fresh) — без идентификатора. Идентификатора нет → 409 CONTEXT_UNKNOWN +
+// записи разговоров каталога (та же ветка, что restore, ТЗ 1.8).
+//
+// v0.3.68 (ТЗ 1.9, дефект 3): если sid в адресе шлюза кодера принадлежит
+// завершённой сессии RunPilot (GONE или HOLD(AGENT_EXITED)) — кнопка
+// выполняет «Восстановить» (1.8) вместо adopt (ответ + restored: true).
+//
+// v0.3.68 (ТЗ 1.9, дефект 2): запись сессии заполняет все поля — host/os_user
+// (сплит идентичности «host:os_user»), pane_id, tmux_session, qwen_session_id.
+//
 // Панель без кодера (UNKNOWN) — v0.3.66: узел выход пропускает и сразу
 // пересоздаёт панель. v0.3.67: UNKNOWN с живым кодером больше не даёт
 // NOT_IDLE — узел выполняет штатный выход и пересоздаёт панель
@@ -45,6 +67,24 @@ func (s *Server) handleAdopt(w http.ResponseWriter, r *http.Request) {
 	if !found {
 		httpError(w, http.StatusNotFound, "NOT_FOUND", "панель не в списке «вне runpilot»")
 		return
+	}
+	var body adoptBody
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	// v0.3.68 (ТЗ 1.9, дефект 3): sid в адресе шлюза кодера принадлежит
+	// завершённой сессии RunPilot → «Восстановить» (1.8) вместо adopt.
+	if pane.GatewaySID != "" {
+		if gs, err := s.store.GetSession(pane.GatewaySID); err == nil {
+			restorable := gs.State == model.SessionGone ||
+				(gs.State == model.SessionHold && gs.HoldReason == model.HoldAgentExited)
+			if restorable {
+				qwenPick := body.QwenSessionID
+				if qwenPick == "" && !body.Fresh {
+					qwenPick = pane.ResumeID
+				}
+				s.adoptRestore(w, r.Context(), host, gs, qwenPick)
+				return
+			}
+		}
 	}
 	name := pane.Session
 	if name == "" {
@@ -69,8 +109,16 @@ func (s *Server) handleAdopt(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusInternalServerError, "ENV", err.Error())
 		return
 	}
+	// v0.3.68 (ТЗ 1.9, дефект 1): идентификатор разговора — выбор владельца
+	// либо аргументы кодера (resume_id снимка); «Начать заново» — без
+	// идентификатора (новый разговор).
+	qsid := body.QwenSessionID
+	if qsid == "" && !body.Fresh {
+		qsid = pane.ResumeID
+	}
 	m := proto.New(proto.KindAdopt)
 	m.PaneID, m.SID, m.Env = paneID, newSID, env
+	m.QwenSessionID, m.Fresh = qsid, body.Fresh
 	rep, err := s.dispatchToNodeTimeout(r.Context(), host, m, adoptOpTimeout)
 	if err != nil {
 		httpError(w, http.StatusServiceUnavailable, "NODE", err.Error())
@@ -79,6 +127,17 @@ func (s *Server) handleAdopt(w http.ResponseWriter, r *http.Request) {
 	switch rep.Result {
 	case proto.ResAdopted:
 		// успех — создаём сессию.
+	case proto.ResContextUnknown:
+		// Идентификатор разговора неизвестен — записи разговоров каталога
+		// для выбора владельцем (та же ветка, что restore, ТЗ 1.8).
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusConflict)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"code":   rep.Result,
+			"detail": "контекст неизвестен — выберите запись разговора",
+			"chats":  rep.Chats,
+		})
+		return
 	case proto.ResNotIdle:
 		httpError(w, http.StatusConflict, "NOT_IDLE", "кодер в панели не в простое: "+rep.Detail)
 		return
@@ -93,8 +152,12 @@ func (s *Server) handleAdopt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := s.clk.Now()
+	// v0.3.68 (ТЗ 1.9, дефект 2): заполнять все поля — host/os_user (сплит
+	// идентичности «host:os_user»), pane_id, tmux_session, qwen_session_id.
 	rec := store.SessionRecord{
-		SID: newSID, Name: name, Host: host, HostIP: s.hostIP(host),
+		SID: newSID, Name: name,
+		Host: hostOf(host), OsUser: osUserOf(host), HostIP: s.hostIP(host),
+		PaneID: paneID, TmuxSession: pane.Session, QwenSessionID: qsid,
 		Profile: "qwen", State: model.SessionIdle, StateChangedAt: now,
 		Class: model.ClassNormal, ConstraintKind: model.ConstraintNone,
 		CreatedAt: now,
@@ -116,6 +179,39 @@ func (s *Server) handleAdopt(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(map[string]string{
 		"sid": newSID, "name": name, "node": host, "pane": paneID,
 	})
+}
+
+// adoptRestore — дефект 3 (ТЗ 1.9): sid в адресе шлюза кодера принадлежит
+// завершённой сессии → выполнить «Восстановить» (CmdRestoreOpt, 1.8) вместо
+// adopt. Ответ — как /restore плюс имя/узел и признак restored (веб
+// показывает «Сессия восстановлена»; новая сессия не создаётся).
+func (s *Server) adoptRestore(w http.ResponseWriter, ctx context.Context,
+	host string, gs store.SessionRecord, qwenPick string) {
+	out, err := s.CmdRestoreOpt(ctx, gs.SID, qwenPick)
+	if err != nil {
+		httpError(w, http.StatusInternalServerError, "RESTORE", err.Error())
+		return
+	}
+	switch out.Code {
+	case "OK":
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"sid": gs.SID, "name": gs.Name, "node": host,
+			"pane": out.Text, "restored": true,
+		})
+	case "NOT_FOUND":
+		httpError(w, http.StatusNotFound, out.Code, out.Text)
+	case "CONTEXT_UNKNOWN":
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusConflict)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"code": out.Code, "detail": out.Text, "chats": out.Details["chats"],
+		})
+	case "PANE_GONE", "PANE_FOREIGN", "NAME_IN_USE", "NO_PANE":
+		httpError(w, http.StatusConflict, out.Code, out.Text)
+	default:
+		httpError(w, http.StatusBadGateway, out.Code, out.Text)
+	}
 }
 
 // --- v0.3.8: «Завершить» / «Скрыть» / «Показать» UNMANAGED-панелей ---

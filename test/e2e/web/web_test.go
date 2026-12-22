@@ -867,3 +867,378 @@ func startFakeRestoreNode(t *testing.T, webURL, host string) *fakeRestoreNode {
 	}()
 	return f
 }
+
+// --- v0.3.68 (ТЗ 1.9): adopt-диалог «Сохранить контекст»/«Начать заново» ---
+
+// fakeAdoptNode — фейковый узел для теста adopt (ТЗ 1.9): после hello шлёт
+// KindUnmanaged (панели «вне runpilot» с resume_id и gateway_sid) и отвечает
+// по скрипту на KindAdopt (adoptRes/adoptChats) и KindRestore (restoreRes/
+// restoreDetail), записывая последние команды — ассерты координатора:
+// идентификатор разговора из аргументов кодера, fresh без идентификатора,
+// restore вместо adopt (дефект 3).
+type fakeAdoptNode struct {
+	conn          *websocket.Conn
+	mu            sync.Mutex
+	adoptRes      string
+	adoptChats    []runpilotproto.ChatRecord
+	restoreRes    string
+	restoreDetail string
+	lastAdopt     runpilotproto.Msg
+	restoreCalls  int
+}
+
+func (f *fakeAdoptNode) setAdopt(result string, chats []runpilotproto.ChatRecord) {
+	f.mu.Lock()
+	f.adoptRes, f.adoptChats = result, chats
+	f.mu.Unlock()
+}
+
+func (f *fakeAdoptNode) setRestore(result, detail string) {
+	f.mu.Lock()
+	f.restoreRes, f.restoreDetail = result, detail
+	f.mu.Unlock()
+}
+
+// adoptMsg — последняя adopt-команда координатора (пустой Msg — не было).
+func (f *fakeAdoptNode) adoptMsg() runpilotproto.Msg {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.lastAdopt
+}
+
+func (f *fakeAdoptNode) restores() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.restoreCalls
+}
+
+func startFakeAdoptNode(t *testing.T, webURL, host string, panes []runpilotproto.UnmanagedPane) *fakeAdoptNode {
+	t.Helper()
+	ws := "ws" + strings.TrimPrefix(webURL, "http") + "/api/v1/node"
+	hdr := http.Header{}
+	hdr.Set("Authorization", "Bearer "+token)
+	conn, resp, err := websocket.DefaultDialer.Dial(ws, hdr)
+	if err != nil {
+		status := 0
+		if resp != nil {
+			status = resp.StatusCode
+		}
+		t.Fatalf("фейковый узел: dial (%d): %v", status, err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	hello := runpilotproto.New(runpilotproto.KindHello)
+	hello.Host = host
+	hello.HostIP = "127.0.0.1" // удалённый адрес соединения — петлевой стенд
+	if err := conn.WriteJSON(hello); err != nil {
+		t.Fatalf("фейковый узел: hello: %v", err)
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	var cfg runpilotproto.Msg
+	if err := conn.ReadJSON(&cfg); err != nil {
+		t.Fatalf("фейковый узел: config после hello: %v", err)
+	}
+	if cfg.Type != runpilotproto.KindConfig {
+		t.Fatalf("фейковый узел: первый ответ = %s, хочу config", cfg.Type)
+	}
+	// Дедлайн чтения config'а снят — соединение живёт до конца теста.
+	_ = conn.SetReadDeadline(time.Time{})
+	f := &fakeAdoptNode{conn: conn}
+	um := runpilotproto.New(runpilotproto.KindUnmanaged)
+	um.Unmanaged = panes
+	if err := conn.WriteJSON(um); err != nil {
+		t.Fatalf("фейковый узел: unmanaged: %v", err)
+	}
+	go func() {
+		for {
+			var m runpilotproto.Msg
+			if err := conn.ReadJSON(&m); err != nil {
+				return
+			}
+			switch m.Type {
+			case runpilotproto.KindAdopt:
+				f.mu.Lock()
+				f.lastAdopt = m
+				r := runpilotproto.New(runpilotproto.KindReply)
+				r.CmdID = m.CmdID
+				r.Result, r.Chats = f.adoptRes, f.adoptChats
+				f.mu.Unlock()
+				if err := conn.WriteJSON(r); err != nil {
+					return
+				}
+			case runpilotproto.KindRestore:
+				f.mu.Lock()
+				f.restoreCalls++
+				r := runpilotproto.New(runpilotproto.KindReply)
+				r.CmdID = m.CmdID
+				r.Result, r.Detail = f.restoreRes, f.restoreDetail
+				f.mu.Unlock()
+				if err := conn.WriteJSON(r); err != nil {
+					return
+				}
+			}
+		}
+	}()
+	return f
+}
+
+// TestControl6AdoptDialog — v0.3.68 ТЗ 1.9 (браузерная верификация):
+// дефект 1 — диалог adopt «Сохранить контекст» (дефолт) / «Начать заново»,
+// идентификатор разговора — из аргументов кодера (resume_id снимка), при
+// его отсутствии — выбор из записей разговоров (409 CONTEXT_UNKNOWN);
+// дефект 3 — sid в адресе шлюза кодера = GONE-сессия → координатор выполняет
+// «Восстановить» (KindRestore, restored), а не adopt.
+func TestControl6AdoptDialog(t *testing.T) {
+	webURL := startStand(t, "normal")
+	pg := openApp(t, webURL, "queue")
+	requireOnline(t, pg)
+
+	infos := sessionsInfo(t, pg)
+	det, ok := infos["task-detached"]
+	if !ok || det.Host == "" {
+		t.Fatalf("normal: сессия task-detached: %v", infos)
+	}
+	// ГONE-сессия для дефекта 3: sid в адресе шлюза кодера — она.
+	sidJS, _ := json.Marshal(det.SID)
+	mustPost(t, pg, fmt.Sprintf(
+		`() => fetch('/control/state',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sid:%s,to:'GONE',gone:'PANE_GONE'})}).then(r=>r.status)`, sidJS))
+
+	goneSID := det.SID
+	node := startFakeAdoptNode(t, webURL, det.Host, []runpilotproto.UnmanagedPane{
+		{PaneID: "%7", Session: "cron-job", Dir: "/opt/cron", ResumeID: "uuid-ctx",
+			Socket: "rp-test", TmuxBin: "/usr/bin/tmux", OsUser: "nodeuser"},
+		{PaneID: "%8", Session: "fresh-job", Dir: "/opt/fresh",
+			Socket: "rp-test", TmuxBin: "/usr/bin/tmux", OsUser: "nodeuser"},
+		{PaneID: "%9", Session: "gone-job", Dir: "/opt/gone", GatewaySID: goneSID,
+			ResumeID: "uuid-g", Socket: "rp-test", TmuxBin: "/usr/bin/tmux", OsUser: "nodeuser"},
+	})
+	node.setAdopt(runpilotproto.ResContextUnknown, []runpilotproto.ChatRecord{
+		{File: "new.jsonl", MTime: time.Now().Unix(), Size: 20480},
+		{File: "old.jsonl", MTime: time.Now().Add(-time.Hour).Unix(), Size: 10},
+	})
+	node.setRestore(runpilotproto.ResRestored, "%9")
+	// Стор веб-клиента — полный срез /state (список «вне runpilot»).
+	mustPost(t, pg, "() => { if (window.__runpilotResync) window.__runpilotResync(); }")
+
+	pg.MustEval("() => { location.hash = '#/sessions'; }")
+	time.Sleep(1500 * time.Millisecond)
+
+	// Строка «вне runpilot» по имени + кнопка adopt (title — ТЗ 8.3 X1).
+	adoptRowJS := func(name string) string {
+		return fmt.Sprintf(`() => {
+			const rows = Array.from(document.querySelectorAll('.srow'));
+			const row = rows.find((r) => { const n = r.querySelector('.srow-name'); return n && n.textContent === %q; });
+			if (!row) return 'no-row';
+			const b = row.querySelector('.srow-side button[title="Перезапустить под runpilot"]');
+			return b ? 'ok' : 'no-btn';
+		}`, name)
+	}
+	waitAdoptRow := func(name string) {
+		deadline := time.Now().Add(12 * time.Second)
+		for time.Now().Before(deadline) {
+			v, err := pg.Eval(adoptRowJS(name))
+			if err == nil && v.Value.Str() == "ok" {
+				return
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+		t.Fatalf("строка «вне runpilot» с кнопкой adopt (%s) не появилась", name)
+	}
+	adoptBtnSel := `.srow-side button[title="Перезапустить под runpilot"]`
+	clickAdoptRow := func(name string) {
+		waitAdoptRow(name)
+		// Индекс кнопки adopt строки среди всех таких кнопок — реальный клик
+		// rod-хендлом (как MustClick в Control5).
+		idxV, err := pg.Eval(fmt.Sprintf(`() => {
+			const rows = Array.from(document.querySelectorAll('.srow'));
+			const row = rows.find((r) => { const n = r.querySelector('.srow-name'); return n && n.textContent === %q; });
+			if (!row) return -1;
+			const all = Array.from(document.querySelectorAll(%q));
+			return all.indexOf(row.querySelector(%q));
+		}`, name, adoptBtnSel, adoptBtnSel))
+		if err != nil {
+			t.Fatalf("клик adopt (%s): %v", name, err)
+		}
+		idx, _ := strconv.Atoi(idxV.Value.Str())
+		if idx < 0 {
+			t.Fatalf("клик adopt (%s): кнопка не найдена (idx=%d)", name, idx)
+		}
+		btns, err := pg.Elements(adoptBtnSel)
+		if err != nil || len(btns) <= idx {
+			t.Fatalf("клик adopt (%s): элементов %d, индекс %d: %v", name, len(btns), idx, err)
+		}
+		btns[idx].MustClick()
+	}
+	dialogButtons := func() []string {
+		v, err := pg.Eval(`() => JSON.stringify(Array.from(document.querySelectorAll('.dialog-foot button')).map((b) => b.textContent.trim()))`)
+		if err != nil {
+			return nil
+		}
+		var out []string
+		_ = json.Unmarshal([]byte(v.Value.Str()), &out)
+		return out
+	}
+	waitDialogButtons := func(want int) {
+		deadline := time.Now().Add(10 * time.Second)
+		for time.Now().Before(deadline) {
+			if len(dialogButtons()) == want {
+				return
+			}
+			time.Sleep(150 * time.Millisecond)
+		}
+	}
+	clickDialogButton := func(substr string) {
+		deadline := time.Now().Add(10 * time.Second)
+		for time.Now().Before(deadline) {
+			v, err := pg.Eval(fmt.Sprintf(`() => {
+				const bs = Array.from(document.querySelectorAll('.dialog-foot button'));
+				const b = bs.find((x) => x.textContent.includes(%q));
+				if (!b) return false;
+				b.click();
+				return true;
+			}`, substr))
+			if err == nil && v.Value.Bool() {
+				return
+			}
+			time.Sleep(150 * time.Millisecond)
+		}
+		t.Fatalf("кнопка диалога %q не найдена", substr)
+	}
+	waitChatPicks := func(want int) {
+		deadline := time.Now().Add(10 * time.Second)
+		for time.Now().Before(deadline) {
+			v, err := pg.Eval("() => document.querySelectorAll('.sc-chat-list .sc-chat-pick').length")
+			if err == nil {
+				n, _ := strconv.Atoi(v.Value.Str())
+				if n == want {
+					return
+				}
+			}
+			time.Sleep(150 * time.Millisecond)
+		}
+		t.Fatalf("записей разговора в диалоге ≠ %d", want)
+	}
+	waitToast := func(substr string, want bool) string {
+		deadline := time.Now().Add(15 * time.Second)
+		last := "<нет тоста>"
+		for time.Now().Before(deadline) {
+			v, err := pg.Eval("() => Array.from(document.querySelectorAll('.toast-text'))" +
+				".map((e) => e.textContent).join(' | ')")
+			if err == nil {
+				last = v.Value.Str()
+			}
+			if strings.Contains(last, substr) == want {
+				return last
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+		return last
+	}
+	waitSession := func(name, state string) {
+		deadline := time.Now().Add(12 * time.Second)
+		for time.Now().Before(deadline) {
+			if x, ok := sessionsInfo(t, pg)[name]; ok && x.State == state {
+				return
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+		t.Fatalf("сессия %s в состоянии %s не появилась", name, state)
+	}
+
+	// 1. Дефект 1: диалог adopt — «Сохранить контекст» (дефолт) / «Начать
+	// заново»; идентификатор разговора из аргументов кодера показан.
+	clickAdoptRow("cron-job")
+	waitDialogButtons(3)
+	btns := strings.Join(dialogButtons(), " | ")
+	for _, want := range []string{"Закрыть", "Сохранить контекст", "Начать заново"} {
+		if !strings.Contains(btns, want) {
+			t.Fatalf("диалог adopt: в футере нет %q: %q", want, btns)
+		}
+	}
+	bodyV, err := pg.Eval(`() => { const b = document.querySelector('.dialog-body'); return b ? b.innerText : ''; }`)
+	if err != nil {
+		t.Fatalf("диалог: тело: %v", err)
+	}
+	body := bodyV.Value.Str()
+	for _, want := range []string{"Кодек будет перезапущен", "Будет продолжён разговор:", "uuid-ctx"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("диалог adopt: в теле нет %q: %q", want, body)
+		}
+	}
+
+	// 2. «Сохранить контекст» → идентификатор — resume_id снимка; узел
+	// отвечает CONTEXT_UNKNOWN → диалог показывает записи разговоров.
+	clickDialogButton("Сохранить контекст")
+	waitChatPicks(2)
+	pv, err := pg.Eval(`() => Array.from(document.querySelectorAll('.sc-chat-list .sc-chat-pick'))` +
+		`.map((e) => e.innerText.replace(/\s+/g, ' ').trim()).join(' | ')`)
+	if err != nil {
+		t.Fatalf("диалог: текст списка записей: %v", err)
+	}
+	joined := pv.Value.Str()
+	picks := strings.Split(joined, " | ")
+	for _, want := range []string{"new.jsonl", "old.jsonl", "20 КБ", "10 Б"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("диалог: в списке записей нет %q: %q", want, joined)
+		}
+	}
+	am := node.adoptMsg()
+	if am.PaneID != "%7" || am.QwenSessionID != "uuid-ctx" || am.Fresh {
+		t.Fatalf("adopt: узел получил pane=%s qsid=%q fresh=%v — хочу %%7 uuid-ctx false",
+			am.PaneID, am.QwenSessionID, am.Fresh)
+	}
+
+	// 3. Выбор записи → ADOPTED: сессия создана (тост), диалог закрыт.
+	node.setAdopt(runpilotproto.ResAdopted, nil)
+	pg.MustElement(".sc-chat-list .sc-chat-pick").MustClick()
+	if toasts := waitToast("Сессия создана: cron-job", true); !strings.Contains(toasts, "Сессия создана: cron-job") {
+		t.Fatalf("тост после adopt: %q", toasts)
+	}
+	waitDialogButtons(0)
+	waitSession("cron-job", "IDLE")
+	am = node.adoptMsg()
+	if am.QwenSessionID != "new" || am.Fresh {
+		t.Fatalf("adopt: узел получил qsid=%q fresh=%v — хочу «new» false",
+			am.QwenSessionID, am.Fresh)
+	}
+
+	// 4. «Начать заново» → fresh: узел получает Fresh и пустой идентификатор.
+	node.setAdopt(runpilotproto.ResAdopted, nil)
+	clickAdoptRow("fresh-job")
+	waitDialogButtons(3)
+	clickDialogButton("Начать заново")
+	if toasts := waitToast("Сессия создана: fresh-job", true); !strings.Contains(toasts, "Сессия создана: fresh-job") {
+		t.Fatalf("тост после «Начать заново»: %q", toasts)
+	}
+	waitDialogButtons(0)
+	waitSession("fresh-job", "IDLE")
+	am = node.adoptMsg()
+	if !am.Fresh || am.QwenSessionID != "" || am.PaneID != "%8" {
+		t.Fatalf("adopt fresh: узел получил pane=%s qsid=%q fresh=%v — хочу %%8 «» true",
+			am.PaneID, am.QwenSessionID, am.Fresh)
+	}
+
+	// 5. Дефект 3: sid в адресе шлюза кодера = GONE-сессия → координатор
+	// выполняет «Восстановить» (KindRestore), а не adopt.
+	clickAdoptRow("gone-job")
+	waitDialogButtons(3)
+	clickDialogButton("Сохранить контекст")
+	if toasts := waitToast("Сессия восстановлена: task-detached", true); !strings.Contains(toasts, "Сессия восстановлена: task-detached") {
+		t.Fatalf("тост после восстановления через adopt: %q", toasts)
+	}
+	waitDialogButtons(0)
+	if n := node.restores(); n != 1 {
+		t.Fatalf("restore-команд узлу: %d, хочу 1", n)
+	}
+	if am := node.adoptMsg(); am.PaneID != "%8" {
+		t.Fatalf("дефект 3: adopt-команда ушла на панель %s — хочу, чтобы осталась %%8 (restore вместо adopt)",
+			am.PaneID)
+	}
+
+	checkConsole(t, pg)
+	writeEvidence(t, "control6_adopt.json", map[string]any{
+		"gone_sid": goneSID, "node_host": det.Host,
+		"picks": picks,
+	})
+	t.Logf("CONTROL 6: gone=%s узел=%s — диалог/выбор записи/fresh/restore OK",
+		goneSID, det.Host)
+}

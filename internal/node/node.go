@@ -535,11 +535,20 @@ func (n *Node) cycle(ctx context.Context, send func(proto.Msg) error) error {
 	umSet := make(map[string]PaneInfo, len(panes))
 	osUser := OSUser()
 	tmuxBin := n.cfg.Node.TmuxBin
+	cmdlineRe := n.prof.Cmdline()
 	for _, p := range panes {
 		if p.Dead || !p.Match || p.SID != "" {
 			continue
 		}
 		umSet[p.PaneID] = p
+		// v0.3.68 (ТЗ 1.9): адрес шлюза кодера (sid — дефект 3: «Восстановить»
+		// вместо adopt) и uuid из аргументов кодера (идентификатор
+		// «Сохранить контекст», дефект 1).
+		gs, rid := "", ""
+		if coderPID := coderPIDInTable(table, p.PanePID, cmdlineRe); coderPID > 0 {
+			gs = gatewaySIDFromURL(readOpenAIBaseURL(coderPID))
+			rid = resumeIDFromArgs(table.args[coderPID])
+		}
 		unmanaged = append(unmanaged, proto.UnmanagedPane{
 			PaneID: p.PaneID, Session: p.Session, Dir: p.Dir,
 			Cmd: p.Command, Socket: p.Socket,
@@ -549,6 +558,7 @@ func (n *Node) cycle(ctx context.Context, send func(proto.Msg) error) error {
 			Window: p.Window, PaneIndex: p.PaneIndex,
 			CWDDeleted: cwdDeleted(p.PanePID),
 			OsUser: osUser, TmuxBin: tmuxBin,
+			GatewaySID: gs, ResumeID: rid,
 		})
 	}
 	n.umMu.Lock()

@@ -6,8 +6,12 @@ package node
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"runpilot/internal/proto"
 )
@@ -53,6 +57,9 @@ func TestAdopt(t *testing.T) {
 	m.PaneID = paneID
 	m.SID = "NEWSID"
 	m.Env = map[string]string{"OPENAI_API_KEY": "runpilot"}
+	// v0.3.68 (ТЗ 1.9): кодера в панели нет — «Начать заново» (без
+	// идентификатора разговора).
+	m.Fresh = true
 	rep, err := n.Handle(context.Background(), m)
 	if err != nil {
 		t.Fatal(err)
@@ -118,6 +125,8 @@ func TestAdoptNoCoderRespawns(t *testing.T) {
 	m.PaneID = paneID
 	m.SID = "NEWSID"
 	m.Env = map[string]string{"OPENAI_API_KEY": "runpilot"}
+	// v0.3.68 (ТЗ 1.9): кодера в панели нет — «Начать заново».
+	m.Fresh = true
 	rep, err := n.Handle(context.Background(), m)
 	if err != nil {
 		t.Fatal(err)
@@ -127,6 +136,9 @@ func TestAdoptNoCoderRespawns(t *testing.T) {
 	}
 	if ex.callContains("send-keys") {
 		t.Error("send-keys при отсутствии кодера не нужен (выходить не к кому)")
+	}
+	if ex.callContains("--resume") {
+		t.Error("«Начать заново» — respawn без --resume")
 	}
 	if !ex.callContains("respawn-pane", "-k", paneID) {
 		t.Error("нет respawn-pane -k")
@@ -185,6 +197,9 @@ func TestAdoptUnknownWithCoderQuits(t *testing.T) {
 	m.PaneID = paneID
 	m.SID = "NEWSID"
 	m.Env = map[string]string{"OPENAI_API_KEY": "runpilot"}
+	// v0.3.68 (ТЗ 1.9): кодер жив, идентификатора разговора в аргументах
+	// нет — «Начать заново» (тест проверяет выход/ожидание/respawn).
+	m.Fresh = true
 	rep, err := n.Handle(context.Background(), m)
 	if err != nil {
 		t.Fatal(err)
@@ -204,6 +219,187 @@ func TestAdoptUnknownWithCoderQuits(t *testing.T) {
 	if !ex.callContains("set-option", "@runpilot_sid", "NEWSID") {
 		t.Error("не поставлен @runpilot_sid")
 	}
+}
+
+// TestAdoptContextUnknown — v0.3.68 (ТЗ 1.9, дефект 1): идентификатора
+// разговора нет (аргументы кодера пусты) и «Начать заново» не задано →
+// CONTEXT_UNKNOWN + записи разговоров каталога панели (выбор владельца;
+// та же ветка, что restore, ТЗ 1.8). Панель не перезапускается.
+func TestAdoptContextUnknown(t *testing.T) {
+	const paneID = "%36"
+	dir := "/home/user/OlvinLab"
+	home := t.TempDir()
+	t.Setenv("QWEN_HOME", home)
+	chatsDir := filepath.Join(home, "projects", "-home-user-OlvinLab", "chats")
+	if err := os.MkdirAll(chatsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	write := func(name, body string, mt time.Time) {
+		p := filepath.Join(chatsDir, name)
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(p, mt, mt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("old.jsonl", "AAAAAAAAAA", now.Add(-time.Hour)) // 10 байт
+	write("new.jsonl", "BBBBBBBBBBBBBBBBBBBB", now)       // 20 байт
+
+	psOut := "1\t0\t0\t999999\t/sbin/init\n4248\t1\t1000\t50\tbash\n"
+	paneOut := paneLine("OlvinLab", paneID, 4248, "bash", 0, "", "", dir)
+	ex := &fakeExec{respond: scanRespond(psOut, paneOut, idleScreen)}
+	n := newTestNode(t, ex)
+	seedUnmanaged(t, n, PaneInfo{PaneID: paneID})
+
+	m := proto.New(proto.KindAdopt)
+	m.CmdID = "c1"
+	m.PaneID = paneID
+	m.SID = "NEWSID"
+	m.Env = map[string]string{"OPENAI_API_KEY": "runpilot"}
+	rep, err := n.Handle(context.Background(), m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Result != proto.ResContextUnknown {
+		t.Fatalf("Result = %q, хочу CONTEXT_UNKNOWN", rep.Result)
+	}
+	if len(rep.Chats) != 2 {
+		t.Fatalf("Chats = %+v, хочу 2 записи", rep.Chats)
+	}
+	if rep.Chats[0].File != "new.jsonl" || rep.Chats[0].Size != 20 ||
+		rep.Chats[1].File != "old.jsonl" || rep.Chats[1].Size != 10 {
+		t.Fatalf("Chats = %+v, хочу [new.jsonl(20Б), old.jsonl(10Б)] — от свежих к старым",
+			rep.Chats)
+	}
+	if ex.callContains("respawn-pane") || ex.callContains("send-keys") {
+		t.Error("без выбора записи панель не перезапускается")
+	}
+}
+
+// TestAdoptResume — v0.3.68 (ТЗ 1.9, дефект 1): «Сохранить контекст»
+// (дефолт) с идентификатором — координатор передаёт его в QwenSessionID →
+// respawn-pane с --resume <uuid>: разговор продолжается, панель принимается.
+func TestAdoptResume(t *testing.T) {
+	const paneID = "%37"
+	psOut := "1\t0\t0\t999999\t/sbin/init\n4249\t1\t1000\t50\tbash\n"
+	paneOut := paneLine("OlvinLab", paneID, 4249, "bash", 0, "", "", "/home/user/OlvinLab")
+	ex := &fakeExec{respond: scanRespond(psOut, paneOut, idleScreen)}
+	n := newTestNode(t, ex)
+	seedUnmanaged(t, n, PaneInfo{PaneID: paneID})
+
+	m := proto.New(proto.KindAdopt)
+	m.CmdID = "c1"
+	m.PaneID = paneID
+	m.SID = "NEWSID"
+	m.Env = map[string]string{"OPENAI_API_KEY": "runpilot"}
+	m.QwenSessionID = "uuid-ctx"
+	rep, err := n.Handle(context.Background(), m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Result != proto.ResAdopted {
+		t.Fatalf("Result = %q, хочу ADOPTED", rep.Result)
+	}
+	if !ex.callContains("respawn-pane", "-k", paneID) {
+		t.Error("нет respawn-pane -k")
+	}
+	if !ex.callContains("--resume", "uuid-ctx") {
+		t.Error("нет --resume <uuid> (разговор должен продолжиться)")
+	}
+	if !ex.callContains("set-option", "@runpilot_sid", "NEWSID") {
+		t.Error("не поставлен @runpilot_sid")
+	}
+}
+
+// TestGatewaySIDFromURL — sid из адреса шлюза кодера (<base>/s/<sid>/v1);
+// без подстроки или пустой sid → "" (ТЗ 1.9, дефект 3).
+func TestGatewaySIDFromURL(t *testing.T) {
+	cases := []struct{ url, want string }{
+		{"http://gw:8787/s/S-1/v1", "S-1"},
+		{"http://gw:8787/s/uuid-x/v1/chat", "uuid-x"},
+		{"http://gw:8787/v1", ""},
+		{"http://gw:8787/s//v1", ""},
+		{"", ""},
+	}
+	for _, c := range cases {
+		if got := gatewaySIDFromURL(c.url); got != c.want {
+			t.Errorf("gatewaySIDFromURL(%q) = %q, хочу %q", c.url, got, c.want)
+		}
+	}
+}
+
+// TestResumeIDFromArgs — uuid из командной строки кодера: --resume
+// приоритетнее --session-id; аргументов нет → "" (ТЗ 1.9, дефект 1).
+func TestResumeIDFromArgs(t *testing.T) {
+	cases := []struct{ args, want string }{
+		{"qwen --resume u1 --session-id u2", "u1"},
+		{"qwen --session-id u2", "u2"},
+		{"qwen --resume", ""},
+		{"qwen", ""},
+		{"", ""},
+	}
+	for _, c := range cases {
+		if got := resumeIDFromArgs(c.args); got != c.want {
+			t.Errorf("resumeIDFromArgs(%q) = %q, хочу %q", c.args, got, c.want)
+		}
+	}
+}
+
+// TestCoderPIDInTable — первый PID кодера в дереве панели (cmdline-совпадение);
+// кодера нет → 0; re пуст → 0 (ТЗ 1.9: по нему читаются адрес шлюза и аргументы).
+func TestCoderPIDInTable(t *testing.T) {
+	re := regexp.MustCompile(`qwen`)
+	tab := &procTable{
+		children: map[int][]int{1: {10}, 10: {11, 12}},
+		args: map[int]string{
+			1: "/sbin/init", 10: "bash",
+			11: "qwen --resume u1", 12: "node app.js",
+		},
+	}
+	if got := coderPIDInTable(tab, 10, re); got != 11 {
+		t.Errorf("coderPIDInTable(10) = %d, хочу 11", got)
+	}
+	if got := coderPIDInTable(tab, 1, re); got != 11 {
+		t.Errorf("coderPIDInTable(1) = %d, хочу 11 (BFS через дерево)", got)
+	}
+	if got := coderPIDInTable(tab, 99, re); got != 0 {
+		t.Errorf("coderPIDInTable(99) = %d, хочу 0 (панели нет)", got)
+	}
+	if got := coderPIDInTable(tab, 10, nil); got != 0 {
+		t.Errorf("coderPIDInTable(nil re) = %d, хочу 0", got)
+	}
+}
+
+// TestCycleUnmanagedGatewaySIDResumeID — цикл (ТЗ 1.9, дефекты 1 и 3):
+// UNMANAGED-панель с кодером — снимок несёт GatewaySID (из адреса шлюза
+// кодера) и ResumeID (из аргументов кодера).
+func TestCycleUnmanagedGatewaySIDResumeID(t *testing.T) {
+	psOut := "1\t0\t0\t999999\t/sbin/init\n" +
+		"5002\t1\t1000\t50\tqwen --resume uuid-c\n"
+	unmanaged := paneLine("s2", "%32", 5002, "qwen", 0, "", "", "/p2")
+	ex := &fakeExec{respond: scanRespond(psOut, unmanaged, idleScreen)}
+	n := restoreNode(t, ex, map[int]string{5002: GatewayCoderURL(testExternalGateway, "S-XYZ")})
+
+	var msgs []proto.Msg
+	if err := n.cycle(context.Background(), func(m proto.Msg) error {
+		msgs = append(msgs, m)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range msgs {
+		if m.Type != proto.KindUnmanaged || len(m.Unmanaged) != 1 {
+			continue
+		}
+		u := m.Unmanaged[0]
+		if u.GatewaySID != "S-XYZ" || u.ResumeID != "uuid-c" {
+			t.Fatalf("unmanaged = %+v, хочу GatewaySID=S-XYZ ResumeID=uuid-c", u)
+		}
+		return
+	}
+	t.Fatal("нет KindUnmanaged со снимком панели в цикле")
 }
 
 // TestAdoptManaged — панель уже с @runpilot_sid → MANAGED.

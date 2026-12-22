@@ -318,6 +318,10 @@ type Msg struct {
 	Agent string `json:"agent,omitempty"`
 	// QwenSessionID — UUIDv4 (ТЗ Relay §3): --session-id / --resume / --chat-recording.
 	QwenSessionID string `json:"qwen_session_id,omitempty"`
+	// Fresh — «Начать заново» (v0.3.68, ТЗ 1.9, adopt): respawn без --resume
+	// (новый разговор). Ложь/пусто — «Сохранить контекст» (дефолт):
+	// идентификатор берётся из QwenSessionID.
+	Fresh bool `json:"fresh,omitempty"`
 	// Test — тестовая сессия (v0.3.2): каталог из node.tests.allowed_dirs,
 	// сокет node.tests.socket (никогда default).
 	Test bool `json:"test,omitempty"`
@@ -484,6 +488,14 @@ type UnmanagedPane struct {
 	// (ssh os_user@host "<tmux_bin> -L <socket> attach -t …").
 	OsUser  string `json:"os_user,omitempty"`
 	TmuxBin string `json:"tmux_bin,omitempty"`
+	// v0.3.68 (ТЗ 1.9, дефект 3): sid из адреса шлюза кодера
+	// (<base>/s/<sid>/v1) — если он принадлежит завершённой сессии,
+	// «Перезапустить под runpilot» выполняет restore вместо adopt.
+	// Пусто = кодер не за шлюзом (или кодера в панели нет).
+	GatewaySID string `json:"gateway_sid,omitempty"`
+	// ResumeID — uuid после --resume в командной строке кодера (идентификатор
+	// «Сохранить контекст», ТЗ 1.9). Пусто = аргумента нет.
+	ResumeID string `json:"resume_id,omitempty"`
 }
 
 // TurnReport — разобранный последний ход (ТЗ Relay §2/§6). Узел → координатор.
