@@ -613,7 +613,9 @@ export const T = {
     // Фаза 1 объединения: управление моделью сервера скриптом vllm.
     vllmTitle: 'Модель сервера',
     vllmProfile: 'Профиль',
-    vllmActive: 'Активный',
+    vllmStatus: 'Статус',
+    vllmStatusOn: 'Активен',
+    vllmStatusOff: 'Выключен',
     vllmStart: 'Запустить',
     vllmStop: 'Остановить',
     vllmAutostop: 'Автостоп',

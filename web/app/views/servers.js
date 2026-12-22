@@ -126,6 +126,10 @@ function ServerDetail({ name }) {
 // Фаза 4: профиль, отличный от активного, запускает switch (drain-then-
 // switch на стороне API); пока сервер в DRAINING — кнопки запуска
 // заблокированы и показана подсказка (идёт перезагрузка модели).
+// v0.3.68: оформление по предложениям владельца 2026-12-22 — содержимое
+// в карточке (.card .vllm-card), единая сетка подписей/контролов
+// (.sc-dl--grid), группы строк с разделителем, бейдж статуса с точкой
+// без имени модели, «Остановить» — danger; детали — в CSS-комментарии.
 function VllmSection({ name, state }) {
   const [st, setSt] = useState(null);
   const [err, setErr] = useState('');
@@ -202,74 +206,83 @@ function VllmSection({ name, state }) {
     onClick=${load} />`;
   if (st === null) {
     return html`<${Section} title=${T.servers.vllmTitle}>
-      ${err === ''
-        ? html`<div class="skeleton" style=${{ height: '120px' }}></div>`
-        : html`<div class="field-row">
-            <${SectionEmpty} text=${T.servers.vllmLoadErr + ': ' + err} />
-            ${refreshBtn}
-          </div>`}
+      <div class="card vllm-card">
+        ${err === ''
+          ? html`<div class="skeleton" style=${{ height: '120px' }}></div>`
+          : html`<div class="field-row">
+              <${SectionEmpty} text=${T.servers.vllmLoadErr + ': ' + err} />
+              ${refreshBtn}
+            </div>`}
+      </div>
     </${Section}>`;
   }
   return html`<${Section} title=${T.servers.vllmTitle}>
-    ${profiles.length === 0
-      ? html`<div class="field-row">
-          <${SectionEmpty} text=${T.servers.vllmEmpty} />
-          ${refreshBtn}
-        </div>`
-      : html`<div>
-        <dl class="sc-dl">
-          <div><dt>${T.servers.vllmProfile}</dt><dd>
-            <${OptionsDropdown} options=${profiles} selected=${profile} onSelect=${setProfile} />
-          </dd></div>
-          <div><dt>${T.servers.vllmActive}</dt><dd>
-            <${Badge} tone=${st.active ? 'var(--color-success)' : 'var(--color-text-muted)'}
-              label=${st.active || T.units.none} />
-          </dd></div>
-          <div><dt>${T.servers.vllmAutostopState}</dt><dd>
-            ${autostopMin > 0
-              ? html`<${Badge} tone="var(--color-success)"
-                  label=${autostopMin + ' ' + T.servers.vllmUnitMin} />`
-              : html`<${Badge} tone="var(--color-text-muted)"
-                  label=${T.servers.vllmAutostopOff} />`}
-            ${autostopWarn
-              ? html`<div class="field-err">${T.servers.vllmAutostopWarn}</div>`
-              : null}
-          </dd></div>
-          ${lastReq ? html`<div><dt>${T.servers.vllmLastRequest}</dt><dd>
-            ${lastReq.toLocaleString()}
-            ${autostopMin > 0 ? html`<div class="field-err field-hint">${shutdownMin > 0
-              ? T.servers.vllmShutdownIn(shutdownMin)
-              : T.servers.vllmShutdownSoon}</div>` : null}
-          </dd></div>` : null}
-          <div><dt>${T.servers.vllmMinutes}</dt><dd>
-            <input type="number" min="0" max=${VLLM.autostopMaxMin} value=${minutes}
-              onInput=${(e) => setMinutes(e.target.value)} />
-            ${minutesOk
-              ? html`<div class="field-err field-hint">${T.servers.vllmMinutesHint}</div>`
-              : html`<div class="field-err">${T.servers.vllmMinutesErr}</div>`}
-          </dd></div>
-        </dl>
-        <div class="detail-actions">
-          <${Button} variant="primary" label=${primaryLabel}
-            loading=${busy === primaryBusy}
-            disabled=${busy !== '' || profile === '' || draining}
-            title=${draining ? T.servers.vllmSwitchHint : ''}
-            onClick=${() => act(primaryBusy,
-              switching ? { action: 'switch', profile } : { action: 'start', profile },
-              primaryLabel)} />
-          <${Button} variant="secondary" label=${T.servers.vllmStop}
-            loading=${busy === 'stop'} disabled=${busy !== ''}
-            onClick=${() => act('stop', { action: 'stop' }, T.servers.vllmStop)} />
-          <${Button} variant="secondary" label=${T.servers.vllmAutostop}
-            loading=${busy === 'autostop'} disabled=${busy !== '' || !minutesOk}
-            title=${minutesOk ? '' : T.servers.vllmMinutesErr}
-            onClick=${() => act('autostop', { action: 'autostop', minutes: minutesNum }, T.servers.vllmAutostop)} />
-        </div>
-        ${draining
-          ? html`<div class="field-err field-hint">${T.servers.vllmSwitchHint}</div>`
-          : null}
-        ${st.status ? html`<pre class="code-block">${st.status}</pre>` : null}
-      </div>`}
+    <div class="card vllm-card">
+      ${profiles.length === 0
+        ? html`<div class="field-row">
+            <${SectionEmpty} text=${T.servers.vllmEmpty} />
+            ${refreshBtn}
+          </div>`
+        : html`<div>
+          <dl class="sc-dl sc-dl--grid">
+            <div class="sc-dl-group">
+              <div><dt>${T.servers.vllmProfile}</dt><dd>
+                <${OptionsDropdown} options=${profiles} selected=${profile} onSelect=${setProfile} />
+              </dd></div>
+              <div><dt>${T.servers.vllmStatus}</dt><dd>
+                <${Badge} dot
+                  tone=${st.active ? 'var(--color-success)' : 'var(--color-text-muted)'}
+                  label=${st.active ? T.servers.vllmStatusOn : T.servers.vllmStatusOff} />
+              </dd></div>
+            </div>
+            <div class="sc-dl-group">
+              <div><dt>${T.servers.vllmAutostopState}</dt><dd>
+                ${autostopMin > 0
+                  ? html`<${Badge} tone="var(--color-success)"
+                      label=${autostopMin + ' ' + T.servers.vllmUnitMin} />`
+                  : html`<${Badge} tone="var(--color-text-muted)"
+                      label=${T.servers.vllmAutostopOff} />`}
+                ${autostopWarn
+                  ? html`<div class="field-err">${T.servers.vllmAutostopWarn}</div>`
+                  : null}
+              </dd></div>
+              ${lastReq ? html`<div><dt>${T.servers.vllmLastRequest}</dt><dd>
+                ${lastReq.toLocaleString()}
+                ${autostopMin > 0 ? html`<div class="field-err field-hint">${shutdownMin > 0
+                  ? T.servers.vllmShutdownIn(shutdownMin)
+                  : T.servers.vllmShutdownSoon}</div>` : null}
+              </dd></div>` : null}
+              <div><dt>${T.servers.vllmMinutes}</dt><dd>
+                <input type="number" min="0" max=${VLLM.autostopMaxMin} value=${minutes}
+                  onInput=${(e) => setMinutes(e.target.value)} />
+                ${minutesOk
+                  ? html`<div class="field-err field-hint">${T.servers.vllmMinutesHint}</div>`
+                  : html`<div class="field-err">${T.servers.vllmMinutesErr}</div>`}
+              </dd></div>
+            </div>
+          </dl>
+          <div class="detail-actions">
+            <${Button} variant="primary" label=${primaryLabel}
+              loading=${busy === primaryBusy}
+              disabled=${busy !== '' || profile === '' || draining}
+              title=${draining ? T.servers.vllmSwitchHint : ''}
+              onClick=${() => act(primaryBusy,
+                switching ? { action: 'switch', profile } : { action: 'start', profile },
+                primaryLabel)} />
+            <${Button} variant="danger" label=${T.servers.vllmStop}
+              loading=${busy === 'stop'} disabled=${busy !== ''}
+              onClick=${() => act('stop', { action: 'stop' }, T.servers.vllmStop)} />
+            <${Button} variant="secondary" label=${T.servers.vllmAutostop}
+              loading=${busy === 'autostop'} disabled=${busy !== '' || !minutesOk}
+              title=${minutesOk ? '' : T.servers.vllmMinutesErr}
+              onClick=${() => act('autostop', { action: 'autostop', minutes: minutesNum }, T.servers.vllmAutostop)} />
+          </div>
+          ${draining
+            ? html`<div class="field-err field-hint">${T.servers.vllmSwitchHint}</div>`
+            : null}
+          ${st.status ? html`<pre class="code-block">${st.status}</pre>` : null}
+        </div>`}
+    </div>
   </${Section}>`;
 }
 

@@ -612,7 +612,9 @@ export const T = {
     // Merge phase 1: server model control via the vllm script.
     vllmTitle: 'Server model',
     vllmProfile: 'Profile',
-    vllmActive: 'Active',
+    vllmStatus: 'Status',
+    vllmStatusOn: 'Active',
+    vllmStatusOff: 'Off',
     vllmStart: 'Start',
     vllmStop: 'Stop',
     vllmAutostop: 'Autostop',
