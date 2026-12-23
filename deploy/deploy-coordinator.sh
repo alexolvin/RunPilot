@@ -105,6 +105,16 @@ VCS_MOD="$(go version -m "$NEW_BIN" 2>/dev/null | awk -F'vcs.modified=' '/vcs.mo
 printf 'vcs.revision: %s\n' "${VCS_REV:-unknown}"
 printf 'vcs.modified: %s\n' "${VCS_MOD:-unknown}"
 [ "$VCS_MOD" != "true" ] || fail "vcs.modified=true — бинарник из грязного дерева; выкат только из чистого HEAD (закоммить/состейджить и пересобрать)"
+# 5.1 — сверка vcs.revision с ожидаемой ревизией (env EXPECTED_REV или
+# git-репозиторий скрипта); расхождение — отказ. Ожидаемая ревизия
+# неизвестна (нет env и нет git) — пометка и пропуск.
+EXPECTED_REV="${EXPECTED_REV:-$(git -C "$(cd "$(dirname "$0")/.." && pwd)" rev-parse HEAD 2>/dev/null || true)}"
+if [ -n "$EXPECTED_REV" ]; then
+  [ "$VCS_REV" = "$EXPECTED_REV" ] || fail "vcs.revision нового бинарника (${VCS_REV:-unknown}) != ожидаемой ревизии ($EXPECTED_REV)"
+  printf 'сверка ревизии: %s = ожидаемая — ок\n' "$VCS_REV"
+else
+  echo "пометка: ожидаемая ревизия неизвестна (нет EXPECTED_REV и git-репозитория) — сверка ревизии пропущена" >&2
+fi
 
 # --- 2/5 бэкап ---
 COORD_DIR="$(dirname "$COORD_BIN")"

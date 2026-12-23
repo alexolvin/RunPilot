@@ -33,7 +33,9 @@ build:
 
 # node-upgrade-line — самодостаточная строка обновления УЗЛА (копируется и
 # запускается на узле). Читает sha256sum УСТАНОВЛЕННОГО бинарника координатора
-# (не вручную!). Вывод: SHA256 из 64 hex-символов + аргумент хоста координатора;
+# (не вручную!). Вывод: SHA256 из 64 hex-символов + аргумент хоста координатора
+# + ожидаемая ревизия (вторая строка «runpilot version» установленного
+# бинарника — 5.1; если ревизию не прочесть — строка без неё);
 # при любом отклонении (не 64 / не hex) — FAIL, строка не печатается.
 # Координатор на coord (перенос srv-a→coord): адресация по Tailscale IP
 # (правило 1) — хост координатора берётся из `tailscale ip -4` (фолбэк hostname).
@@ -51,8 +53,14 @@ node-upgrade-line:
 	  exit 1; \
 	fi; \
 	case "$$sha" in *[!0-9a-f]*) echo "FAIL: не hex: '$$sha'" >&2; exit 1;; esac; \
-	printf 'scp %s:%s /tmp/upgrade-node.sh \\\n  && bash /tmp/upgrade-node.sh %s %s\n' \
-	  "$(COORD_HOST)" "$(UPGRADE_NODE_SH)" "$$sha" "$(COORD_HOST)"
+	rev=$$("$(COORD_BIN)" version 2>/dev/null | sed -n '2p'); \
+	if [ -n "$$rev" ]; then \
+	  printf 'scp %s:%s /tmp/upgrade-node.sh \\\n  && bash /tmp/upgrade-node.sh %s %s %s\n' \
+	    "$(COORD_HOST)" "$(UPGRADE_NODE_SH)" "$$sha" "$(COORD_HOST)" "$$rev"; \
+	else \
+	  printf 'scp %s:%s /tmp/upgrade-node.sh \\\n  && bash /tmp/upgrade-node.sh %s %s\n' \
+	    "$(COORD_HOST)" "$(UPGRADE_NODE_SH)" "$$sha" "$(COORD_HOST)"; \
+	fi
 
 # W3: фиксированные ESM/шрифты/иконки из npm → web/ + хеши (web/vendor/VERSIONS.txt).
 vendor-web:

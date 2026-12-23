@@ -3,7 +3,7 @@
 # и перезапустить node-службу. Запускается ОДНОЙ командой на машине узла.
 #
 # Использование (на узле):
-#   upgrade-node.sh <EXPECTED_SHA256> [COORD_HOST]
+#   upgrade-node.sh <EXPECTED_SHA256> [COORD_HOST] [EXPECTED_REV]
 #
 #   <EXPECTED_SHA256>  SHA256 бинарника нужного коммита, проверенный оператором на
 #                      координаторе:  sha256sum ~/.local/bin/runpilot
@@ -11,6 +11,13 @@
 #                      совпадении (иначе — FAIL, работающий узел не трогается).
 #                      Допускается формат sha256sum («<hex>  путь»).
 #   [COORD_HOST]       хост координатора (по умолчанию node-a; tailscale).
+#   [EXPECTED_REV]     ожидаемая ревизия (5.1 — сверка с vcs.revision
+#                      установленного бинарника; расхождение — FAIL до замены,
+#                      целевой бинарник не тронут). Берётсяenv или из третьего
+#                      аргумента; при LOCAL_BIN и двух аргументах второй
+#                      аргумент — ревизия (COORD_HOST там не используется).
+#                      Если на узле нет go, фактическую ревизию читает сам
+#                      бинарник («runpilot version», вторая строка).
 #
 # Переменные окружения (опционально, переопределяют пути/поведение):
 #   COORD_BIN      бинарник на координаторе (по умолчанию ~/.local/bin/runpilot)
@@ -48,6 +55,16 @@ EXPECTED_SHA="${1:-}"
 LOCAL_BIN="${LOCAL_BIN:-}"
 RESTART_CMD="${RESTART_CMD:-}"
 IS_ACTIVE_CMD="${IS_ACTIVE_CMD:-}"
+
+# 5.1 — ожидаемая ревизия: env или позиционный аргумент (см. шапку).
+EXPECTED_REV="${EXPECTED_REV:-}"
+if [ -z "$EXPECTED_REV" ]; then
+  if [ -n "${3:-}" ]; then
+    EXPECTED_REV="$3"
+  elif [ -n "${2:-}" ] && [ -n "$LOCAL_BIN" ]; then
+    EXPECTED_REV="$2"
+  fi
+fi
 
 NODE_DIR="$(dirname "$NODE_BIN")"
 TMP_BIN=""
@@ -132,6 +149,26 @@ printf '    фактично: %s\n' "$ACTUAL_SHA"
 # сохранённые права источника могут не давать +x, а предпроверка ниже запускает
 # этот файл напрямую — без 0755 шаг 3 падает на «Permission denied».
 chmod 0755 "$TMP_BIN" || fail "chmod 0755 $TMP_BIN не удался"
+
+# 5.1 — сверка vcs.revision ДО установки: расхождение — целевой не тронут.
+# Фактическая ревизия: go version -m; если на узле нет go — сам бинарник
+# («runpilot version», вторая строка — vcs.revision).
+if [ -n "$EXPECTED_REV" ]; then
+  if command -v go >/dev/null 2>&1; then
+    ACTUAL_REV="$(go version -m "$TMP_BIN" 2>/dev/null | awk -F'vcs.revision=' '/vcs.revision=/{print $2; exit}' || true)"
+  else
+    ACTUAL_REV="$("$TMP_BIN" version 2>/dev/null | sed -n '2p' || true)"
+  fi
+  [ -n "$ACTUAL_REV" ] || fail "vcs.revision бинарника нечитабельна (go version -m / runpilot version) — сверка невозможна (узел не изменён)"
+  if [ "$ACTUAL_REV" != "$EXPECTED_REV" ]; then
+    printf '    ожидаемая ревизия : %s\n' "$EXPECTED_REV" >&2
+    printf '    фактическая ревизия: %s\n' "$ACTUAL_REV" >&2
+    fail "vcs.revision != ожидаемой ревизии — бинарник не установлен (узел не изменён)"
+  fi
+  printf '    сверка ревизии: %s = ожидаемая — ок\n' "$ACTUAL_REV"
+else
+  echo "    (пометка: EXPECTED_REV не задана — сверка ревизии пропущена)"
+fi
 
 echo "==> 3/6 предпроверка: doctor новым бинарником (до замены)"
 DOCTOR_OUT="$(mktemp "${TMPDIR:-/tmp}/rp-doctor.new.XXXXXX")"

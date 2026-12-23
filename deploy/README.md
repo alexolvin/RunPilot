@@ -86,7 +86,8 @@ sudo bash /tmp/vllm-install.sh /tmp/vllm.sh
    (бэкап, атомарная замена, рестарт, проверка активности). После рестарта узлы
    сами переподключаются (≤30с, W12 п.1) и self-update до версии координатора.
 4. **Обновление узлов** — для каждого ONLINE-узла (tailscale ssh):
-   `upgrade-node.sh <sha> node-a` (строка — `make node-upgrade-line`).
+   `upgrade-node.sh <sha> node-a <rev>` (строка — `make node-upgrade-line`;
+   она включает ожидаемую ревизию — 5.1).
    Узлы уже self-update при рестарте, но явная строка — гарантия и для узлов,
    которые не self-updated. **OFFLINE-узлы** — НЕ трогаем; список передаём
    оператору с одной строкой обновления на узел.
@@ -100,6 +101,11 @@ sudo bash /tmp/vllm-install.sh /tmp/vllm.sh
 рестарт, проверка активности. **ОТКАЗЫВАЕТ** при `vcs.modified=true`
 (бинарник из грязного дерева) — выкат только из чистого HEAD.
 
+**Сверка ревизии (5.1).** `vcs.revision` нового бинарника сверяется с
+ожидаемой ревизией — `EXPECTED_REV` (env) или `git rev-parse HEAD`
+репозитория, где лежит скрипт; расхождение — отказ ДО касания цели.
+Ожидаемая ревизия неизвестна (нет env и нет git) — пометка и пропуск.
+
 ```
 deploy-coordinator.sh <NEW_BIN>
 ```
@@ -109,11 +115,13 @@ deploy-coordinator.sh <NEW_BIN>
 | `COORD_BIN` | `$HOME/.local/bin/runpilot` |
 | `COORD_SERVICE` | `runpilot` |
 | `RESTART_CMD` / `IS_ACTIVE_CMD` | [test-hook] подмена systemctl (песочница) |
+| `EXPECTED_REV` | `git rev-parse HEAD` репозитория скрипта (5.1); вне репозитория — пусто (пропуск с пометкой) |
 
-- Тест: `bash deploy/deploy-coordinator.sandbox-test.sh` — 13/13 (отказ при
+- Тест: `bash deploy/deploy-coordinator.sandbox-test.sh` — 17/17 (отказ при
   `vcs.modified=true`; PASS при `false` с атомарной заменой; `dist_dir` =
   бинарник координатора; дефолтный `COORD_BIN` резолвится в `$HOME` —
-  регресс литеральной тильды).
+  регресс литеральной тильды; E — отказ при расхождении `EXPECTED_REV`
+  с `vcs.revision`, цель не тронута).
 - `shellcheck deploy/deploy-coordinator.sh deploy/deploy-coordinator.sandbox-test.sh` —
   0 замечаний.
 
@@ -123,6 +131,13 @@ deploy-coordinator.sh <NEW_BIN>
 tailscale), сверяет SHA256, делает предпроверку doctor, бэкапит, атомарно
 заменяет (`mv -f`, ETXTBSY-безопасно), перезапускает `runpilot-node` и
 проверяет doctor (при FAIL — атомарный откат `mv -f`).
+
+**Сверка ревизии (5.1).** При заданной `EXPECTED_REV` (третий аргумент или
+env; при `LOCAL_BIN` и двух аргументах второй аргумент — ревизия) скрипт
+сверяет `vcs.revision` бинарника до замены: `go version -m`, а если на узле
+нет go — сам бинарник (`runpilot version`, вторая строка — vcs.revision).
+Расхождение — FAIL до замены (целевой не тронут); ревизия не задана —
+пометка и пропуск.
 
 ### Самодостаточная строка оператора (на машине узла, чистая машина)
 
@@ -136,7 +151,9 @@ scp node-a:/mdisk/myhub/RunPilot/deploy/upgrade-node.sh /tmp/upgrade-node.sh \
 
 - Строка печатается командой **`make node-upgrade-line`** (на координаторе):
   читает `sha256sum` установленного бинарника координатора, проверяет 64 hex
-  (иначе FAIL, строка не печатается). Ручной перенос SHA запрещён.
+  (иначе FAIL, строка не печатается), добавляет ожидаемую ревизию (вторая
+  строка `runpilot version` установленного бинарника — 5.1; если ревизию
+  не прочесть — строка без неё). Ручной перенос SHA запрещён.
   `02b40790…` — SHA256 бинарника текущего координатора
   (`~/.local/bin/runpilot` на node-a, = HEAD `3ba63ef`,
   `vcs.modified=false`). **Проверить на координаторе:**
@@ -153,7 +170,7 @@ PASS тот же файл `mv -f` на место; `trap EXIT` удаляет в
 ### Аргументы и env
 
 ```
-upgrade-node.sh <EXPECTED_SHA256> [COORD_HOST]
+upgrade-node.sh <EXPECTED_SHA256> [COORD_HOST] [EXPECTED_REV]
 ```
 
 | env | значение по умолчанию |
@@ -169,7 +186,8 @@ upgrade-node.sh <EXPECTED_SHA256> [COORD_HOST]
 
 - `shellcheck deploy/upgrade-node.sh` — 0 замечаний.
 - `bash deploy/upgrade-node.sandbox-test.sh` — полный проход шагов 1–6 на
-  PASS-пути (включая `umask 077`), 16/16.
+  PASS-пути (включая `umask 077`), 24/24 (F — совпала ревизия; G —
+  расхождение, FAIL до замены; H — без go на узле ревизию читает бинарник).
 
 Артефакты: `docs/evidence/upgrade-node-v3-2026-10-07/upgrade-node.md`
 (п.1), `docs/evidence/coordinator-redeploy-execrule-2026-10-07/deploy.md`

@@ -90,6 +90,45 @@ func main() {
 GO
 ( cd "$SB" && CGO_ENABLED=0 go build -o oldbin old.go && CGO_ENABLED=0 go build -o newbin new.go ) \
   || { echo "не удалось собрать фейковые бинарники" >&2; exit 2; }
+# 5.1 — stampbin: бинарник из git-репозитория, у него есть vcs.revision.
+mkdir -p "$SB/revrepo"
+cp -a "$SB/new.go" "$SB/revrepo/main.go"
+( cd "$SB/revrepo" && git init -q && git config user.email t@t && git config user.name t \
+  && go mod init fake && git add -A && git commit -qm init && CGO_ENABLED=0 go build -o stampbin . ) \
+  || { echo "не удалось собрать stampbin" >&2; exit 2; }
+REV="$(git -C "$SB/revrepo" rev-parse HEAD)"
+SHA_STAMP="$(sha256sum "$SB/revrepo/stampbin" | awk '{print $1}')"
+# revbin — ветка «на узле нет go»: «runpilot version» печатает ревизию второй
+# строкой (env REV_LINE вместо настоящей ревизии).
+cat > "$SB/rev.go" <<'GO'
+package main
+
+import (
+	"fmt"
+	"os"
+	"time"
+)
+
+func main() {
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "doctor":
+			fmt.Println("PASS rev doctor")
+			return
+		case "version":
+			fmt.Println("rev (fake)")
+			if h := os.Getenv("REV_LINE"); h != "" {
+				fmt.Println(h)
+			}
+			return
+		}
+	}
+	for { time.Sleep(time.Second) }
+}
+GO
+( cd "$SB" && CGO_ENABLED=0 go build -o revbin rev.go ) \
+  || { echo "не удалось собрать revbin" >&2; exit 2; }
+SHA_REV="$(sha256sum "$SB/revbin" | awk '{print $1}')"
 
 NODEDIR="$SB/nodedir"; mkdir -p "$NODEDIR"
 NODE_BIN="$NODEDIR/runpilot"
@@ -131,8 +170,11 @@ echo "== B. демо: plain cp (запись поверх — ст. откат) 
 # именно это делал старый откат; `cp -f` обходит (unlink+create), `mv -f` — атомарно.
 "$NODE_BIN" >/dev/null 2>&1 & P2=$!
 sleep 0.6
+# Эталон кейса зависит от ядра/ФС: ETXTBSY воспроизводится не везде (на XFS
+# текущего ядра cp поверх запущенного проходит). Исход — справочный; жёсткая
+# проверка осталась на mv -f (атомарная замена) ниже.
 if cp "$SB/newbin" "$NODE_BIN" 2>"$SB/et.err"; then
-  bad "cp поверх запущенного НЕ упал (неожиданно)"
+  ok "cp поверх запущенного НЕ упал — ETXTBSY не воспроизводится на этой ядре/ФС ($(uname -r))"
 else
   if grep -q 'Text file busy' "$SB/et.err"; then
     ok "cp -> ETXTBSY (Text file busy) — подтверждена причина бага (ст. откат)"
@@ -197,6 +239,29 @@ if ls "$SB"/rp-doctor.* >/dev/null 2>&1; then
 else
   ok "E: временных rp-doctor.* в TMPDIR нет"
 fi
+
+echo "== F. EXPECTED_REV совпал с vcs.revision -> PASS + отметка сверки (5.1) =="
+cp -a "$SB/oldbin" "$NODE_BIN"
+out_f="$(run_upgrade "$SHA_STAMP" "$SB/revrepo/stampbin" EXPECTED_REV="$REV")"
+rc=$?
+[ "$rc" -eq 0 ] && ok "F: ИТОГ PASS (exit 0)" || bad "F: скрипт exit=$rc (ожидался 0): $(printf '%s' "$out_f" | tail -n3 | tr '\n' ' ')"
+printf '%s\n' "$out_f" | grep -q 'сверка ревизии' && ok "F: печать сверки ревизии" || bad "F: нет печати сверки ревизии"
+[ "$(sha "$NODE_BIN")" = "$SHA_STAMP" ] && ok "F: целевой = stampbin" || bad "F: целевой не stampbin"
+
+echo "== G. EXPECTED_REV != vcs.revision -> FAIL до замены (5.1) =="
+G_BEFORE="$(sha "$NODE_BIN")"
+out_g="$(run_upgrade "$SHA_STAMP" "$SB/revrepo/stampbin" EXPECTED_REV="0000000000000000000000000000000000000000")"
+rc=$?
+[ "$rc" -eq 1 ] && ok "G: exit 1 (расхождение ревизии)" || bad "G: скрипт exit=$rc (ожидался 1)"
+[ "$(sha "$NODE_BIN")" = "$G_BEFORE" ] && ok "G: целевой не тронут" || bad "G: целевой ИЗМЕНИЛСЯ"
+printf '%s\n' "$out_g" | grep -q 'ожидаемой ревизии' && ok "G: печать причины (ревизия)" || bad "G: нет печати причины"
+
+echo "== H. на узле нет go — ревизия читается бинарником (runpilot version) (5.1) =="
+cp -a "$SB/oldbin" "$NODE_BIN"
+out_h="$(run_upgrade "$SHA_REV" "$SB/revbin" PATH=/usr/bin:/bin REV_LINE="$REV" EXPECTED_REV="$REV")"
+rc=$?
+[ "$rc" -eq 0 ] && ok "H: ИТОГ PASS без go (exit 0)" || bad "H: скрипт exit=$rc (ожидался 0): $(printf '%s' "$out_h" | tail -n3 | tr '\n' ' ')"
+printf '%s\n' "$out_h" | grep -q 'сверка ревизии' && ok "H: печать сверки ревизии" || bad "H: нет печати сверки ревизии"
 
 echo
 printf 'ИТОГ sandbox: PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
