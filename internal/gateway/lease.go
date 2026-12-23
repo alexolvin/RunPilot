@@ -374,6 +374,35 @@ func (g *Gateway) firstFreeSlot(server string, slots int) (int, error) {
 	return 0, nil
 }
 
+// serverLoad — нагрузка сервера (владелец 2026-12-23): число действующих
+// аренд (PENDING/ACTIVE) — критерий выбора «меньшая нагрузка» для
+// realtime API-клиентов.
+func (g *Gateway) serverLoad(name string) int {
+	n, err := g.st.LeaseCountByServer(name)
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
+// overbookSlot — номер слота сверхслотовой выдачи (realtime API-клиент,
+// владелец 2026-12-23): больше всех настроенных слотов и всех
+// существующих аренд (max(slots, maxLeased)+1). Ёмкостью для
+// LeaseCreateIfAbsent служит сам номер слота — атомарная проверка
+// «действующих аренд < ёмкость» исключает дубль номера.
+func (g *Gateway) overbookSlot(server string, slots int) int {
+	m := slots
+	leases, err := g.st.LeaseListActive()
+	if err == nil {
+		for _, l := range leases {
+			if l.Server == server && l.Slot > m {
+				m = l.Slot
+			}
+		}
+	}
+	return m + 1
+}
+
 // wakeSleeping — v0.3.0 B6: все подходящие серверы спят → попытка
 // пробуждения (best-effort). Приоритет: wake_mac (WoL magic packet,
 // v0.3.44) → wake_url (HTTP POST, таймаут 5 с). Монитор на следующем

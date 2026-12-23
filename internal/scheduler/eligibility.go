@@ -522,6 +522,14 @@ func isJob(sess store.SessionRecord) bool { return sess.Kind == model.KindJob }
 // ведёт клиент через шлюз — проверки панели не применяются (как у JOB).
 func isAPI(sess store.SessionRecord) bool { return sess.Kind == model.KindAPI }
 
+// overbookable — выдача вне заполненных слотов (владелец 2026-12-23):
+// API-псевдосессия (Kind=API) с классом записи REALTIME. Сервер —
+// меньшей нагрузки (chooseByLoad), номер слота — сверх настроенных
+// (overbookSlot).
+func overbookable(e model.QueueEntry, sess store.SessionRecord) bool {
+	return isAPI(sess) && e.Class == model.ClassRealtime
+}
+
 // jobSlotsFull — достигнут потолок одновременных JOB-аренд (jobs.slots).
 func (s *Scheduler) jobSlotsFull() bool {
 	return s.jobUsed >= s.cfg.Jobs.Slots

@@ -213,6 +213,7 @@ export const T = {
       warm_cache: 'тёплый кэш',
       priority: 'приоритет',
       lru: 'LRU',
+      load: 'нагрузка',
     },
     ruleTitle: 'Правило выбора',
     colSession: 'Сессия',

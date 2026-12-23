@@ -145,6 +145,64 @@ func (s *Scheduler) topPriority(name string) int {
 	return 0
 }
 
+// --- сверхслотовая выдача realtime API-клиентов (владелец 2026-12-23) ---
+
+// serverLoad — нагрузка сервера: число действующих аренд
+// (PENDING/ACTIVE). Критерий правила «меньшая нагрузка» — сервер,
+// на котором аренд меньше, и есть менее нагруженный.
+func (s *Scheduler) serverLoad(name string) int {
+	n, err := s.st.LeaseCountByServer(name)
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
+// overbookSlot — номер слота сверхслотовой выдачи: больше всех
+// настроенных слотов и всех существующих аренд (max(slots, maxLeased)+1).
+// Строки slots_info строятся до максимального номера аренды, поэтому
+// такая аренда видна и входит в used.
+func (s *Scheduler) overbookSlot(name string) int {
+	m := s.serverSlots(name)
+	leases, err := s.st.LeaseListActive()
+	if err == nil {
+		for _, l := range leases {
+			if l.Server == name && l.Slot > m {
+				m = l.Slot
+			}
+		}
+	}
+	return m + 1
+}
+
+// chooseByLoad — сервер сверхслотовой выдачи (realtime API-клиент,
+// владелец 2026-12-23): меньшей нагрузки (число действующих аренд);
+// при равенстве — первый кандидат (порядок cand = priority по убыванию,
+// липкий/предпочитаемый сервер идёт раньше). Правило LEASE_GRANT —
+// «load».
+func (s *Scheduler) chooseByLoad(cand []slotRec) (slotRec, string) {
+	best := cand[0]
+	bestLoad := s.serverLoad(best.Name)
+	for _, f := range cand[1:] {
+		if l := s.serverLoad(f.Name); l < bestLoad {
+			best, bestLoad = f, l
+		}
+	}
+	return best, "load"
+}
+
+// leaseSlots — ёмкость сервера для выдачи аренды: при сверхслотовой
+// выдаче (номер слота больше настроенных) ёмкость — сам номер слота;
+// атомарная проверка «действующих аренд < ёмкость» (checkServerSlots)
+// тогда исключает дубль номера.
+func (s *Scheduler) leaseSlots(name string, slot int) int {
+	n := s.serverSlots(name)
+	if slot > n {
+		return slot
+	}
+	return n
+}
+
 // newerFree — a «новее» b (для LRU: ищем самое старое).
 func newerFree(a, b time.Time) bool {
 	switch {

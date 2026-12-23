@@ -213,6 +213,7 @@ export const T = {
       warm_cache: 'warm cache',
       priority: 'priority',
       lru: 'LRU',
+      load: 'load',
     },
     ruleTitle: 'Selection rule',
     colSession: 'Session',

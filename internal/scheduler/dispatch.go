@@ -21,6 +21,11 @@ import (
 //	    grant(e, s)
 //	    free.take(s)
 //	    if free.empty(): break
+//
+// Исключение (владелец 2026-12-23): свободных слотов нет, а запись
+// overbookable (realtime API-клиент) — cand := все допустимые
+// Assignable-серверы, s := chooseByLoad(cand) (меньшая нагрузка),
+// слот := overbookSlot(s) (сверх настроенных).
 // grantable — запись рассматривается в тике выдачи: плановая — только
 // QUEUED; held_request (неявная аренда) — IDLE/DETACHED/QUEUED/HOLD
 // (HOLD: выход из него — EvResumeRequest, ветка held-аренды в grant;
@@ -55,22 +60,32 @@ func (s *Scheduler) tickGrant(now time.Time) {
 	})
 
 	free := s.freeSlots(now)
-	if !anyFreeSlot(free) {
-		// Свободных слотов нет: пишем причины пропуска, выдача невозможна.
-		for _, e := range entries {
-			sess, ok := sessions[e.SID]
-			if !ok || !grantable(e, sess) {
-				continue
-			}
-			s.recordSkip(e, sess, free, s.paneRec[e.SID], now)
-		}
-		return
-	}
-
 	for _, e := range entries {
 		sess, ok := sessions[e.SID]
 		if !ok || !grantable(e, sess) {
 			continue
+		}
+		// Свободных слотов нет: сверхслотовая выдача только у
+		// overbookable-записей (realtime API-клиент, владелец
+		// 2026-12-23) — кандидаты все допустимые серверы, выбор по
+		// нагрузке. Остальные записи дойдут до cand==0 и получат
+		// ineligible_reason (каждый SKIP пишет причину).
+		if !anyFreeSlot(free) && overbookable(e, sess) {
+			var cand []slotRec
+			for _, v := range s.src.List() {
+				if !v.State.Assignable() {
+					continue
+				}
+				if s.eligible(e, sess, v, s.paneRec[e.SID], now) {
+					cand = append(cand, slotRec{Name: v.Name})
+				}
+			}
+			if len(cand) > 0 {
+				chosen, rule := s.chooseByLoad(cand)
+				chosen.Slot = s.overbookSlot(chosen.Name)
+				s.grant(e, sess, chosen, now, rule, candNames(cand))
+				continue
+			}
 		}
 		// Кандидаты: свободные слоты, сервер допустим для записи.
 		var cand []slotRec
@@ -129,7 +144,8 @@ func candNames(cand []slotRec) []string {
 
 // grant — выдача: аренда (PENDING плановая / ACTIVE held), сессия,
 // события, dispatch узлу (раздел 8 ТЗ). rule — правило выбора
-// (pin|prefer|warm_cache|priority|lru), candidates — кандидаты (W13 этап 2).
+// (pin|prefer|warm_cache|priority|lru|load), candidates — кандидаты
+// (W13 этап 2).
 func (s *Scheduler) grant(e model.QueueEntry, sess store.SessionRecord, f slotRec, now time.Time, rule string, candidates []string) {
 	if e.HeldRequest ||
 		(sess.State == model.SessionHold && sess.HoldReason == model.HoldApprovalTimeout) {
@@ -141,7 +157,7 @@ func (s *Scheduler) grant(e model.QueueEntry, sess store.SessionRecord, f slotRe
 			SID: sess.SID, Server: f.Name, Slot: f.Slot,
 			State: model.LeaseActive, Origin: model.LeaseOriginImplicit,
 			GrantedAt: now, Rule: rule,
-		}, s.serverSlots(f.Name), true)
+		}, s.leaseSlots(f.Name, f.Slot), true)
 		if err != nil {
 			s.grantErr(sess.SID, f, "held-аренда", err)
 			return
@@ -193,7 +209,7 @@ func (s *Scheduler) grant(e model.QueueEntry, sess store.SessionRecord, f slotRe
 			SID: sess.SID, Server: f.Name, Slot: f.Slot,
 			State: model.LeaseActive, Origin: model.LeaseOriginDispatch,
 			GrantedAt: now, Rule: rule,
-		}, s.serverSlots(f.Name), false)
+		}, s.leaseSlots(f.Name, f.Slot), false)
 		if err != nil {
 			s.grantErr(sess.SID, f, "JOB/API-аренда", err)
 			return
@@ -237,7 +253,7 @@ func (s *Scheduler) grant(e model.QueueEntry, sess store.SessionRecord, f slotRe
 		SID: sess.SID, Server: f.Name, Slot: f.Slot,
 		State: model.LeasePending, Origin: model.LeaseOriginDispatch,
 		GrantedAt: now, Rule: rule,
-	}, s.serverSlots(f.Name), false)
+	}, s.leaseSlots(f.Name, f.Slot), false)
 	if err != nil {
 		s.grantErr(sess.SID, f, "аренда", err)
 		return

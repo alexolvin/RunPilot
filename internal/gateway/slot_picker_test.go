@@ -132,3 +132,76 @@ func TestAPIGrantFirstFreeSlot(t *testing.T) {
 		t.Fatalf("API-захват: слот %d, хочу 1 (слот 2 занят; старая формула — 2)", l.Slot)
 	}
 }
+
+// TestAPIGrantOverbookLeastLoaded — владелец 2026-12-23: realtime
+// API-клиент выдаётся при заполненных слотах — на сервер с меньшей
+// нагрузкой (b: 1 аренда против a: 2), слот сверх всех занятых; batch-
+// клиент при полных серверах по-прежнему уходит в удержание (503) —
+// сверх слотов ему не выдаётся.
+func TestAPIGrantOverbookLeastLoaded(t *testing.T) {
+	a := fakellm.Start("srv-model")
+	defer a.Close()
+	t.Setenv("RUNPILOT_TEST_KEY", "k")
+	st, _, ts := testEnv(t, []config.Server{
+		srvCfg("a", 10, 1, a.URL, "RUNPILOT_TEST_KEY"),
+		srvCfg("b", 5, 1, a.URL, "RUNPILOT_TEST_KEY"),
+	})
+
+	// Сервер a: 2 аренды (нагрузка 2; оба слота заняты — второй сверх
+	// настроенных); сервер b: 1 аренда (нагрузка 1, слот 1 занят).
+	// Оба сервера полны — свободных слотов нет.
+	for _, f := range []struct {
+		server string
+		slot   int
+	}{{"a", 1}, {"a", 2}, {"b", 1}} {
+		s := mkSession(t, st, model.SessionRunning)
+		if _, err := st.LeaseCreate(model.Lease{
+			SID: s, Server: f.server, Slot: f.slot, State: model.LeaseActive,
+			Origin: model.LeaseOriginImplicit, GrantedAt: time.Now().UTC(),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	post := func(name string, class model.QueueClass) *http.Response {
+		key, err := st.CreateApiClient(store.ApiClient{
+			Name: name, Enabled: true, Class: class, MaxHoldSec: 1, StickyIdleSec: 20,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		req, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/chat/completions",
+			strings.NewReader(`{"model":"any","max_tokens":10}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+key)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+
+	// Realtime — сразу, на меньшей нагрузке (b), слот сверх занятых (2).
+	resp := post("rt-overbook", model.ClassRealtime)
+	if resp.StatusCode != http.StatusOK {
+		raw, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		t.Fatalf("realtime API: %d: %s", resp.StatusCode, raw)
+	}
+	resp.Body.Close()
+	l, err := st.LeaseGet(store.APISessionSID("rt-overbook"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.Server != "b" || l.Slot != 2 {
+		t.Fatalf("сервер=%s слот=%d — хочу b/2 (меньшая нагрузка; сверх занятых)", l.Server, l.Slot)
+	}
+
+	// Batch — сервера полны: удержание истекло (503), сверх слотов не
+	// выдаётся (прежнее поведение).
+	resp = post("bg-hold", model.ClassBatch)
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("batch API: %d — хочу 503 (удержание, свободных слотов нет)", resp.StatusCode)
+	}
+}

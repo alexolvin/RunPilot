@@ -297,8 +297,11 @@ func TestAPIE2E(t *testing.T) {
 	Z(t, "f.disabled", code)
 	_ = st.SetApiClientEnabled("project-m", true)
 
-	// --- b: оба заняты → 503 + Retry-After; запись очереди сохраняется
-	// (v0.3.56: удержание как у сессии — held_request=false, mode=resume) ---
+	// --- b: оба заняты → realtime API-клиент выдаётся сверх слотов
+	// (владелец 2026-12-23): 200 + аренда на сервере с меньшей нагрузкой
+	// (при равенстве — липкий/приоритетный), слот сверх настроенных;
+	// очередь пуста. Удержание и сохранение записи очереди — на
+	// batch-клиенте (TestAPIHoldGatewayMax). ---
 	// Снимаем липкую аренду сценария a (иначе запрос возьмёт свой слот).
 	Z(t, "=== b: оба сервера заняты ===")
 	_ = st.LeaseRelease(store.APISessionSID("project-m"), "TURN_DONE", time.Now().UTC())
@@ -310,21 +313,12 @@ func TestAPIE2E(t *testing.T) {
 	Z(t, "b.waited_sec", time.Since(t0).Seconds())
 	ql, _ := st.QueueList()
 	Z(t, "b.queue_len", len(ql))
-	// v0.3.56: запись очереди НЕ удаляется (как у сессии) — повтор клиента
-	// удержится с исходным enqueued_at, планировщик выдаст слот по записи.
-	found := false
-	for _, e := range ql {
-		if e.SID != store.APISessionSID("project-m") {
-			continue
-		}
-		found = true
-		if e.HeldRequest || e.Mode != model.QueueModeResume {
-			t.Fatalf("b: запись очереди: held=%v mode=%v — хочу held=false mode=resume",
-				e.HeldRequest, e.Mode)
-		}
+	if code != http.StatusOK {
+		t.Fatalf("b: статус %d — хочу 200 (realtime сверх слотов, владелец 2026-12-23)", code)
 	}
-	if !found {
-		t.Fatal("b: запись очереди удалена — v0.3.56: хочу сохранённую (mode=resume)")
+	lb, errLB := st.LeaseGet(store.APISessionSID("project-m"))
+	if errLB != nil || lb.Server != "a" || lb.Slot != 2 {
+		t.Fatalf("b: аренда %v (err=%v) — хочу a/2 (сверх настроенного слота 1)", lb, errLB)
 	}
 	apiE2EFree(st, "a", "b")
 
@@ -428,8 +422,11 @@ func TestAPIHoldGatewayMax(t *testing.T) {
 	gwSrv := httptest.NewServer(gw.Handler())
 	defer gwSrv.Close()
 
+	// BATCH: сверх слотов не выдаётся (realtime выдаётся — владелец
+	// 2026-12-23); механизм удержания проверяем на batch-клиенте.
 	key, err := st.CreateApiClient(store.ApiClient{
-		Name: "holdmax", Enabled: true, MaxHoldSec: 1, StickyIdleSec: 0, AgingSec: 2,
+		Name: "holdmax", Enabled: true, Class: model.ClassBatch,
+		MaxHoldSec: 1, StickyIdleSec: 0, AgingSec: 2,
 	})
 	if err != nil {
 		t.Fatal(err)

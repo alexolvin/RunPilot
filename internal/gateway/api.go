@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -374,7 +375,9 @@ func (g *Gateway) resolveAPIPass(ctx context.Context, sess store.SessionRecord, 
 	return g.holdAPIPass(ctx, sess, client)
 }
 
-// grantAPI — выдача аренды API-клиенту (BATCH, allowed_servers, липкий сервер).
+// grantAPI — выдача аренды API-клиенту (BATCH, allowed_servers, липкий
+// сервер). Realtime-клиент (владелец 2026-12-23): сервер — меньшей
+// нагрузки, при заполненных слотах — слот сверх настроенных.
 func (g *Gateway) grantAPI(class model.QueueClass, client store.ApiClient, sid string) (*model.Lease, *Server) {
 	order := g.pickAPIServers(client)
 	// Липкий сервер — в приоритете (если в allowed и в порядке).
@@ -382,6 +385,15 @@ func (g *Gateway) grantAPI(class model.QueueClass, client store.ApiClient, sid s
 		if i := indexServer(order, s.Cfg.Name); i > 0 {
 			order = append([]*Server{order[i]}, append(order[:i:i], order[i+1:]...)...)
 		}
+	}
+	// Realtime API-клиенты (владелец 2026-12-23): выдаются вне
+	// заполненных слотов — сервер с меньшей нагрузкой (число действующих
+	// аренд); при равенстве нагрузки — прежний порядок (липкий, затем
+	// priority).
+	if class == model.ClassRealtime {
+		sort.SliceStable(order, func(i, j int) bool {
+			return g.serverLoad(order[i].Cfg.Name) < g.serverLoad(order[j].Cfg.Name)
+		})
 	}
 	for _, srv := range order {
 		if !srv.candidateOK(class) {
@@ -395,8 +407,15 @@ func (g *Gateway) grantAPI(class model.QueueClass, client store.ApiClient, sid s
 			g.log.Error("gateway: api: аренды сервера", "server", srv.Cfg.Name, "err", err)
 			continue
 		}
+		capacity := srv.Cfg.Slots
 		if slot == 0 {
-			continue // сервер полон
+			if class != model.ClassRealtime {
+				continue // сервер полон
+			}
+			// Сверхслотовая выдача (владелец 2026-12-23): слот больше
+			// всех занятых и настроенных; ёмкость = сам номер слота.
+			slot = g.overbookSlot(srv.Cfg.Name, srv.Cfg.Slots)
+			capacity = slot
 		}
 		l := model.Lease{
 			SID:       sid,
@@ -406,7 +425,7 @@ func (g *Gateway) grantAPI(class model.QueueClass, client store.ApiClient, sid s
 			Origin:    model.LeaseOriginImplicit,
 			GrantedAt: g.clk.Now(),
 		}
-		got, err := g.st.LeaseCreateIfAbsent(l, srv.Cfg.Slots, true)
+		got, err := g.st.LeaseCreateIfAbsent(l, capacity, true)
 		if err != nil {
 			if !errors.Is(err, store.ErrSlotFull) {
 				g.log.Error("gateway: api: создать аренду", "sid", sid, "err", err)

@@ -916,10 +916,11 @@ func TestAutoEnqueueFlow(t *testing.T) {
 // идёт к LLM без ожидания сессий. v0.3.62 это обеспечивал класс BATCH
 // (верхний ключ ранга); v0.3.63: уровень API-клиента по умолчанию —
 // REALTIME (верх единой шкалы realtime > high > normal > low > batch),
-// batch — низший (фоновый). Сессионная запись поставлена РАНЬШЕ — слот
-// получает realtime-запись; после освобождения слота — следующая
-// realtime-запись (FIFO между клиентов); сессия — раньше batch-записи.
-// QueueView (ранги) показывает тот же порядок.
+// batch — низший (фоновый). Сессионная запись поставлена РАНЬШЕ — слоты
+// получают realtime-записи: первая — в настроенный слот, вторая сверх
+// слотов (владелец 2026-12-23: realtime API-клиенты выдаются вне
+// заполненных слотов; FIFO между клиентами — по enqueued_at); сессия —
+// раньше batch-записи. QueueView (ранги) показывает тот же порядок.
 func TestRealtimeRankAboveSessions(t *testing.T) {
 	h := newHarn(t, []ServerView{srv("a", 10, 1)})
 
@@ -958,27 +959,28 @@ func TestRealtimeRankAboveSessions(t *testing.T) {
 		}
 	}
 
-	// Выдача: слот получает ранняя realtime-запись.
+	// Выдача: обе realtime-записи получают слот сразу — первая (ранняя,
+	// enqueued_at) в настроенный слот 1, вторая сверх слотов (владелец
+	// 2026-12-23); сессия и batch-запись ждут.
 	h.tick()
-	if l, ok := h.leaseOf("api:oc1"); !ok || l.State != model.LeaseActive {
-		t.Fatalf("realtime-запись не получила слот (reason=%q)", h.queueReason("api:oc1"))
+	if l, ok := h.leaseOf("api:oc1"); !ok || l.State != model.LeaseActive || l.Slot != 1 {
+		t.Fatalf("realtime-запись не получила слот 1: %v ok=%v (reason=%q)", l, ok, h.queueReason("api:oc1"))
 	}
-	if _, ok := h.leaseOf("api:oc2"); ok {
-		t.Fatal("вторая realtime-запись получила слот вместо первой")
+	if l2, ok := h.leaseOf("api:oc2"); !ok || l2.State != model.LeaseActive || l2.Slot != 2 {
+		t.Fatalf("вторая realtime-запись: %v ok=%v — хочу ACTIVE слот 2 (сверх слотов, владелец 2026-12-23)", l2, ok)
 	}
 	if _, ok := h.leaseOf("sess"); ok {
 		t.Fatal("сессия получила слот раньше realtime")
 	}
 
-	// Освободили слот — получает следующая realtime-запись (FIFO), не сессия.
+	// Освободили оба слота — получает сессия (выше batch-записи):
+	// плановая выдача — аренда PENDING до подтверждения старта.
 	_ = h.st.LeaseRelease("api:oc1", model.ReleaseTurnDone, h.clk.Now())
+	_ = h.st.LeaseRelease("api:oc2", model.ReleaseTurnDone, h.clk.Now())
 	h.advance(3 * time.Second)
 	h.tick()
-	if l, ok := h.leaseOf("api:oc2"); !ok || l.State != model.LeaseActive {
-		t.Fatalf("вторая realtime-запись не получила слот (reason=%q)", h.queueReason("api:oc2"))
-	}
-	if _, ok := h.leaseOf("sess"); ok {
-		t.Fatal("сессия получила слот раньше второй realtime-записи")
+	if l, ok := h.leaseOf("sess"); !ok || l.Server != "a" {
+		t.Fatalf("сессия не получила слот (reason=%q)", h.queueReason("sess"))
 	}
 	if _, ok := h.leaseOf("bg"); ok {
 		t.Fatal("batch-запись (низший уровень) получила слот раньше сессии")
@@ -1016,5 +1018,85 @@ func TestRealtimeBeatsPriorityNine(t *testing.T) {
 	}
 	if _, ok := h.leaseOf("hi"); ok {
 		t.Fatal("сессия с приоритетом 9 получила слот раньше realtime-записи")
+	}
+}
+
+// --- владелец 2026-12-23: realtime API-клиенты вне заполненных слотов ---
+
+// TestRealtimeAPIOverbookSlots — все слоты заняты кодером: realtime-запись
+// API-клиента (held — форма holdAPIPass) получает слот на следующем тике
+// сверх настроенных (номер > slots, правило «load»); batch-запись API-
+// клиента без свободного слота по-прежнему пропускается.
+func TestRealtimeAPIOverbookSlots(t *testing.T) {
+	h := newHarn(t, []ServerView{srv("a", 10, 1)})
+
+	// Слот 1 занят кодерной сессией.
+	h.addSession("filler", "filler", "host", model.SessionRunning, model.ClassNormal, model.NoConstraint)
+	if _, err := h.st.LeaseCreate(model.Lease{
+		SID: "filler", Server: "a", Slot: 1, State: model.LeaseActive,
+		Origin: model.LeaseOriginImplicit, GrantedAt: h.clk.Now(),
+	}); err != nil {
+		t.Fatalf("аренда filler: %v", err)
+	}
+
+	h.addAPISession("api:oc", "oc", model.SessionIdle)
+	h.enqueueAt("api:oc", model.ClassRealtime, model.NoConstraint, model.QueueModeSubmit, true, h.clk.Now())
+	// Batch-запись того же клиента-вида — сверх слотов ей не полагается.
+	h.addAPISession("api:bg", "bg", model.SessionIdle)
+	h.enqueueAt("api:bg", model.ClassBatch, model.NoConstraint, model.QueueModeSubmit, true, h.clk.Now())
+
+	h.tick()
+
+	l, ok := h.leaseOf("api:oc")
+	if !ok {
+		t.Fatalf("realtime-запись API не выдана сверх слотов (reason=%q)", h.queueReason("api:oc"))
+	}
+	if l.Server != "a" || l.Slot != 2 {
+		t.Fatalf("сервер=%s слот=%d — хочу a/2 (сверх настроенного слота 1)", l.Server, l.Slot)
+	}
+	if l.State != model.LeaseActive {
+		t.Fatalf("состояние аренды=%s — хочу ACTIVE", l.State)
+	}
+	if l.Rule != "load" {
+		t.Fatalf("правило=%q — хочу load", l.Rule)
+	}
+	if _, ok := h.leaseOf("api:bg"); ok {
+		t.Fatal("batch-запись API получила слот без свободных слотов")
+	}
+}
+
+// TestRealtimeAPILeastLoaded — два заполненных сервера: выдача уходит на
+// сервер с меньшим числом действующих аренд (владелец 2026-12-23), несмотря
+// на больший priority; слот — сверх всех занятых на нём.
+func TestRealtimeAPILeastLoaded(t *testing.T) {
+	h := newHarn(t, []ServerView{
+		srv("a", 10, 1), // больший priority, но большая нагрузка
+		srv("b", 5, 1),
+	})
+	for _, f := range []struct{ sid, server string; slot int }{
+		{"fa1", "a", 1}, {"fa2", "a", 2}, {"fb1", "b", 1},
+	} {
+		h.addSession(f.sid, f.sid, "host", model.SessionRunning, model.ClassNormal, model.NoConstraint)
+		if _, err := h.st.LeaseCreate(model.Lease{
+			SID: f.sid, Server: f.server, Slot: f.slot, State: model.LeaseActive,
+			Origin: model.LeaseOriginImplicit, GrantedAt: h.clk.Now(),
+		}); err != nil {
+			t.Fatalf("аренда %s: %v", f.sid, err)
+		}
+	}
+
+	h.addAPISession("api:oc", "oc", model.SessionIdle)
+	h.enqueueAt("api:oc", model.ClassRealtime, model.NoConstraint, model.QueueModeSubmit, true, h.clk.Now())
+
+	h.tick()
+	l, ok := h.leaseOf("api:oc")
+	if !ok {
+		t.Fatalf("realtime-запись API не выдана (reason=%q)", h.queueReason("api:oc"))
+	}
+	if l.Server != "b" {
+		t.Fatalf("сервер=%s — хочу b (нагрузка: a=2, b=1)", l.Server)
+	}
+	if l.Slot != 2 {
+		t.Fatalf("слот=%d — хочу 2 (сверх настроенного слота 1)", l.Slot)
 	}
 }
