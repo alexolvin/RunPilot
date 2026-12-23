@@ -313,9 +313,7 @@ function VllmSection({ name, state }) {
               <div><dt>${T.servers.vllmMinutes}</dt><dd>
                 <input type="number" min="0" max=${VLLM.autostopMaxMin} value=${minutes}
                   onInput=${(e) => setMinutes(e.target.value)} />
-                ${minutesOk
-                  ? html`<div class="field-err field-hint">${T.servers.vllmMinutesHint}</div>`
-                  : html`<div class="field-err">${T.servers.vllmMinutesErr}</div>`}
+                ${minutesOk ? null : html`<div class="field-err">${T.servers.vllmMinutesErr}</div>`}
               </dd></div>
             </div>
           </dl>
