@@ -562,8 +562,9 @@ button.notif-main:hover .notif-title{color:var(--color-accent-text)}
 .sc-dl dd .api-check{display:inline-flex;align-items:center;margin:0}
 
 /* v0.3.68 карточка «Модель сервера» (владелец 2026-12-22): единая сетка —
-   подписи слева фиксированной ширины (180px), контролы справа одинаковой
-   ширины (280px) и высоты (40px), строки одного роста (48px); смысловые
+   подписи слева фиксированной ширины (180px), контролы справа ширины
+   280px и высоты 40px (числовое поле — компактное 120px), строки одного
+   роста (48px); смысловые
    группы разделяются тонкой линией; подсказки и ошибки — мелким текстом
    по левому краю контрола. На телефоне подписи теряют фиксированную
    ширину, контролы растягиваются (как в прежнем .sc-dl). */
@@ -576,7 +577,10 @@ button.notif-main:hover .notif-title{color:var(--color-accent-text)}
 .sc-dl--grid dd{width:280px;flex:none;display:flex;flex-direction:column;align-items:stretch;gap:var(--space-1);min-width:0}
 .sc-dl--grid dd>.badge{align-self:flex-end}
 .sc-dl--grid dd>.dropdown{width:100%}
-.sc-dl--grid dd input[type=number],.sc-dl--grid dd>.dropdown>.dropdown-btn{width:100%;min-height:40px}
+.sc-dl--grid dd>.dropdown>.dropdown-btn{width:100%;min-height:40px}
+/* Числовое поле — компактное (как в базовой .sc-dl): во всю 280-px колонку
+   для двухзначного значения слишком широко (владелец 2026-12-23). */
+.sc-dl--grid dd input[type=number]{width:120px;min-height:40px}
 .sc-dl--grid dd input[type=number]:focus,.sc-dl--grid dd>.dropdown>.dropdown-btn:focus{outline:0;border-color:var(--color-accent)}
 .vllm-card .field-err{align-self:flex-start;text-align:left;color:var(--color-danger-text);font-size:var(--font-size-xs)}
 .vllm-card .field-hint{color:var(--color-text-muted)}
