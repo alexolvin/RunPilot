@@ -124,6 +124,9 @@ func TestNodeReturnTurnFinishedOK(t *testing.T) {
 		TStart: h.clk.Now().Add(-10 * time.Second), TEnd: h.clk.Now().Add(-5 * time.Second)}); err != nil {
 		t.Fatal(err)
 	}
+	// RequestRecord — QueueWrite (асинхронно): без дренирования turnFinishedOK
+	// внутри NodeReturn может не увидеть запрос (гонка под -count=50).
+	h.flushWrites(t)
 	h.setPane("s1", "node1", model.PaneIdle, 1, false)
 	h.sch.NodeReturn("node1")
 	r := h.session("s1")
@@ -133,6 +136,9 @@ func TestNodeReturnTurnFinishedOK(t *testing.T) {
 	}
 	if oc, ok := h.turnOutcome(t, "s1"); !ok || oc != model.TurnOK {
 		t.Fatalf("строка 3: исход хода=%q (найдено=%v), хочу OK", oc, ok)
+	}
+	if n := h.turnRequests(t, "s1"); n != 1 {
+		t.Fatalf("строка 3: requests хода=%d, хочу 1", n)
 	}
 }
 

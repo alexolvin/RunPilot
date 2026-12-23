@@ -60,6 +60,9 @@ func main() {
 	approvalAt := flag.Int("approval-at", 0, "диалог разрешения на k-м ходу (0 — выкл)")
 	waitUI := flag.String("wait-ui", "", "connecting|compact|rate_limit — WAIT_UI-экран на старте")
 	flag.Parse()
+	if w := termWidth(); w > 0 {
+		width = w
+	}
 
 	c := &coder{
 		fd:           int(os.Stdin.Fd()),
@@ -138,6 +141,18 @@ func (c *coder) status() string {
 		s += " · " + c.ctx
 	}
 	return s
+}
+
+// termWidth — фактическая ширина терминала панели (TIOCGWINSZ stdout);
+// 0 — терминала нет. Хром рисуется по фактической ширине: строка шире
+// панели переносится, и \r\n-цепочка screen() съезжает на строку вниз
+// (ввод отрывается от плейсхолдера — ExtractInput находит не ту строку).
+func termWidth() int {
+	ws, err := unix.IoctlGetWinsize(int(os.Stdout.Fd()), unix.TIOCGWINSZ)
+	if err != nil || ws.Col == 0 {
+		return 0
+	}
+	return int(ws.Col)
 }
 
 // pad — строка, дополненная пробелами до width.
@@ -320,6 +335,12 @@ func (c *coder) turn(text string) {
 			c.doc("  ✕ [API Error: " + err.Error() + "]")
 			break
 		}
+		// Хром перерисовываем на каждый пост: маркер «esc to cancel»
+		// остаётся на видимом экране — иначе история документов (~20
+		// строк) вытесняет хром за верх панели, и классификатор
+		// получает UNKNOWN вместо BUSY (стенд П3).
+		c.busy()
+		c.beginDoc()
 		c.doc(fmt.Sprintf("  ▍ post %d/%d done (%d chunks)", i, c.postsPerTurn, chunks))
 		if i < c.postsPerTurn {
 			c.doc(fmt.Sprintf("  ⚙ tool %d/%d done", i, c.postsPerTurn-1))

@@ -536,9 +536,11 @@ func (s *Scheduler) nodeReturnRunningLocked(sess store.SessionRecord, pr *paneRe
 // ход закрыт как OK + сессия IDLE.
 func (s *Scheduler) nodeLostTurnOKLocked(sess store.SessionRecord, now time.Time) {
 	if t, err := s.st.OpenTurn(sess.SID); err == nil && t != nil {
-		_ = s.st.TurnClose(t.ID, now, model.TurnOK, t.Requests, sess.LastServer)
+		// t.Requests — 0 до TurnClose: считаем из таблицы request, как штатный путь.
+		reqs := s.turnRequests(t.StartedAt, sess.SID)
+		_ = s.st.TurnClose(t.ID, now, model.TurnOK, reqs, sess.LastServer)
 		s.eventAt(now, model.KindTurnEnd, sess.SID, sess.LastServer, map[string]any{
-			"turn_id": t.ID, "outcome": string(model.TurnOK), "requests": t.Requests,
+			"turn_id": t.ID, "outcome": string(model.TurnOK), "requests": reqs,
 		})
 	}
 	_ = s.st.SetSessionLastTurnEnd(sess.SID, now)

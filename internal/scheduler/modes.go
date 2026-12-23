@@ -99,9 +99,10 @@ func (s *Scheduler) agentExitLocked(sid string, code int) {
 	}
 	s.releaseLeaseLocked(sid, model.ReleaseAgentExited, now)
 	if t, err := s.st.OpenTurn(sid); err == nil && t != nil {
-		_ = s.st.TurnClose(t.ID, now, model.TurnLost, t.Requests, server)
+		reqs := s.turnRequests(t.StartedAt, sid)
+		_ = s.st.TurnClose(t.ID, now, model.TurnLost, reqs, server)
 		s.event(model.KindTurnEnd, sid, server, map[string]any{
-			"turn_id": t.ID, "outcome": string(model.TurnLost), "requests": t.Requests,
+			"turn_id": t.ID, "outcome": string(model.TurnLost), "requests": reqs,
 		})
 	}
 	_ = s.st.SetSessionLastTurnEnd(sid, now)
@@ -116,9 +117,10 @@ func (s *Scheduler) agentExitLocked(sid string, code int) {
 func (s *Scheduler) agentExitFromNodeLostLocked(sess store.SessionRecord, code int) {
 	now := s.clk.Now()
 	if t, err := s.st.OpenTurn(sess.SID); err == nil && t != nil {
-		_ = s.st.TurnClose(t.ID, now, model.TurnLost, t.Requests, sess.LastServer)
+		reqs := s.turnRequests(t.StartedAt, sess.SID)
+		_ = s.st.TurnClose(t.ID, now, model.TurnLost, reqs, sess.LastServer)
 		s.eventAt(now, model.KindTurnEnd, sess.SID, sess.LastServer, map[string]any{
-			"turn_id": t.ID, "outcome": string(model.TurnLost), "requests": t.Requests,
+			"turn_id": t.ID, "outcome": string(model.TurnLost), "requests": reqs,
 		})
 	}
 	_ = s.st.SetSessionLastTurnEnd(sess.SID, now)

@@ -4,6 +4,7 @@ package scheduler
 // ход LOST, сессия → HOLD(AGENT_EXITED).
 
 import (
+	"database/sql"
 	"testing"
 	"time"
 
@@ -42,10 +43,44 @@ func (h *harn) turnOutcome(t *testing.T, sid string) (model.TurnOutcome, bool) {
 	return out, found
 }
 
+// turnRequests — число запросов закрытого хода сессии (колонка requests
+// хода на момент TurnClose).
+func (h *harn) turnRequests(t *testing.T, sid string) int {
+	t.Helper()
+	turns, err := h.st.ListTurnsSince(h.clk.Now().Add(-time.Hour))
+	if err != nil {
+		t.Fatalf("turns: %v", err)
+	}
+	for _, tr := range turns {
+		if tr.SID == sid {
+			return tr.Requests
+		}
+	}
+	return -1
+}
+
+// flushWrites — дренирует очередь писателя store: синхронный DoWrite после
+// поставленных в очередь QueueWrite (единственный писатель — FIFO), так что
+// после него все записи из очереди уже в БД и их видят прямые чтения.
+func (h *harn) flushWrites(t *testing.T) {
+	t.Helper()
+	if err := h.st.DoWrite(func(tx *sql.Tx) error { return nil }); err != nil {
+		t.Fatalf("flushWrites: %v", err)
+	}
+}
+
 // TestAgentExitKill — кодер убит KILL (137 = 128+9): HOLD(AGENT_EXITED),
 // аренда снята, ход LOST.
 func TestAgentExitKill(t *testing.T) {
 	h := runningWithTurn(t, "s1")
+	if err := h.st.RequestRecord(model.Request{SID: "s1", Server: "s",
+		Path: "/v1/chat/completions", Status: 200,
+		TStart: h.clk.Now(), TEnd: h.clk.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	// RequestRecord — QueueWrite (асинхронно): без дренирования agentExitLocked
+	// может посчитать requests хода до появления записи (гонка под -count=50).
+	h.flushWrites(t)
 	h.sch.AgentExit("s1", 137)
 	if st := h.sessionState("s1"); st != model.SessionHold {
 		t.Fatalf("после C1: state=%s, хочу HOLD", st)
@@ -61,6 +96,9 @@ func TestAgentExitKill(t *testing.T) {
 	}
 	if oc, ok := h.turnOutcome(t, "s1"); !ok || oc != model.TurnLost {
 		t.Fatalf("исход хода=%q (найдено=%v), хочу LOST", oc, ok)
+	}
+	if n := h.turnRequests(t, "s1"); n != 1 {
+		t.Fatalf("requests хода=%d, хочу 1", n)
 	}
 }
 
