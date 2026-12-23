@@ -47,6 +47,7 @@
 | POST | `/sessions/{t}/unpin` | — | `204` | Снять привязку |
 | POST | `/sessions/{t}/hold` | — | `204` | Ручной hold |
 | POST | `/sessions/{t}/unhold` | — | `204` | Снять hold |
+| POST | `/sessions/{t}/restore` | `{qwen_session_id?}` | `200 {code,pane}` / `409` | «Восстановить» (v0.3.68, 1.8): 409 с `PANE_FOREIGN`, `PANE_GONE`, `NAME_IN_USE` или `CONTEXT_UNKNOWN` (со списком записей разговоров каталога) |
 | POST | `/sessions/{t}/auto-enqueue` | `{on}` | `204` | Автопостановка |
 | POST | `/sessions/{t}/cancel` | — | `204`/`502` | Прервать ход |
 | PATCH | `/sessions/{t}` | `{orch_url, relay_enabled}` | `200 relayStatus` | Связь с проектом (ТЗ Relay §15.4) |
@@ -57,7 +58,9 @@
 | WS | `/browser/view?tab=` | — | JPEG-кадры | Живой просмотр вкладки |
 | POST | `/pause` | `{on}` | `204` | Пауза выдачи |
 | POST | `/resume` | — | `204` | Снять паузу |
-| POST | `/servers/{s}/drain` | `{on}` | `204` | Вывод сервера |
+| POST | `/servers/{s}/drain` | `{on}` | `204` | Пауза сервера (с v0.3.68 — то же состояние PAUSED) |
+| GET | `/servers/{s}/vllm` | — | `200 vllmStatus` / `502` | Профили, активный профиль, состояние модели по факту: `model_state`, `model_state_at`, `model_state_detail`, `model_node`, `active_loaded`, `gpu_server_nodes` (v0.3.68, 2.3) |
+| POST | `/servers/{s}/vllm` | `{action,profile,minutes}` | `200 {result,detail}` / `409 SERVER_BUSY` / `502` | `start`\|`stop`\|`autostop`\|`switch`; исполнитель — подключённый узел с `gpu_server=<имя>` (v0.3.68, 2.2/3.2) |
 | POST | `/nodes/{h}/drain` | `{on}` | `204` | Вывод узла |
 | POST | `/nodes/{h}/update` | `{downgrade?}` | `202 {id}` | Асинхронный update узла (W12) |
 | GET | `/nodes/{h}/update/{id}` | — | `{id,host,stage,result,version}` | Статус update |
@@ -96,13 +99,15 @@ held?, held_since?}`.
 
 Каждая сессия (`sessions[]`) несёт `held_since?` (п.6) — время начала удержания
 запроса (то же поле `queue_entry.held_since`), присущее только сессии с
-`held_request=true`; у прочих опущено.
+`held_request=true`; у прочих опущено. `node_down_since?` (v0.3.68, 1.10) —
+время потери связи с узлом сессии: вычисляемое поле из состояния узла
+(`host[:os_user]`), есть и у сессий на паузе; опущено, пока узел на связи.
 
 ### `ServerRow` (GET /servers)
 
 `{name, priority, state, slots, used, slots_info:[{slot, state, session?, turn_since?}],
 gpu?, vram_used_gb?, vram_total_gb?, kv_pct?, gen_tok_s?, ext?, metrics_missing?, gpu_cards?[]}`.
-`state`: `UP|DRAINING|DOWN|OVERLOADED|PAUSED`. `slots_info[].state`: `free | external | cooldown |
+`state`: `UP|DOWN|OVERLOADED|PAUSED|MODEL_OFF|SLEEPING|QUARANTINED|KEY_MISSING|MODEL_PROBLEM`. `slots_info[].state`: `free | external | cooldown |
 состояние аренды` (ACTIVE/…); `external` — резерв под внешнюю нагрузку
 (первые свободные слоты в диапазоне; остальная внешняя нагрузка —
 отдельными строками после последней, всего external-строк = ext;
@@ -120,7 +125,7 @@ gpu?, vram_used_gb?, vram_total_gb?, kv_pct?, gen_tok_s?, ext?, metrics_missing?
 ### `DoctorRow` (GET /doctor)
 
 `{name, state?, metrics_missing, found_vllm?[], absent_vllm?[]}`. `state` —
-`UP|DRAINING|DOWN|OVERLOADED|PAUSED` из планировщика; `found_vllm`/`absent_vllm` — найденные и
+`UP|DOWN|OVERLOADED|PAUSED|MODEL_OFF|SLEEPING|QUARANTINED|KEY_MISSING|MODEL_PROBLEM` из планировщика; `found_vllm`/`absent_vllm` — найденные и
 отсутствующие required `vllm:` метрики последнего сбора (раздел 10 ТЗ).
 
 ### `StatsResult` (GET /stats)
