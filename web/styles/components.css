@@ -587,6 +587,9 @@ button.notif-main:hover .notif-title{color:var(--color-accent-text)}
 @media(max-width:767px){
   .sc-dl--grid dt{width:auto}
   .sc-dl--grid dd{width:auto;flex:1}
+  /* Телефон: числовое поле в ширину колонки — фиксированные 120px при узкой
+     колонке (длинная подпись) выпирают за карточку. */
+  .sc-dl--grid dd input[type=number]{width:100%}
 }
 
 /* Клик по строке сессии — карточка. */
