@@ -595,6 +595,9 @@ export const T = {
     wAliasesHint: 'names the server exposes to clients; empty — accepts any name',
     wGpuPowerLimit: 'GPU power limit, W',
     wGpuPowerLimitHint: '0 — no limit (nvidia-smi -pl)',
+    // v0.3.69: node technical data (vllm executor, docker status) — in
+    // "Edit server" (owner 2026-12-26: not needed on the card).
+    wTech: 'Technical details',
     wSave: 'Create server',
     wSaveEdit: 'Save',
     wTesting: 'Testing…',
@@ -630,13 +633,19 @@ export const T = {
     vllmStatusOff: 'Off',
     vllmStart: 'Start',
     vllmStop: 'Unload model',
+    // v0.3.69: unload goes through a confirmation dialog (owner 2026-12-26).
+    vllmStopNote: 'The model will be unloaded from GPU memory; the server goes on pause.',
+    // v0.3.69: the button applies idle minutes to the node (shutdown
+    // watchdog) — the old "Autostop" label was unclear to the owner.
     vllmAutostop: 'Autostop',
-    vllmAutostopState: 'Autostop watchdog',
-    vllmAutostopOff: 'off',
-    vllmUnitMin: 'min',
+    vllmAutostopApply: 'Apply',
+    vllmAutostopApplyHint: 'Apply idle minutes to the node (shutdown watchdog)',
     vllmAutostopWarn: 'minutes and unit disagree: watchdog not disarmed or unit inactive',
     // Merge proposal C: autostop telemetry — last request and countdown.
     vllmLastRequest: 'Last request',
+    // v0.3.69: idle minutes since the last request — in parentheses next
+    // to the "Last request" row (owner 2026-12-26).
+    vllmIdleMin: (n) => 'idle ' + n + ' min',
     vllmShutdownIn: (n) => 'shutdown in ≈ ' + n + ' min',
     vllmShutdownSoon: 'shutdown imminent',
     vllmMinutes: 'Idle minutes (0 disables)',
@@ -644,8 +653,9 @@ export const T = {
     vllmLoadErr: 'Failed to load status',
     vllmRefresh: 'Refresh',
     vllmEmpty: 'No profiles on the node',
-    // v0.3.68 (ТЗ 2.6): switch model; load when no model; loading caption;
-    // executor row; active profile only when loaded, else last profile.
+    // v0.3.68 (ТЗ 2.6): switch model; load when no model; loading caption.
+    // v0.3.69: active/last-profile row and executor row removed from the
+    // card (profile duplicate; technical data moved to "Edit server").
     vllmSwitch: 'Switch model',
     vllmLoad: 'Load model',
     vllmLoading: 'loading',
@@ -654,8 +664,6 @@ export const T = {
     // v0.3.68 (ТЗ 3.2): duplicate gpu_server — warning on the server page
     // (FAIL in doctor).
     vllmExecutorDup: (nodes) => 'several nodes declare the same gpu_server: ' + nodes + ' — executor is ambiguous',
-    vllmActive: 'Active',
-    vllmLastProfile: 'Last profile',
   },
 
   // Nodes screen (11.7) + connect/delete (W6, 14/5.3).

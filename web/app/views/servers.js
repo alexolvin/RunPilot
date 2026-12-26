@@ -8,7 +8,7 @@ import { get, post, patch, del } from '../api.js';
 import { T } from '../i18n/index.js';
 import { HTTP, W6, VLLM } from '../constants.js';
 import { stateColorVar } from '../state-style.js';
-import { serverStateLabel, fmtPct, fmtTokS, fmtW, fmtTime } from '../labels.js';
+import { serverStateLabel, fmtPct, fmtTokS, fmtW } from '../labels.js';
 import { ServerCard } from '../components/server-card.js';
 import { OptionsDropdown } from '../components/options-dropdown.js';
 import { Sparkline } from '../components/sparkline.js';
@@ -131,15 +131,28 @@ function ServerDetail({ name }) {
 // v0.3.68 (ТЗ 2.6): три рабочих состояния — «Работает» и «Пауза» дают
 // «Сменить модель» (другой профиль) и «Выгрузить модель»; «Модель не
 // загружена» — «Загрузить модель» с выбором профиля; во время загрузки
-// (факт LOADING) — подпись «загружается» и время, кнопки неактивны.
-// «Активный» — профиль загруженной модели, иначе — «Последний профиль»;
-// «Исполнитель» — имя узла и доступ к docker (ошибка docker — текстом).
+// (факт LOADING) — подпись «загружается», кнопки неактивны.
+// v0.3.69 (владелец 2026-12-26, 12 замечаний): на карточке — только
+// профиль, статус, последний запрос (с минутами простоя в скобках) и
+// минуты простоя. Убраны: дубль «Активный/Последний профиль», строки
+// «Исполнитель» и «Watchdog автостоп», время и текст ошибки под
+// «загружается». Исполнитель, docker-статус и дубль gpu_server — в
+// «Редактировать сервера» (блок «Технические данные»). «Выгрузить
+// модель» — с подтверждением; минуты простоя синхронизируются с фактом
+// узла; кнопка autostop — «Применить» с подсказкой.
 function VllmSection({ name, state }) {
   const [st, setSt] = useState(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState('');
   const [profile, setProfile] = useState('');
   const [minutes, setMinutes] = useState('0');
+  const [stopAsk, setStopAsk] = useState(false);
+  // Минуты простоя — источник истины факт узла (st.autostop_minutes):
+  // поле синхронизируется со статусом, иначе показывает 0 при живом
+  // watchdog (кнопка «Применить» и поле минут — один механизм, владелец
+  // 2026-12-26). lastSyncedMin — последнее применённое значение: poll
+  // не затирает ввод пользователя, только смену факта на узле.
+  const lastSyncedMin = useRef(-1);
 
   const load = () => {
     get('/api/v1/servers/' + encodeURIComponent(name) + '/vllm')
@@ -152,6 +165,11 @@ function VllmSection({ name, state }) {
           const list = r.data.profiles || [];
           setProfile((prev) => (list.indexOf(prev) >= 0 ? prev
             : (list.indexOf(r.data.active) >= 0 ? r.data.active : (list[0] || ''))));
+          const am = r.data.autostop_minutes || 0;
+          if (lastSyncedMin.current !== am) {
+            lastSyncedMin.current = am;
+            setMinutes(String(am));
+          }
         } else {
           setErr((r.data && r.data.detail) || (r.data && r.data.code) || ('HTTP ' + r.status));
         }
@@ -211,6 +229,12 @@ function VllmSection({ name, state }) {
     ? Math.ceil((autostopMin * VLLM.secPerMin
       - (Date.now() / VLLM.msPerSec - lastReqTs)) / VLLM.secPerMin)
     : 0;
+  // Минуты простоя от последнего запроса — в скобках к строке «Последний
+  // запрос» (владелец 2026-12-26). Снимок на момент рендера, тика нет
+  // (как у shutdownMin).
+  const idleMin = lastReq
+    ? Math.max(0, Math.floor((Date.now() / VLLM.msPerSec - lastReqTs) / VLLM.secPerMin))
+    : 0;
   const minutesNum = Number(minutes);
   const minutesOk = minutes !== '' && Number.isInteger(minutesNum)
     && minutesNum >= 0 && minutesNum <= VLLM.autostopMaxMin;
@@ -223,13 +247,6 @@ function VllmSection({ name, state }) {
   const loading = fact === 'LOADING';
   const loaded = !!(st && st.active_loaded);
   const active = (st && st.active) || '';
-  const modelNode = (st && st.model_node) || '';
-  const modelDetail = (st && st.model_state_detail) || '';
-  // v0.3.68 (ТЗ 3.2): узлы, объявляющие gpu_server=<имя>; больше одного —
-  // дубль: предупреждение под строкой «Исполнитель» (в doctor — FAIL).
-  const dupNodes = st && Array.isArray(st.gpu_server_nodes) && st.gpu_server_nodes.length > 1
-    ? st.gpu_server_nodes.join(', ')
-    : '';
   const switching = profile !== '' && active !== '' && profile !== active;
   const modelOff = state === 'MODEL_OFF';
   const primaryLabel = modelOff
@@ -272,40 +289,11 @@ function VllmSection({ name, state }) {
                     : (loading ? 'var(--color-warning)' : 'var(--color-text-muted)')}
                   label=${loaded ? T.servers.vllmStatusOn
                     : (loading ? T.servers.vllmLoading : T.servers.vllmStatusOff)} />
-                ${loading && st.model_state_at
-                  ? html`<div class="field-err field-hint">${fmtTime(st.model_state_at)}</div>`
-                  : null}
-                ${loading && modelDetail
-                  ? html`<div class="field-err field-hint">${modelDetail}</div>`
-                  : null}
-              </dd></div>
-              <div><dt>${loaded ? T.servers.vllmActive : T.servers.vllmLastProfile}</dt><dd>
-                ${active || T.units.none}
-              </dd></div>
-              <div><dt>${T.servers.vllmExecutor}</dt><dd>
-                ${modelNode
-                  ? html`${modelNode} · ${fact === 'UNKNOWN'
-                      ? (modelDetail || T.units.none)
-                      : T.servers.vllmExecutorDockerOk}`
-                  : T.units.none}
-                ${dupNodes
-                  ? html`<div class="field-err">${T.servers.vllmExecutorDup(dupNodes)}</div>`
-                  : null}
               </dd></div>
             </div>
             <div class="sc-dl-group">
-              <div><dt>${T.servers.vllmAutostopState}</dt><dd>
-                ${autostopMin > 0
-                  ? html`<${Badge} tone="var(--color-success)"
-                      label=${autostopMin + ' ' + T.servers.vllmUnitMin} />`
-                  : html`<${Badge} tone="var(--color-text-muted)"
-                      label=${T.servers.vllmAutostopOff} />`}
-                ${autostopWarn
-                  ? html`<div class="field-err">${T.servers.vllmAutostopWarn}</div>`
-                  : null}
-              </dd></div>
               ${lastReq ? html`<div><dt>${T.servers.vllmLastRequest}</dt><dd>
-                ${lastReq.toLocaleString()}
+                ${lastReq.toLocaleString()} (${T.servers.vllmIdleMin(idleMin)})
                 ${autostopMin > 0 ? html`<div class="field-err field-hint">${shutdownMin > 0
                   ? T.servers.vllmShutdownIn(shutdownMin)
                   : T.servers.vllmShutdownSoon}</div>` : null}
@@ -314,6 +302,9 @@ function VllmSection({ name, state }) {
                 <input type="number" min="0" max=${VLLM.autostopMaxMin} value=${minutes}
                   onInput=${(e) => setMinutes(e.target.value)} />
                 ${minutesOk ? null : html`<div class="field-err">${T.servers.vllmMinutesErr}</div>`}
+                ${autostopWarn
+                  ? html`<div class="field-err">${T.servers.vllmAutostopWarn}</div>`
+                  : null}
               </dd></div>
             </div>
           </dl>
@@ -327,13 +318,20 @@ function VllmSection({ name, state }) {
                 primaryLabel)} />
             <${Button} variant="danger" label=${T.servers.vllmStop}
               loading=${busy === 'stop'} disabled=${busy !== '' || loading || modelOff}
-              onClick=${() => act('stop', { action: 'stop' }, T.servers.vllmStop)} />
-            <${Button} variant="secondary" label=${T.servers.vllmAutostop}
+              onClick=${() => setStopAsk(true)} />
+            <${Button} variant="secondary" label=${T.servers.vllmAutostopApply}
               loading=${busy === 'autostop'} disabled=${busy !== '' || !minutesOk}
-              title=${minutesOk ? '' : T.servers.vllmMinutesErr}
+              title=${minutesOk ? T.servers.vllmAutostopApplyHint : T.servers.vllmMinutesErr}
               onClick=${() => act('autostop', { action: 'autostop', minutes: minutesNum }, T.servers.vllmAutostop)} />
           </div>
-          ${st.status ? html`<pre class="code-block">${st.status}</pre>` : null}
+          ${stopAsk ? html`<${Dialog} title=${T.servers.vllmStop + ': ' + name}
+            onClose=${() => setStopAsk(false)}
+            footer=${html`
+              <${Button} variant="secondary" label=${T.nodes.enClose} onClick=${() => setStopAsk(false)} />
+              <${Button} variant="danger" label=${T.servers.vllmStop}
+                onClick=${() => { setStopAsk(false); act('stop', { action: 'stop' }, T.servers.vllmStop); }} />`}>
+            <p class="dialog-note">${T.servers.vllmStopNote}</p>
+          </${Dialog}>` : null}
         </div>`}
     </div>
   </${Section}>`;
@@ -409,6 +407,9 @@ export function ServerWizard({ onClose, server }) {
   const [busy, setBusy] = useState(false);
   const [probe, setProbe] = useState(null);
   const [err, setErr] = useState('');
+  // Живые данные узла (исполнитель vllm, docker-статус) — в «Редактировать
+  // сервера» (владелец 2026-12-26: на карточке сервера их нет).
+  const [tech, setTech] = useState(null);
   const touched = useRef(false);
   const set = (k) => (e) => { touched.current = true; setV((prev) => ({ ...prev, [k]: e.target.value })); };
   const serverName = server ? server.name : '';
@@ -445,6 +446,16 @@ export function ServerWizard({ onClose, server }) {
         } else setErr((r.data && r.data.detail) || 'HTTP ' + r.status);
       })
       .catch(() => setErr('network'));
+  }, [editing, serverName]);
+
+  // Технические данные — отдельный запрос: это факт узла, а не конфиг;
+  // блок справочный, сохранение не блокирует; при недоступности узла
+  // не рендерится.
+  useEffect(() => {
+    if (!editing || !serverName) return undefined;
+    get('/api/v1/servers/' + encodeURIComponent(serverName) + '/vllm')
+      .then((r) => { if (r.ok && r.data) setTech(r.data); })
+      .catch(() => setTech(null));
   }, [editing, serverName]);
 
   const doProbe = () => {
@@ -548,6 +559,17 @@ export function ServerWizard({ onClose, server }) {
           <label>${T.servers.wGpuPowerLimit}<input type="number" min="0" step="10" value=${v.gpuPowerLimit} placeholder="0" onInput=${set('gpuPowerLimit')} /></label>
           <div class="field-err field-hint">${T.servers.wGpuPowerLimitHint}</div>
         </div>
+        ${editing ? html`<h3 class="section-title" style=${{ margin: 'var(--space-4) 0 var(--space-2)' }}>${T.servers.wTech}</h3>
+          ${tech ? html`
+            <p class="dialog-note">${T.servers.vllmExecutor}: ${tech.model_node || T.units.none}
+              ${tech.model_node ? (tech.model_state === 'UNKNOWN'
+                ? (tech.model_state_detail || T.units.none)
+                : T.servers.vllmExecutorDockerOk) : ''}</p>
+            ${Array.isArray(tech.gpu_server_nodes) && tech.gpu_server_nodes.length > 1
+              ? html`<p class="dialog-err">${T.servers.vllmExecutorDup(tech.gpu_server_nodes.join(', '))}</p>`
+              : null}
+            ${tech.status ? html`<pre class="code-block">${tech.status}</pre>` : null}
+          ` : html`<p class="dialog-note">${T.servers.vllmLoadErr}</p>`}` : null}
       </div>`}
     ${probe ? html`<p class=${probeOk ? 'dialog-ok' : 'dialog-err'}>
       ${probeOk ? T.servers.wTestOk : T.servers.wTestFail}:
