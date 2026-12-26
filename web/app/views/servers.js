@@ -561,10 +561,11 @@ export function ServerWizard({ onClose, server }) {
         </div>
         ${editing ? html`<h3 class="section-title" style=${{ margin: 'var(--space-4) 0 var(--space-2)' }}>${T.servers.wTech}</h3>
           ${tech ? html`
-            <p class="dialog-note">${T.servers.vllmExecutor}: ${tech.model_node || T.units.none}
-              ${tech.model_node ? (tech.model_state === 'UNKNOWN'
+            <p class="dialog-note">${T.servers.vllmExecutor}: ${tech.model_node || T.units.none}${tech.model_node
+              ? ' · ' + (tech.model_state === 'UNKNOWN'
                 ? (tech.model_state_detail || T.units.none)
-                : T.servers.vllmExecutorDockerOk) : ''}</p>
+                : T.servers.vllmExecutorDockerOk)
+              : ''}</p>
             ${Array.isArray(tech.gpu_server_nodes) && tech.gpu_server_nodes.length > 1
               ? html`<p class="dialog-err">${T.servers.vllmExecutorDup(tech.gpu_server_nodes.join(', '))}</p>`
               : null}
