@@ -8,8 +8,9 @@
 #      источника;
 #   B. vzu5: runpilot-nvidia-smi смешанный (botagent + admin) → сохранён;
 #   C. vzu5: runpilot-nvidia-smi нет → «делать нечего», ИТОГ PASS;
-#   D. 3p14: runpilot-autostop создаётся точным текстом, режим 0440;
-#   E. 3p14 повторный запуск — «уже актуален», файл не тронут;
+#   D. 3p14: runpilot-autostop и runpilot-nvidia-smi создаются точным текстом,
+#      режим 0440;
+#   E. 3p14 повторный запуск — «уже актуален», оба файла не тронуты;
 #   F. 3p14: устаревший текст → перезаписан точным текстом;
 #   H. режим 0644 у vllm-autostop → chmod 0755; владелец == исполнитель →
 #      «владелец уже верен» (ветка chown проверяется только от root — на
@@ -117,17 +118,28 @@ D_FILE="$SB/d/etc/sudoers.d/runpilot-autostop"
   && ok "D: точный текст правила" || bad "D: текст != «$AUTOSTOP_LINE»"
 [ "$(stat -c '%a' "$D_FILE" 2>/dev/null)" = "440" ] \
   && ok "D: режим 0440" || bad "D: режим != 440"
+NVIDIA_LINE="$EXEC_USER ALL=(root) NOPASSWD: /usr/bin/nvidia-smi"
+N_FILE="$SB/d/etc/sudoers.d/runpilot-nvidia-smi"
+[ "$(cat "$N_FILE" 2>/dev/null)" = "$NVIDIA_LINE" ] \
+  && ok "D: runpilot-nvidia-smi — точный текст" || bad "D: nvidia-smi текст != «$NVIDIA_LINE»"
+[ "$(stat -c '%a' "$N_FILE" 2>/dev/null)" = "440" ] \
+  && ok "D: runpilot-nvidia-smi — режим 0440" || bad "D: nvidia-smi режим != 440"
 
-echo "== E. 3p14 повторный запуск: «уже актуален», файл не тронут =="
+echo "== E. 3p14 повторный запуск: «уже актуален», файлы не тронуты =="
 before_e="$(sha "$D_FILE")"; mode_e="$(stat -c '%a' "$D_FILE")"
+before_n="$(sha "$N_FILE")"
 out_e="$(run_payload 3p14 "$SB/d")"; rc=$?
-after_e="$(sha "$D_FILE")"
+after_e="$(sha "$D_FILE")"; after_n="$(sha "$N_FILE")"
 [ "$rc" -eq 0 ] && printf '%s\n' "$out_e" | grep -q 'уже актуален — не тронут' \
   && ok "E: печать «уже актуален — не тронут», exit 0" || bad "E: rc=$rc $(printf '%s\n' "$out_e" | tail -n1)"
 printf '%s\n' "$out_e" | grep -q 'уже актуален' \
   && ok "E: установка — «уже актуален»" || bad "E: нет «уже актуален» от установщика"
 [ "$before_e" = "$after_e" ] && [ "$mode_e" = "$(stat -c '%a' "$D_FILE")" ] \
   && ok "E: файл не тронут (sha и режим)" || bad "E: файл ИЗМЕНИЛСЯ"
+[ "$before_n" = "$after_n" ] \
+  && ok "E: runpilot-nvidia-smi не тронут (sha)" || bad "E: nvidia-smi ИЗМЕНИЛСЯ"
+printf '%s\n' "$out_e" | grep -q 'runpilot-nvidia-smi: уже актуален' \
+  && ok "E: печать «уже актуален» для nvidia-smi" || bad "E: нет печати «уже актуален» для nvidia-smi"
 if ls "$SB/d/etc/sudoers.d"/runpilot-autostop.new.* >/dev/null 2>&1; then
   bad "E: стейдж-остаток не убран"
 else

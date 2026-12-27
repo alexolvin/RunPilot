@@ -13,7 +13,11 @@
 #     1/4 deploy/vllm.sh → /usr/local/bin/vllm через deploy/vllm-install.sh
 #         (sha256, стейдж, smoke, бэкап, атомарная замена, пост-проверка);
 #     2/4 /etc/sudoers.d/runpilot-autostop — «user ALL=(root) NOPASSWD:
-#         /opt/club3090-local/vllm-autostop», режим 0440, visudo -c;
+#         /opt/club3090-local/vllm-autostop» и /etc/sudoers.d/runpilot-nvidia-smi —
+#         «user ALL=(root) NOPASSWD: /usr/bin/nvidia-smi» (оба права исполнителя
+#         ТЗ 2.2: autostop и sudo -n nvidia-smi для мощности карт; без второго
+#         правила doctor executor_rights на 3p14 не проходит и апгрейд узла
+#         стоит); режим 0440, visudo -c;
 #     3/4 владелец vllm-autostop → исполнитель (В5: на 3p14 уже user:user —
 #         no-op; на vzu5-big chown admin — В5, вывод 1);
 #     4/4 проверка: sudo -n -l содержит правило; sudo -n vllm-autostop off
@@ -47,6 +51,8 @@
 #   VOWNER_SUDOERS_DIR                  каталог sudoers.d (по умолчанию $ROOTFS/etc/sudoers.d)
 #   VOWNER_AUTOSTOP_CMD                 путь vllm-autostop (для текста sudoers
 #                                       и для файла: $ROOTFS + путь)
+#   VOWNER_NVIDIA_CMD                   путь nvidia-smi (текст правила
+#                                       runpilot-nvidia-smi на 3p14)
 #   VOWNER_EXEC_USER                    пользователь-исполнитель (обязателен)
 #   VOWNER_VLLM_SRC, VOWNER_VLLM_INSTALLER,
 #   VOWNER_VLLM_TARGET, VOWNER_VLLM_CONFIG
@@ -99,6 +105,7 @@ ROLE="${VOWNER_ROLE:?VOWNER_ROLE не задан (vzu5|3p14)}"
 ROOTFS="${VOWNER_ROOTFS:-}"
 SDIR="${VOWNER_SUDOERS_DIR:-${ROOTFS}/etc/sudoers.d}"
 AUTOSTOP_CMD="${VOWNER_AUTOSTOP_CMD:-/opt/club3090-local/vllm-autostop}"
+NVIDIA_CMD="${VOWNER_NVIDIA_CMD:-/usr/bin/nvidia-smi}"
 AUTOSTOP="${ROOTFS}${AUTOSTOP_CMD}"
 EXEC_USER="${VOWNER_EXEC_USER:?VOWNER_EXEC_USER не задан}"
 VLLM_SRC_R="${VOWNER_VLLM_SRC:-/tmp/vllm.sh}"
@@ -155,6 +162,26 @@ else
     chmod 0440 "$F" || fail "chmod 0440 $F"
     $VISUDO || fail "visudo после записи runpilot-autostop"
     say "runpilot-autostop: создан, режим 0440, $VISUDO прошёл"
+  fi
+  # Права исполнителя ТЗ 2.2, второе правило: sudo -n nvidia-smi (мощность
+  # карт). На 3p14 его нет — без него doctor executor_rights не проходит.
+  F="$SDIR/runpilot-nvidia-smi"
+  LINE="$EXEC_USER ALL=(root) NOPASSWD: $NVIDIA_CMD"
+  if [ -f "$F" ]; then
+    CUR="$(cat "$F")"
+    if [ "$CUR" = "$LINE" ]; then
+      say "runpilot-nvidia-smi: уже актуален — не тронут"
+    else
+      printf '%s\n' "$LINE" > "$F"
+      chmod 0440 "$F" || fail "chmod 0440 $F"
+      $VISUDO || fail "visudo после записи runpilot-nvidia-smi"
+      say "runpilot-nvidia-smi: перезаписан точным текстом, режим 0440, $VISUDO прошёл"
+    fi
+  else
+    printf '%s\n' "$LINE" > "$F"
+    chmod 0440 "$F" || fail "chmod 0440 $F"
+    $VISUDO || fail "visudo после записи runpilot-nvidia-smi"
+    say "runpilot-nvidia-smi: создан, режим 0440, $VISUDO прошёл"
   fi
 fi
 
