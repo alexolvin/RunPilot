@@ -30,7 +30,7 @@ const (
 	EvResumeRequest  SessionEvent = "resume_request"
 	// APPROVAL_TIMEOUT: панель PROMPT ≥ approval_hold_max_sec. В отличие от
 	// EvLeaseRevoked (→ DETACHED, «выполняется без слота») ведёт в HOLD —
-	// сессия ждёт разрешения оператора, а не слота.
+	// сессия ждёт решения оператора, а не слота.
 	EvApprovalTimeout SessionEvent = "approval_timeout"
 	EvIdleNoError    SessionEvent = "idle_no_error"
 	EvErrorRetryable SessionEvent = "error_retryable"

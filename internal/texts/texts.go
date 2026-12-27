@@ -64,7 +64,7 @@ func sessionLabels() []Enum {
 
 func paneLabels() []Enum {
 	return []Enum{
-		{Code: string(model.PanePrompt), Label: "Ждёт разрешения"},
+		{Code: string(model.PanePrompt), Label: "Ждёт решения"},
 		{Code: string(model.PaneUnmanaged), Label: "Вне runpilot"},
 		{Code: string(model.PaneIdle), Label: "Свободна"},
 		{Code: string(model.PaneBusy), Label: "Выполняется"},
@@ -136,7 +136,7 @@ func holdReasonText() map[string]string {
 		"PIN_UNAVAILABLE":     "Закреплённый сервер недоступен",
 		"AGENT_EXITED":        "Кодер завершился",
 		"EMERGENCY":           "Аварийная остановка",
-		"APPROVAL_TIMEOUT":    "Ждёт разрешения (таймаут)",
+		"APPROVAL_TIMEOUT":    "Ждёт решения (таймаут)",
 	}
 }
 

@@ -450,7 +450,7 @@ func (s *Scheduler) PaneUpdate(key model.PaneKey, sid string, st model.PaneState
 		// Вход в PROMPT: уведомление сразу (раздел 8 ТЗ), до таймаута.
 		if st == model.PanePrompt {
 			if sess, err := s.st.GetSession(sid); err == nil && sess.State == model.SessionRunning {
-				s.notifyf("runpilot: %s: ожидает подтверждения (PROMPT)", sess.Name)
+				s.notifyf("runpilot: %s: ожидает решения (PROMPT)", sess.Name)
 			}
 		}
 	}

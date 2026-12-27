@@ -211,3 +211,24 @@ func TestPaneUnknownReleaseOwnerPauseUntouched(t *testing.T) {
 		t.Errorf("режим = %q, хочу PAUSED — пауза владельца не снята (4.4)", m)
 	}
 }
+
+// Задача Б: маркер @runpilot_exit на нераспознанном экране —
+// tickPaneUnknownRelease переквалифицирует HOLD(PANE_UNKNOWN) в
+// HOLD(AGENT_EXITED), не дожидаясь распознанного снимка (экран остаётся
+// UNKNOWN); ход закрывается как LOST.
+func TestPaneUnknownAgentExitHook(t *testing.T) {
+	h := newHarn(t, []ServerView{srv("s", 10, 1)})
+	paneUnknownHold(t, h, "s1", "host")
+
+	h.sch.PaneUpdate(model.PaneKeyOf("host", "p-s1"), "s1",
+		model.PaneUnknown, 0, h.clk.Now(), "137", false)
+	h.flushWrites(t)
+	h.tick()
+	r := h.session("s1")
+	if r.State != model.SessionHold || r.HoldReason != model.HoldAgentExited {
+		t.Fatalf("state=%s hold=%q, хочу HOLD(AGENT_EXITED)", r.State, r.HoldReason)
+	}
+	if oc, ok := h.turnOutcome(t, "s1"); !ok || oc != model.TurnLost {
+		t.Fatalf("исход хода=%q (найдено=%v), хочу LOST", oc, ok)
+	}
+}

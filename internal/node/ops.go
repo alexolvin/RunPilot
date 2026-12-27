@@ -605,7 +605,12 @@ func (n *Node) coderInPane(ctx context.Context, socket, paneID string) bool {
 // отступом и оверлей фидбэка — экран не распознаётся) больше не даёт
 // NOT_IDLE: выполняются шаги 2–3 (штатный выход с ожиданием), таймаут →
 // принудительный шаг 4. «Подключить» завершается на любой нераспознанной
-// панели; видимые BUSY/PROMPT/WAIT_UI по-прежнему не прерываются.
+// панели; видимые BUSY/WAIT_UI по-прежнему не прерываются.
+//
+// v0.3.72 (задача Б): PROMPT («ждёт решения» — диалог вопроса, опрос
+// PartyPad) тоже не блокирует adopt: кодер ждёт решения пользователя,
+// а не считает; без кодера в панели (опрос поверх bash-оболочки) шаги
+// выхода пропускаются, как в v0.3.66.
 //
 // v0.3.68 (ТЗ 1.9, дефект 1): разговор не теряется — «Сохранить контекст»
 // (дефолт): respawn с --resume <идентификатор из аргументов кодера или
@@ -635,8 +640,14 @@ func (n *Node) adopt(ctx context.Context, m proto.Msg) (*Reply, error) {
 	// нераспознанный экран с живым кодером (дрейф разметки qwen 0.30.2)
 	// больше не блокирует adopt. noCoder сохраняется для пропуска шагов
 	// выхода, когда кодера в панели нет.
-	noCoder := st == detect.Unknown && !n.coderInPane(ctx, socket, m.PaneID)
-	if st != detect.Idle && st != detect.Unknown {
+	// v0.3.72 (задача Б): профиль 0.31.x распознаёт ввод с отступом и
+	// опрос PartyPad — экран владельца 0.30.2 («  * …» + оверлей
+	// «How is Qwen doing…») теперь PROMPT («ждёт решения»), а не
+	// UNKNOWN. PROMPT не блокирует adopt: кодер ждёт решения
+	// пользователя, а не считает; NOT_IDLE остаётся для BUSY/WAIT_UI.
+	noCoder := (st == detect.Unknown || st == detect.Prompt) &&
+		!n.coderInPane(ctx, socket, m.PaneID)
+	if st != detect.Idle && st != detect.Unknown && st != detect.Prompt {
 		return &Reply{CmdID: m.CmdID, Result: proto.ResNotIdle, Detail: st.String()}, nil
 	}
 	// v0.3.68 (ТЗ 1.9, дефект 1): «Сохранить контекст» (дефолт adopt) требует

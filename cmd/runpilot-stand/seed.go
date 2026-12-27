@@ -219,7 +219,7 @@ func seedNode(hub *api.Hub, host, ip, ver string, sockets []string) {
 		TmuxVersion: "3.4", OS: "linux", Sockets: sockets})
 }
 
-// seedPane — снимок панели узла (PROMPT → уведомление «ждёт разрешения»).
+// seedPane — снимок панели узла (PROMPT → уведомление «ждёт решения»).
 func seedPane(hub *api.Hub, host, sid, name, state string) {
 	hub.SetPanes(host, []proto.Pane{{
 		PaneID: "p-" + sid, SID: sid, State: state, InputEmpty: state != "BUSY",
@@ -316,7 +316,7 @@ func seedNormal(st *store.Store, hub *api.Hub, now time.Time) *dbServers {
 func queueWait(i int) time.Duration { return time.Duration(nEventStepSec*(i+nSlotStep)) * time.Second }
 
 // seedAttention — сценарий «attention» (19.1): HOLD разных кодов, панель
-// PROMPT (ждёт подтверждения), UNMANAGED-панель, внешняя нагрузка (cron).
+// PROMPT (ждёт решения), UNMANAGED-панель, внешняя нагрузка (cron).
 func seedAttention(st *store.Store, hub *api.Hub, now time.Time) *standServers {
 	views := []scheduler.ServerView{
 		srvView(nSrvOne, nOnePrio, nOneSlots, model.ServerUp, nOneKV, nOneGen, nOneGPU),
@@ -328,7 +328,7 @@ func seedAttention(st *store.Store, hub *api.Hub, now time.Time) *standServers {
 	var idx int
 	next := func() int { idx++; return idx }
 
-	// PROMPT: работающая сессия ждёт подтверждения (PROMPT-панель).
+	// PROMPT: работающая сессия ждёт решения (PROMPT-панель).
 	promptSid := addSession(st, next(), "task-prompt", nNodeHost,
 		model.SessionRunning, model.ClassNormal, "", now)
 	addLease(st, promptSid, nSrvOne, nLeaseSlotA, now)

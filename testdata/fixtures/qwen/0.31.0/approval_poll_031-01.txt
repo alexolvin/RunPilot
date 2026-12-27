@@ -1,0 +1,8 @@
+●︎ How is Qwen doing this session? (optional)
+
+1: Good 2: Bad 3: Fine 0: Dismiss
+
+  ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  * bash: line 1: 390068 Killed                  '/home/admin/.local/bin/qwen' '--approval-mode' 'yolo' '--auth-type' 'openai' '--model' 'Qwen/Qwen4-Max' '--openai-base-url' 'http://100.95.195.40:8787/s/NFSE5X28PT/v1' '--session-id' '34a1a19d-944c-46ac-8dad-134069470051' '--chat-recording'──────────────────────────────────────────────────── YOLO mode (shift + tab to cycle) ──
+[admin@vzu5-big PartyPad]$  Qwen/Qwen4-Max · 262.1k Context 29.6% used
+   · 6 tasks done

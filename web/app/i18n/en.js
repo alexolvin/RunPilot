@@ -191,7 +191,7 @@ export const T = {
     addSession: 'Session',
     addApi: 'API gateway',
     attention: 'Need attention',
-    promptWait: 'Waiting for approval',
+    promptWait: 'Waiting for decision',
     // п.6: request-hold badge + timer (now − held_since).
     held: 'HELD',
     heldWait: 'held',
@@ -901,7 +901,7 @@ export const T = {
       GONE: 'Closed',
     },
     panes: {
-      PROMPT: 'Waiting for approval',
+      PROMPT: 'Waiting for decision',
       UNMANAGED: 'Outside runpilot',
       IDLE: 'Idle',
       BUSY: 'Busy',
@@ -947,7 +947,7 @@ export const T = {
       PIN_UNAVAILABLE: 'Pinned server unavailable',
       AGENT_EXITED: 'Coder exited',
       EMERGENCY: 'Emergency stop',
-      APPROVAL_TIMEOUT: 'Waiting for approval (timeout)',
+      APPROVAL_TIMEOUT: 'Waiting for decision (timeout)',
     },
     // v0.3.68 (ТЗ 1.7): gone reasons for GONE sessions (mirror of
     // internal/texts goneReasonText).

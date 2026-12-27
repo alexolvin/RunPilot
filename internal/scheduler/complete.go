@@ -433,8 +433,19 @@ func (s *Scheduler) tickPaneUnknownRelease(now time.Time) {
 			continue
 		}
 		pr := s.paneRec[sid]
-		if pr == nil || pr.captureFailed || pr.state == model.PaneUnknown {
-			continue // снимка нет / «снимок не получен» / экран не распознан
+		if pr == nil {
+			continue // снимка нет
+		}
+		// Задача Б: маркер завершения кодера (@runpilot_exit) на нераспознанном
+		// экране — кодера нет: HOLD(AGENT_EXITED) без ожидания распознанного
+		// снимка (7.3 C1).
+		if pr.agentExit != "" {
+			code, _ := strconv.Atoi(pr.agentExit)
+			s.agentExitLocked(sid, code)
+			continue
+		}
+		if pr.captureFailed || pr.state == model.PaneUnknown {
+			continue // «снимок не получен» / экран не распознан
 		}
 		if now.Sub(pr.receivedAt) > s.snapshotMaxAge() {
 			continue // снимок устарел — ждём следующего (узел пропал: 4.3)

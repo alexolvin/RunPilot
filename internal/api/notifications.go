@@ -103,7 +103,7 @@ func (s *Server) deriveNotifications(now time.Time) []store.Notification {
 		}
 		items = append(items, store.Notification{
 			Key: "prompt:" + p.Pane.SID, Severity: "WARN", Kind: "prompt",
-			SID: p.Pane.SID, Host: p.Host, Title: fmt.Sprintf("Сессия «%s» ждёт разрешения", name),
+			SID: p.Pane.SID, Host: p.Host, Title: fmt.Sprintf("Сессия «%s» ждёт решения", name),
 			FirstTS: now, LastTS: now,
 		})
 	}

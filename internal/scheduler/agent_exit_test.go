@@ -139,3 +139,26 @@ func TestAgentExitIdle(t *testing.T) {
 		t.Fatalf("hold_reason=%s, хочу AGENT_EXITED", hr)
 	}
 }
+
+// TestAgentExitFromPaneUnknown — задача Б: маркер завершения кодера
+// (@runpilot_exit) приходит, пока сессия в HOLD(PANE_UNKNOWN) (экран не
+// распознан) → HOLD(AGENT_EXITED), ход LOST (переквалификация 7.3 C1).
+func TestAgentExitFromPaneUnknown(t *testing.T) {
+	h := newHarn(t, []ServerView{srv("s", 10, 1)})
+	paneUnknownHold(t, h, "s1", "host")
+
+	h.sch.AgentExit("s1", 137)
+	h.flushWrites(t)
+	if st := h.sessionState("s1"); st != model.SessionHold {
+		t.Fatalf("state=%s, хочу HOLD", st)
+	}
+	if hr := h.session("s1").HoldReason; hr != model.HoldAgentExited {
+		t.Fatalf("hold_reason=%q, хочу AGENT_EXITED", hr)
+	}
+	if _, err := h.st.OpenTurn("s1"); err == nil {
+		t.Fatal("ход должен закрыться как LOST")
+	}
+	if oc, ok := h.turnOutcome(t, "s1"); !ok || oc != model.TurnLost {
+		t.Fatalf("исход хода=%q (найдено=%v), хочу LOST", oc, ok)
+	}
+}

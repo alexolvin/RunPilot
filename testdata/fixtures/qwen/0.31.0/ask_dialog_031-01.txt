@@ -1,0 +1,19 @@
+  ? AskUserQuestion Ask user 1 question ←
+
+   Дальше
+
+   Что делаем дальше?
+
+   ❯ 1. Продолжить тесты
+        Следующие команды из серии тестов (03-multiline, 04-ask и т.д.)
+     2. Создать artifact
+        Собрать интерактивную HTML-страницу по результатам
+     3. Закончить здесь
+        Больше действий не требуется — сессия завершена
+     4. Type something...
+
+
+   ↑/↓: Navigate | Enter: Select | Esc: Cancel
+
+
+  ⠏ Waiting for user confirmation...

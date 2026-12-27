@@ -17,6 +17,9 @@ import (
 var testedQwenVersions = map[string]bool{
 	"0.24.4": true,
 	"0.24.5": true,
+	"0.24.7": true,
+	"0.31.0": true,
+	"0.31.1": true,
 }
 
 // qwenUntested — версия кодера есть и на неё нет фикстур (C6).

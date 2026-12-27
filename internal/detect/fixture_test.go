@@ -45,6 +45,15 @@ var expectedState = map[string]detect.State{
 	// 0.24.7/idle_empty_0247). Классифицируется как IDLE через idle_regex
 	// «^\*\s|^>».
 	"idle_empty_0247":           detect.Idle,
+	// 0.31.x (задача Б): живые экраны qwen 0.31.0/0.31.1 — маркер ввода
+	// с отступом (2 пробела), статус, вписанный в нижнюю границу ввода;
+	// опрос PartyPad и диалог AskUserQuestion — «нужен ответ пользователя».
+	"idle_empty_031":            detect.Idle,
+	"idle_input_031":            detect.Idle,
+	"idle_input_multiline_031":  detect.Idle,
+	"after_agent_killed_031":    detect.Idle,
+	"approval_poll_031":         detect.Prompt,
+	"ask_dialog_031":            detect.Prompt,
 	"wait_compact":              detect.WaitUI,
 	"wait_connecting":           detect.WaitUI,
 	"wait_rate_limit":           detect.Busy,
@@ -76,6 +85,16 @@ var expectedInput = map[string]string{
 	"idle_input_pasted_long-01":  "[Pasted Content 8000 chars]",
 	"compress-01":                "/compact",
 	"quit-01":                    "/quit",
+	// 0.31.x: ввод с отступлённым маркером (2 пробела) извлекается чисто;
+	// пустой ввод и экраны без поля ввода — пустая строка.
+	"idle_input_031-01":           "CTRL5 запустил",
+	"idle_input_031-02":           "cross-check после релиза",
+	"idle_input_multiline_031-01": "Первая строка\nВторая строка",
+	"idle_empty_031-01":           "",
+	"idle_empty_031-02":           "",
+	"approval_poll_031-01":        "",
+	"after_agent_killed_031-01":   "",
+	"ask_dialog_031-01":           "",
 }
 
 const fixturesRoot = "../../testdata/fixtures"

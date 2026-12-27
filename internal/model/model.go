@@ -267,7 +267,7 @@ const (
 	// v2 (раздел 3.3): новые коды hold_reason.
 	HoldAgentExited     HoldReason = "AGENT_EXITED"  // кодер в панели завершился
 	HoldEmergency       HoldReason = "EMERGENCY"     // ход прерван аварийной остановкой
-	HoldApprovalTimeout HoldReason = "APPROVAL_TIMEOUT" // кодер ждёт разрешения дольше approval_hold_max_sec
+	HoldApprovalTimeout HoldReason = "APPROVAL_TIMEOUT" // кодер ждёт решения дольше approval_hold_max_sec
 )
 
 // GoneReason — коды причин завершения GONE-сессии (v0.3.68, ТЗ 1.7):

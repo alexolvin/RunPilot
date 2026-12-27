@@ -1,0 +1,5 @@
+  ●︎ Updated 1 memory (advisory context only; use /permissions for enforced rules)
+
+  ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  * bash: line 1: 195887 Killed                  '/home/admin/.local/bin/qwen' '--approval-mode' 'yolo' '--auth-type' 'openai' '--model' 'Qwen/Qwen4-Max' '--openai-base-url' 'http://100.95.195.40:8787/s/6C1Z9NREP4/v1' '--session-id' 'a9523f55-3b12-4319-8c26-8076cadf431c' '--chat-recording'──────────────────────────────────────────────────── YOLO mode (shift + tab to cycle) ──
+[admin@vzu5-big OlvinLab]$ 6-deploy-p) · Qwen/Qwen4-Max · 262.1k Context 13.7% used

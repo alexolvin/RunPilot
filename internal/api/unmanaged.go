@@ -48,7 +48,12 @@ type adoptBody struct {
 // Панель без кодера (UNKNOWN) — v0.3.66: узел выход пропускает и сразу
 // пересоздаёт панель. v0.3.67: UNKNOWN с живым кодером больше не даёт
 // NOT_IDLE — узел выполняет штатный выход и пересоздаёт панель
-// (NOT_IDLE остаётся для видимых BUSY/PROMPT/WAIT_UI).
+// (NOT_IDLE остаётся для видимых BUSY/WAIT_UI).
+//
+// v0.3.72 (задача Б): PROMPT («ждёт решения» — диалог вопроса, опрос
+// PartyPad) не блокирует adopt: кодер ждёт решения пользователя, а не
+// считает; без кодера в панели (опрос поверх bash-оболочки) выход
+// пропускается, как в v0.3.66.
 func (s *Server) handleAdopt(w http.ResponseWriter, r *http.Request) {
 	host := r.PathValue("host")
 	paneID := r.PathValue("pane_id")

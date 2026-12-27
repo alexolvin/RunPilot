@@ -68,7 +68,7 @@ export function QueuePage() {
     return html`<div class="page"><div class="skeleton" style=${{ height: '200px' }}></div></div>`;
   }
 
-  // item 6: панель в PROMPT («кодер ждёт разрешения») — «требует внимания».
+  // item 6: панель в PROMPT («кодер ждёт решения») — «требует внимания».
   // View-level: session state при PROMPT остаётся RUNNING (автомата не
   // трогаем), поэтому выносим такие сессии из «В работе» в «Требуют внимания».
   const isPrompt = (x) => { const p = s.panes[x.sid]; return !!p && p.state === 'PROMPT'; };

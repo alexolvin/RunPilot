@@ -191,7 +191,7 @@ export const T = {
     addSession: 'Сессия',
     addApi: 'API-шлюз',
     attention: 'Требуют внимания',
-    promptWait: 'Ожидает разрешения',
+    promptWait: 'Ожидает решения',
     // п.6: бейдж удержания запроса + таймер (now − held_since).
     held: 'HELD',
     heldWait: 'удерживается',
@@ -905,7 +905,7 @@ export const T = {
       GONE: 'Закрыта',
     },
     panes: {
-      PROMPT: 'Ждёт разрешения',
+      PROMPT: 'Ждёт решения',
       UNMANAGED: 'Вне runpilot',
       IDLE: 'Свободна',
       BUSY: 'Выполняется',
@@ -953,7 +953,7 @@ export const T = {
       PIN_UNAVAILABLE: 'Закреплённый сервер недоступен',
       AGENT_EXITED: 'Кодер завершился',
       EMERGENCY: 'Аварийная остановка',
-      APPROVAL_TIMEOUT: 'Ждёт разрешения (таймаут)',
+      APPROVAL_TIMEOUT: 'Ждёт решения (таймаут)',
     },
     // v0.3.68 (ТЗ 1.7): причины завершения GONE-сессии (зеркало
     // internal/texts goneReasonText).

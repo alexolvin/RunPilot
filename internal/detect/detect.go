@@ -149,21 +149,26 @@ func Classify(normalized string, r Regexps) State {
 }
 
 // ExtractInput — текст ввода из нормализованного снимка: строки между
-// последними совпадениями InputTop (включая её) и InputBottom (не включая);
-// из каждой строки удаляется InputStrip, склейка через \n. Если результат
-// совпал с Placeholder — ввод пуст.
+// последней границей InputBottom (не включая) и последним совпадением
+// InputTop выше неё (включая); из каждой строки удаляется InputStrip,
+// склейка через \n. Если результат совпал с Placeholder — ввод пуст.
+// Граница ищется первой: строки ниже неё (автодополнение «  > quit  exit
+// the cli» в 0.24.5, футер) во ввод не попадают.
 func ExtractInput(normalized string, r Regexps) string {
 	if r.InputTop == nil || r.InputBottom == nil {
 		return ""
 	}
 	lines := strings.Split(normalized, "\n")
-	top, bottom := -1, -1
+	bottom := -1
 	for i, l := range lines {
-		if r.InputTop.MatchString(l) {
-			top = i
-		}
 		if r.InputBottom.MatchString(l) {
 			bottom = i
+		}
+	}
+	top := -1
+	for i := 0; i < bottom; i++ {
+		if r.InputTop.MatchString(lines[i]) {
+			top = i
 		}
 	}
 	if top < 0 || bottom <= top {

@@ -81,10 +81,13 @@ func (s *Scheduler) agentExitLocked(sid string, code int) {
 	if err != nil {
 		return
 	}
-	if sess.State == model.SessionHold && sess.HoldReason == model.HoldNodeLost {
+	if sess.State == model.SessionHold &&
+		(sess.HoldReason == model.HoldNodeLost || sess.HoldReason == model.HoldPaneUnknown) {
 		// v0.3.68 (ТЗ 1.3 строка 7): кодер завершился во время обрыва узла
-		// — HOLD(NODE_LOST) → HOLD(AGENT_EXITED). Переход HOLD→HOLD в
-		// автомате не описан — состояние ставится напрямую.
+		// — HOLD(NODE_LOST) → HOLD(AGENT_EXITED). Задача Б: то же для
+		// HOLD(PANE_UNKNOWN) — экран не распознан, но кодера нет
+		// (@runpilot_exit): «Кодер завершился» вместо «Экран не распознан».
+		// Переход HOLD→HOLD в автомате не описан — состояние ставится напрямую.
 		s.agentExitFromNodeLostLocked(sess, code)
 		return
 	}
