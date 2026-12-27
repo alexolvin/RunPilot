@@ -3,6 +3,7 @@
 package doctor
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -170,6 +171,12 @@ var (
 		}
 		return "", false
 	}
+	// rightsCheck — точка инъекции checkExecutorRights (ТЗ v0.3.71 2.4):
+	// проверка прав на этой машине (node.CheckRightsLocal). Подменяется в
+	// тестах (без реального docker/sudo).
+	rightsCheck = func(ctx context.Context, ex node.Execer) node.RightsReport {
+		return node.CheckRightsLocal(ctx, ex)
+	}
 )
 
 // Role — роль doctor: подмножество проверок, релевантное машине.
@@ -215,6 +222,7 @@ func RoleChecks(r Role) []Check {
 			{Name: "gateway_bypass", Run: checkGatewayBypass},
 			{Name: "gpu", Run: checkGPU},
 			{Name: "node_gpu_servers", Run: checkNodeGPUServers},
+			{Name: "executor_rights", Run: checkExecutorRights},
 			{Name: "file_mode", Run: checkFileMode},
 			{Name: "node_coordinator", Run: checkNodeCoordinator},
 			{Name: "node_version", Run: checkNodeVersion},
@@ -1313,6 +1321,32 @@ func checkNodeGPUServers(ctx *Context) Result {
 		return result(name, FAIL, fmt.Sprintf("gpu_server %s объявляют %d узлов: %s — оставьте на одном (перенос настроек, ТЗ 3.1)",
 			ctx.Cfg.Node.GPUServer, len(same), strings.Join(same, ", ")))
 	}
+}
+
+// checkExecutorRights — права узла-исполнителя (v0.3.71, ТЗ 2.4): узел с
+// gpu_server проверяет свои права на этой машине (docker, запись в каталог
+// состояния, sudo -n nvidia-smi, правило sudoers для vllm-autostop):
+// PASS — все на месте, иначе FAIL со списком недостающего. Узел без
+// gpu_server — PASS «не исполнитель».
+func checkExecutorRights(ctx *Context) Result {
+	const name = "executor_rights"
+	if ctx.Cfg == nil {
+		return result(name, WARN, "нет конфигурации — проверку пропускаем")
+	}
+	if ctx.Cfg.Node.GPUServer == "" {
+		return result(name, PASS, "не исполнитель (node.gpu_server не задан)")
+	}
+	server := ctx.Cfg.Node.GPUServer
+	rep := rightsCheck(context.Background(), node.CmdExecer{})
+	if len(rep.Missing) == 0 {
+		return result(name, PASS, "исполнитель "+server+": все права на месте")
+	}
+	detail := "исполнитель " + server + ": не хватает прав: " +
+		strings.Join(node.RightsLabelsList(rep.Missing), ", ")
+	if rep.Detail != "" {
+		detail += " (" + rep.Detail + ")"
+	}
+	return result(name, FAIL, detail)
 }
 
 // procEnvHas — есть ли переменная в NUL-разделённом /proc/<pid>/environ.

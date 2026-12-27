@@ -22,7 +22,7 @@ func gpuCommand(gpu string) (name string, args []string, ok bool) {
 	switch gpu {
 	case "nvidia":
 		return "nvidia-smi", []string{
-			"--query-gpu=index,utilization.gpu,temperature.gpu,power.draw",
+			"--query-gpu=index,utilization.gpu,temperature.gpu,power.draw,power.limit",
 			"--format=csv,noheader,nounits",
 		}, true
 	case "amd":

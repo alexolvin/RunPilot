@@ -154,6 +154,12 @@ type paneRec struct {
 	hashSince  time.Time
 	stateSince time.Time
 	receivedAt time.Time
+	// captureFailed — последний снимок панели — сбой capture-pane
+	// («снимок не получен», ТЗ v0.3.71 4.1): отличается от «экран не
+	// распознан» (capture удался, состояние UNKNOWN без признака).
+	// «Снимок не получен» не ведёт в HOLD(PANE_UNKNOWN) — состояние
+	// ждёт следующего снимка.
+	captureFailed bool
 	// agentExit — код завершения кодера в панели (@runpilot_exit, 7.3 C1);
 	// пусто — кодер жив. v0.3.68 (ТЗ 1.3 строка 7): по непустому маркеру в
 	// полном списке возврат узла ставит HOLD(AGENT_EXITED).
@@ -392,6 +398,7 @@ func (s *Scheduler) Tick() {
 	s.tickQueueWait(now)
 	s.tickStaleSnapshot(now)
 	s.tickNodeLost(now)
+	s.tickPaneUnknownRelease(now)
 	s.tickJobStale(now)
 	s.tickAutoEnqueue(now)
 	s.tickServerRemoval(now)
@@ -420,7 +427,9 @@ func (s *Scheduler) RequestTick(sid string, started bool) {
 // PaneUpdate — новый снимок панели (узел). key (узел + tmux pane_id) или
 // sid — один из них обязателен. agentExit — код завершения кодера в панели
 // (@runpilot_exit; пусто — кодер жив, v0.3.68 ТЗ 1.3 строка 7).
-func (s *Scheduler) PaneUpdate(key model.PaneKey, sid string, st model.PaneState, hash uint64, receivedAt time.Time, agentExit string) {
+// captureFailed — «снимок не получен» (capture-pane не удался;
+// ТЗ v0.3.71 4.1): координатор различает его с «экраном не распознанным».
+func (s *Scheduler) PaneUpdate(key model.PaneKey, sid string, st model.PaneState, hash uint64, receivedAt time.Time, agentExit string, captureFailed bool) {
 	s.mu.Lock()
 	now := s.clk.Now()
 	pr := s.paneRec[sid]
@@ -434,6 +443,7 @@ func (s *Scheduler) PaneUpdate(key model.PaneKey, sid string, st model.PaneState
 	}
 	pr.paneKey = key
 	pr.paneID = key.Pane
+	pr.captureFailed = captureFailed
 	if st != pr.state {
 		pr.state = st
 		pr.stateSince = now

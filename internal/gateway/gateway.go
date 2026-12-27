@@ -680,6 +680,32 @@ func (g *Gateway) unBumpInflight(sid, server string) {
 	}
 }
 
+// sidInflight — число идущих запросов сессии (раздел 6 ТЗ).
+func (g *Gateway) sidInflight(sid string) int {
+	g.im.Lock()
+	defer g.im.Unlock()
+	return g.bySID[sid]
+}
+
+// hasPendingGone — отложенное снятие аренды сессии (маркер потери
+// сервера или GONE узла): снимется, когда последний запрос сессии
+// завершится (unBumpInflight).
+func (g *Gateway) hasPendingGone(sid string) bool {
+	g.im.Lock()
+	defer g.im.Unlock()
+	_, ok := g.pendingGone[sid]
+	return ok
+}
+
+// pendingGoneSet — отложить снятие аренды до завершения последнего
+// запроса сессии (ТЗ v0.3.71 1.5: оборванный API-запрос снимает аренду
+// только после других запросов клиента).
+func (g *Gateway) pendingGoneSet(sid, reason string) {
+	g.im.Lock()
+	g.pendingGone[sid] = reason
+	g.im.Unlock()
+}
+
 // --- ждущие слота ---
 
 // subscribeWake — канал пробуждения (буфер 1: сигнал не теряется —

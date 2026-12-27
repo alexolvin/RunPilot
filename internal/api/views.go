@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -64,20 +65,20 @@ func (s *Server) attachNodeDown(sv SessionView, rec store.SessionRecord) Session
 
 // NodeView — узел + действия (плоско, как api.NodeInfo без Conn).
 type NodeView struct {
-	Host        string   `json:"Host"`
+	Host string `json:"Host"`
 	// OsUser — пользователь ОС узла; идентичность = host:os_user.
-	OsUser        string   `json:"OsUser"`
-	HostIP      string   `json:"HostIP"`
-	RUNPILOTVersion  string   `json:"RUNPILOTVersion"`
-	TmuxVersion string   `json:"TmuxVersion"`
-	TmuxBin string   `json:"TmuxBin"`
+	OsUser          string `json:"OsUser"`
+	HostIP          string `json:"HostIP"`
+	RUNPILOTVersion string `json:"RUNPILOTVersion"`
+	TmuxVersion     string `json:"TmuxVersion"`
+	TmuxBin         string `json:"TmuxBin"`
 	// v0.3.11: «Подключиться снаружи» — под каким пользователем владелец
 	// делает ssh (пусто = OsUser, без sudo); TmuxBin — с учётом overrides.
 	ConnectUser string   `json:"ConnectUser,omitempty"`
 	OS          string   `json:"OS"`
 	Sockets     []string `json:"Sockets"`
 	// W6 (5.3, J7): число отцепленных (UNMANAGED) панелей узла.
-	Unmanaged int          `json:"unmanaged"`
+	Unmanaged int            `json:"unmanaged"`
 	Actions   []model.Action `json:"actions"`
 	// W7 (14.4, N9/N10): здоровье узла (проблемы, расхождение часов, диск).
 	Health *NodeHealthView `json:"health,omitempty"`
@@ -87,20 +88,20 @@ type NodeView struct {
 // с каким окружением runpilot запускает кодера и что требуется в конфиге qwen.
 // W15 этап 1: эффективные лимиты тел (max_body_mb / max_buffered_mb).
 type GatewayInfo struct {
-	URL            string `json:"url"`
-	ModelAlias     string `json:"model_alias"`
-	MaxBodyMB      int    `json:"max_body_mb"`
-	MaxBufferedMB  int    `json:"max_buffered_mb"`
+	URL           string `json:"url"`
+	ModelAlias    string `json:"model_alias"`
+	MaxBodyMB     int    `json:"max_body_mb"`
+	MaxBufferedMB int    `json:"max_buffered_mb"`
 }
 
 // StateView — срез координатора с действиями сущностей (v2 15.2).
 type StateView struct {
-	Mode     string            `json:"mode"`
-	Sessions []SessionView     `json:"sessions"`
-	Panes    []PaneInfo        `json:"panes"`
-	Nodes    []NodeView        `json:"nodes"`
+	Mode     string                `json:"mode"`
+	Sessions []SessionView         `json:"sessions"`
+	Panes    []PaneInfo            `json:"panes"`
+	Nodes    []NodeView            `json:"nodes"`
 	Servers  []scheduler.ServerRow `json:"servers"`
-	Gateway  GatewayInfo       `json:"gateway"`
+	Gateway  GatewayInfo           `json:"gateway"`
 	// 8.3 X1: живые UNMANAGED-панели («вне runpilot») по узлам.
 	Unmanaged []UnmanagedView `json:"unmanaged,omitempty"`
 	// ActiveLeases — число активных аренд (не RELEASED). Ворота «0 активных
@@ -119,7 +120,7 @@ func nodeView(n NodeInfo) NodeView {
 	return NodeView{
 		Host: n.Host, OsUser: n.OsUser, HostIP: n.HostIP,
 		RUNPILOTVersion: n.RUNPILOTVersion,
-		TmuxVersion: n.TmuxVersion, TmuxBin: n.TmuxBin, OS: n.OS, Sockets: n.Sockets,
+		TmuxVersion:     n.TmuxVersion, TmuxBin: n.TmuxBin, OS: n.OS, Sockets: n.Sockets,
 		Actions: model.NodeActions(),
 	}
 }
@@ -185,8 +186,9 @@ func (s *Server) handleDoctor(w http.ResponseWriter, r *http.Request) {
 			states[v.Name] = v.State
 		}
 	}
-	rows := make([]doctorServerRow, 0, len(s.cfg.Servers))
-	for _, sc := range s.cfg.Servers {
+	servers := s.serversSnapshot()
+	rows := make([]doctorServerRow, 0, len(servers))
+	for _, sc := range servers {
 		row := doctorServerRow{Name: sc.Name, State: states[sc.Name]}
 		if s.mon != nil {
 			if last, ok := s.mon.LastMetrics(sc.Name); ok {
@@ -470,6 +472,7 @@ func (s *Server) handleNodeDrain(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleServerDrain — POST /api/v1/servers/{s}/drain {on}.
+// Запрошенное состояние не достигнуто — 409 с причиной (v0.3.71 ТЗ 3.3).
 func (s *Server) handleServerDrain(w http.ResponseWriter, r *http.Request) {
 	if !s.schedOr503(w) {
 		return
@@ -483,10 +486,21 @@ func (s *Server) handleServerDrain(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	if err := s.serverDrain(r.PathValue("s"), body.On); err != nil {
-		httpError(w, http.StatusBadRequest, "DRAIN", err.Error())
+		drainErr(w, err, http.StatusBadRequest)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// drainErr — ошибка замыкания serverDrain: DrainNotReached → 409 с причиной
+// (v0.3.71 ТЗ 3.3), прочая ошибка → код вызывающего маршрута с кодом DRAIN.
+func drainErr(w http.ResponseWriter, err error, otherCode int) {
+	var nr *DrainNotReached
+	if errors.As(err, &nr) {
+		httpError(w, http.StatusConflict, "DRAIN_NOT_REACHED", nr.Reason)
+		return
+	}
+	httpError(w, otherCode, "DRAIN", err.Error())
 }
 
 func writeJSON(w http.ResponseWriter, v any) {

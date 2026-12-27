@@ -430,7 +430,15 @@ PY
       sudo rm -f /run/vllm-autostop/enabled
       echo "автовыключение выключено"
     else
-      /opt/club3090-local/vllm-autostop "$arg" 2>/dev/null || echo "autostop: $arg мин"
+      # ТЗ v0.3.71 2.6: возвращать код и текст ошибки — раньше
+      # `2>/dev/null || echo` глотал отказ vllm-autostop (код всегда 0,
+      # а «autostop: N мин» печатался даже при отказе).
+      autostop_rc=0
+      autostop_err="$(/opt/club3090-local/vllm-autostop "$arg" 2>&1 >/dev/null)" || autostop_rc=$?
+      if [[ $autostop_rc -ne 0 ]]; then
+        echo "autostop: ${autostop_err:-vllm-autostop не выдал текст ошибки (код $autostop_rc)}" >&2
+        exit "$autostop_rc"
+      fi
     fi
     ;;
 

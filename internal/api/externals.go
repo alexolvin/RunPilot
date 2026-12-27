@@ -257,7 +257,7 @@ func (s *Server) classifyExternalTarget(baseURL string) string {
 		}
 	}
 	if hp := hostPortOf(baseURL); hp != "" {
-		for _, srv := range s.cfg.Servers {
+		for _, srv := range s.serversSnapshot() {
 			up := srv.Upstreams.OpenAI.URL
 			if up != "" && hostPortOf(up) == hp {
 				return model.ExtTargetServer + srv.Name

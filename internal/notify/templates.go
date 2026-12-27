@@ -31,15 +31,16 @@ func parsePayload(b []byte) map[string]any {
 // msgCtx — контекст одного уведомления (вид + сущности). Заполняется из
 // события (event→msgCtx) или из поллинга очереди/внешних (с age).
 type msgCtx struct {
-	kind   string
-	sid    string
-	node   string // узел (host:os_user)
-	server string // LLM-сервер (имя)
-	reason string // причина удержания (коды: APPROVAL_TIMEOUT / SLEEPING_WAIT)
-	detail string // текст ошибки (crash, tmux)
-	pane   string // tmux-панель (capture_failed)
-	waited int    // сек (stale_snapshot)
-	age    time.Duration
+	kind    string
+	sid     string
+	node    string // узел (host:os_user)
+	server  string // LLM-сервер (имя)
+	reason  string // причина удержания (коды: APPROVAL_TIMEOUT / SLEEPING_WAIT)
+	detail  string // текст ошибки (crash, tmux); EXECUTOR_RIGHTS — готовая строка sudoers
+	pane    string // tmux-панель (capture_failed)
+	waited  int    // сек (stale_snapshot)
+	age     time.Duration
+	missing []string // недостающие права — подписи (EXECUTOR_RIGHTS, ТЗ 2.3)
 }
 
 // renderer — рендер текстов с доступом к БД (имена сессий/узлов/серверов) и
@@ -122,7 +123,7 @@ func (r *renderer) openURL(c *msgCtx) string {
 		if c.server != "" {
 			return base + "/#/servers/" + c.server
 		}
-	case "NODE_OFFLINE", "UPDATE_REFUSED":
+	case "NODE_OFFLINE", "UPDATE_REFUSED", "EXECUTOR_RIGHTS":
 		if c.node != "" {
 			return base + "/#/nodes/" + c.node
 		}
@@ -225,6 +226,14 @@ func (r *renderer) render(c *msgCtx) (text, summary, open string, ok bool) {
 		}
 		text = fmt.Sprintf("Сессия %s застряла: %s.", name, d)
 		summary = fmt.Sprintf("сессия %s застряла", name)
+	case "EXECUTOR_RIGHTS":
+		// v0.3.71 (ТЗ 2.3): имя узла, недостающие права, готовая строка
+		// sudoers. Detail — строка sudoers (пусто — sudo-права на месте).
+		text = fmt.Sprintf("Узел %s — не хватает прав: %s.", c.node, strings.Join(c.missing, ", "))
+		if c.detail != "" {
+			text += "\nСтрока sudoers: " + c.detail
+		}
+		summary = fmt.Sprintf("узел %s: не хватает прав", c.node)
 	default:
 		return "", "", "", false
 	}
@@ -310,9 +319,33 @@ func eventToCtx(ev model.Event) (*msgCtx, bool) {
 			c.kind = "STUCK_SESSION"
 			c.detail = str("detail")
 			return c, true
+		case "executor_rights":
+			// v0.3.71 (ТЗ 2.3): права исполнителя. Пустой список —
+			// восстановление: ok=false, разрешение в resolveFromEvent.
+			c.node = str("node")
+			c.missing = payloadMissing(p)
+			if len(c.missing) == 0 {
+				return nil, false
+			}
+			c.detail = str("sudoers")
+			c.kind = "EXECUTOR_RIGHTS"
+			return c, true
 		}
 	}
 	return nil, false
+}
+
+// payloadMissing — список недостающих прав из payload события
+// (EXECUTOR_RIGHTS, v0.3.71): []any строк из JSON.
+func payloadMissing(p map[string]any) []string {
+	raw, _ := p["missing"].([]any)
+	out := make([]string, 0, len(raw))
+	for _, v := range raw {
+		if s, ok := v.(string); ok {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // notifKey — ключ активного уведомления: вид + сущность (sid/узел/сервер).

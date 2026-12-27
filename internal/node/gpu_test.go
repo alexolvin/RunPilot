@@ -55,10 +55,10 @@ func TestRunGUNvidia(t *testing.T) {
 			t.Fatalf("команда = %s, хочу nvidia-smi", name)
 		}
 		joined := argsToString(args)
-		if joined != "--query-gpu=index,utilization.gpu,temperature.gpu,power.draw --format=csv,noheader,nounits" {
+		if joined != "--query-gpu=index,utilization.gpu,temperature.gpu,power.draw,power.limit --format=csv,noheader,nounits" {
 			t.Fatalf("аргументы = %q", joined)
 		}
-		return "0, 98, 65, 337.84\n1, 100, 63, 325.40\n", nil
+		return "0, 98, 65, 337.84, 300.00\n1, 100, 63, 325.40, 300.00\n", nil
 	}
 	ch, _ := startGPU(t, "nvidia", "node-a", ex)
 	select {
@@ -73,10 +73,10 @@ func TestRunGUNvidia(t *testing.T) {
 			t.Fatalf("карт = %d, хочу 2", len(m.Cards))
 		}
 		c0, c1 := m.Cards[0], m.Cards[1]
-		if c0.Index != 0 || c0.UtilPercent != 98 || c0.TempC != 65 || c0.PowerW != 337 {
+		if c0.Index != 0 || c0.UtilPercent != 98 || c0.TempC != 65 || c0.PowerW != 337 || c0.PowerLimitW != 300 {
 			t.Errorf("card0 = %+v", c0)
 		}
-		if c1.Index != 1 || c1.UtilPercent != 100 || c1.PowerW != 325 {
+		if c1.Index != 1 || c1.UtilPercent != 100 || c1.PowerW != 325 || c1.PowerLimitW != 300 {
 			t.Errorf("card1 = %+v", c1)
 		}
 	case <-time.After(3 * time.Second):

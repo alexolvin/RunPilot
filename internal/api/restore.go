@@ -125,7 +125,7 @@ func (s *Server) CmdRestoreOpt(ctx context.Context, sidv string, qwenPick string
 		}
 		s.hub.SetPane(nodeID, proto.Pane{PaneID: paneID, SID: sidv, State: "IDLE"})
 		if s.sched != nil {
-			s.sched.PaneUpdate(model.PaneKeyOf(nodeID, paneID), sidv, model.PaneIdle, 0, now, "")
+			s.sched.PaneUpdate(model.PaneKeyOf(nodeID, paneID), sidv, model.PaneIdle, 0, now, "", false)
 			// Состояние после восстановления — таблица 1.3 по состоянию
 			// до обрыва (NodeLostPrevState).
 			s.sched.RestoreSession(sess, now)

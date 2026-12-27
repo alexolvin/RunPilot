@@ -3,6 +3,12 @@ package node
 // v0.3.6: capture_failed — узел после N подряд неудач capture-pane шлёт
 // координатору сигнал CaptureFailed (в поле proto.Pane). Сброс счётчика
 // при успешном capture и при исчезновении панели.
+//
+// v0.3.71 (ТЗ 4.1): признак CaptureFailed — на КАЖДОМ снимке-сбое
+// («снимок не получен»): координатор различает его с «экраном не
+// распознанным». Порог N подряд остался только для ERROR-лога узла;
+// событие/уведомление координатор считает сам (один раз на серию —
+// internal/api onPaneCapture).
 
 import (
 	"context"
@@ -33,9 +39,10 @@ func failCaptureRespond(psOut, paneOut string) func(string, ...string) (string, 
 	}
 }
 
-// TestCaptureFailedNodeSignal — 3 сбоя подряд capture-pane → ровно ОДНО
-// сообщение с CaptureFailed=true (на 3-м сбое); после успешного capture
-// счётчик сброшен — следующая серия начинает от 1.
+// TestCaptureFailedNodeSignal — признак CaptureFailed на КАЖДОМ снимке-сбое
+// (ТЗ v0.3.71 4.1): три сбоя подряд → три сообщения с CaptureFailed=true;
+// успешный capture сбрасывает счётчик; следующий сбой снова идёт с
+// признаком (N-порог больше не гейтит признак — счётчик новой серии от 1).
 func TestCaptureFailedNodeSignal(t *testing.T) {
 	const paneID = "%40"
 	psOut := "1\t0\t0\t999999\t/sbin/init\n6001\t1\t1000\t50\tqwen\n"
@@ -50,14 +57,13 @@ func TestCaptureFailedNodeSignal(t *testing.T) {
 		return nil
 	}
 
-	// Три цикла с неудачным capture-pane.
+	// Три цикла с неудачным capture-pane: признак — на каждом снимке.
 	for i := 0; i < captureFailMax; i++ {
 		if err := n.cycle(context.Background(), send); err != nil {
 			t.Fatalf("цикл %d: %v", i+1, err)
 		}
 	}
 
-	// Ровно одно сообщение с CaptureFailed=true.
 	cfCount := 0
 	for _, m := range msgs {
 		if m.Type != proto.KindPane || m.Pane == nil {
@@ -73,8 +79,12 @@ func TestCaptureFailedNodeSignal(t *testing.T) {
 			}
 		}
 	}
-	if cfCount != 1 {
-		t.Fatalf("сообщений capture_failed = %d, хочу 1 (всего сообщений: %d)", cfCount, len(msgs))
+	if cfCount != captureFailMax {
+		t.Fatalf("сообщений с CaptureFailed = %d, хочу %d — признак на каждом снимке-сбое (всего сообщений: %d)",
+			cfCount, captureFailMax, len(msgs))
+	}
+	if c := n.captureFailCount[paneID]; c != captureFailMax {
+		t.Fatalf("captureFailCount = %d, хочу %d", c, captureFailMax)
 	}
 
 	// Успешный capture → счётчик сброшен.
@@ -82,17 +92,28 @@ func TestCaptureFailedNodeSignal(t *testing.T) {
 	if err := n.cycle(context.Background(), send); err != nil {
 		t.Fatal(err)
 	}
+	if _, ok := n.captureFailCount[paneID]; ok {
+		t.Fatal("успешный capture: счётчик не сброшен")
+	}
 
-	// Повторный сбой: счётчик от 1 — capture_failed ещё нет.
+	// Повторный сбой: признак снова с первого сбоя (N-порог не гейтит),
+	// счётчик — новая серия от 1.
 	ex.respond = failCaptureRespond(psOut, paneOut)
 	before := len(msgs)
 	if err := n.cycle(context.Background(), send); err != nil {
 		t.Fatal(err)
 	}
+	seen := false
 	for _, m := range msgs[before:] {
 		if m.Type == proto.KindPane && m.Pane != nil && m.Pane.CaptureFailed {
-			t.Error("capture_failed после сброса счётчика — не должно быть (count=1, не 3)")
+			seen = true
 		}
+	}
+	if !seen {
+		t.Fatal("повторный сбой после сброса счётчика: признак не отправлен")
+	}
+	if c := n.captureFailCount[paneID]; c != 1 {
+		t.Fatalf("captureFailCount = %d, хочу 1 (счётчик новой серии)", c)
 	}
 }
 

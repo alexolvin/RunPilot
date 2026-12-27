@@ -87,7 +87,10 @@ func (s *Scheduler) checkTurn(sess store.SessionRecord, lease *model.Lease, now 
 
 		// Панель UNKNOWN unknown_max_sec, inflight = 0 → PANE_UNKNOWN.
 		// Ход НЕ закрывается: строка turn остаётся открытой.
-		if pr != nil && pr.state == model.PaneUnknown && inflight == 0 {
+		// ТЗ v0.3.71 4.1: «снимок не получен» (captureFailed) не ведёт
+		// в HOLD(PANE_UNKNOWN) — состояние ждёт следующего снимка;
+		// HOLD(PANE_UNKNOWN) — только «экран не распознан».
+		if pr != nil && pr.state == model.PaneUnknown && inflight == 0 && !pr.captureFailed {
 			if now.Sub(pr.stateSince) >= s.unknownMax() {
 				s.releaseLeaseLocked(sess.SID, model.ReleasePaneUnknown, now)
 				s.sessionEvent(sess, model.EvErrorFatal, model.HoldPaneUnknown)
@@ -157,11 +160,22 @@ func (s *Scheduler) closeTurn(sess store.SessionRecord, turn *model.Turn, now ti
 	last, err := s.st.LastGenerative(sess.SID, turn.StartedAt)
 	result := model.ResultOK
 	if err == nil && last != nil {
+		// Исход — по статусу И полю error (ТЗ v0.3.71 1.6): у
+		// оборванного потока статус 200, одного статуса недостаточно.
+		// Если кодер сам повторил запрос и получил ответ — последняя
+		// строка уже чистая, исход определяет повтор.
 		switch {
-		case last.Status >= http.StatusOK && last.Status < http.StatusMultipleChoices:
+		case last.Status >= http.StatusOK && last.Status < http.StatusMultipleChoices && last.Error == "":
 			result = model.ResultOK
 		case last.Status >= http.StatusBadRequest && last.Status < http.StatusInternalServerError:
 			result = model.ResultErrorClient
+		case last.Error == "CLIENT_GONE":
+			// Клиент (кодер) ушёл — автоматического продолжения нет.
+			result = model.ResultErrorClient
+		case last.Error == "UPSTREAM_LOST":
+			// Обрыв потока после первого байта: ERROR_TRANSIENT и
+			// продолжение по действующим правилам.
+			result = model.ResultErrorTransient
 		case last.Status >= http.StatusInternalServerError || last.Status == 0:
 			// 5xx, runpilot-отсутствие слота, ошибка соединения,
 			// оборванный поток (status 0).
@@ -238,8 +252,15 @@ func (s *Scheduler) closeTurn(sess store.SessionRecord, turn *model.Turn, now ti
 		s.requeueOrHold(sess, now)
 	case model.ResultErrorClient:
 		// HOLD(UPSTREAM_4XX) + уведомление, без перепостановки.
+		// CLIENT_GONE — уход клиента во время запроса (не 4xx): тот же
+		// HOLD (автоматического продолжения нет, ТЗ v0.3.71 1.6), но
+		// текст уведомления верный.
+		text := "апстрим вернул 4xx, ход остановлен (UPSTREAM_4XX)"
+		if last != nil && last.Error == "CLIENT_GONE" {
+			text = "клиент ушёл во время запроса, ход остановлен"
+		}
 		s.sessionEvent(sess, model.EvErrorFatal, model.HoldUpstream4XX)
-		s.notifyf("runpilot: %s: апстрим вернул 4xx, ход остановлен (UPSTREAM_4XX)", sess.Name)
+		s.notifyf("runpilot: %s: "+text, sess.Name)
 	}
 }
 
@@ -389,6 +410,39 @@ func (s *Scheduler) tickNodeLost(now time.Time) {
 			s.notifyf("runpilot: узел %s не отвечает (NODE_LOST): %s",
 				host, strings.Join(names, ", "))
 		}
+	}
+}
+
+// tickPaneUnknownRelease — ТЗ v0.3.71 4.2/4.3: HOLD(PANE_UNKNOWN) снимается
+// сам, когда панель РАСПОЗНАНА (снимок получен, состояние ≠ UNKNOWN и без
+// признака «снимок не получен») и состояние стабильно turn.done_stable_sec.
+// Дальше — строки 3–6 таблицы 1.3 ТЗ v0.3.68 для RUNNING (ход к этому
+// моменту открыт): nodeReturnRunningLocked.
+//
+// 4.3: снимок должен быть свежим (snapshot_max_age). Узел, пропавший во
+// время HOLD(PANE_UNKNOWN), не помечает сессию NODE_LOST (tickNodeLost
+// сессии в HOLD не трогает) — HOLD(PANE_UNKNOWN) переживает обрыв, а после
+// возврата узла условие «панель распознана и стабильна» проверяется заново
+// по свежим снимкам.
+//
+// 4.4: паузу владельца и прочие причины HOLD не трогает (фильтр — только
+// HOLD(PANE_UNKNOWN)); выдача при паузе блокируется tickGrant, не здесь.
+func (s *Scheduler) tickPaneUnknownRelease(now time.Time) {
+	for sid, sess := range s.sessionsMap() {
+		if sess.State != model.SessionHold || sess.HoldReason != model.HoldPaneUnknown {
+			continue
+		}
+		pr := s.paneRec[sid]
+		if pr == nil || pr.captureFailed || pr.state == model.PaneUnknown {
+			continue // снимка нет / «снимок не получен» / экран не распознан
+		}
+		if now.Sub(pr.receivedAt) > s.snapshotMaxAge() {
+			continue // снимок устарел — ждём следующего (узел пропал: 4.3)
+		}
+		if now.Sub(pr.stateSince) < s.doneStable() {
+			continue // состояние ещё не стабильно turn.done_stable_sec
+		}
+		s.nodeReturnRunningLocked(sess, pr, now)
 	}
 }
 

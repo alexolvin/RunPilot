@@ -659,6 +659,7 @@ var NotifyKinds = []string{
 	"PROMPT", "QUEUE_WAIT", "NODE_OFFLINE", "SERVER_DOWN",
 	"SLEEPING_WAIT", "EXTERNAL_HOLD", "UPDATE_REFUSED",
 	"CRIT", "STALE_SNAPSHOT", "CAPTURE_FAILED", "STUCK_SESSION",
+	"EXECUTOR_RIGHTS",
 }
 
 // IsValidNotifyKind — вид в каноническом списке.
@@ -685,4 +686,5 @@ var NotifyKindLabels = map[string]string{
 	"STALE_SNAPSHOT": "Stale-снимок",
 	"CAPTURE_FAILED": "Ошибка снимка",
 	"STUCK_SESSION":  "Застрявшая сессия",
+	"EXECUTOR_RIGHTS": "Права исполнителя",
 }

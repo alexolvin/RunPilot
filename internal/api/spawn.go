@@ -81,9 +81,9 @@ func sanitizeSessionName(name string) string {
 
 // SpawnRequest — POST /api/v1/sessions/spawn.
 type SpawnRequest struct {
-	Name        string   `json:"name"`
-	Dir         string   `json:"dir"`
-	Node        string   `json:"node"`
+	Name string `json:"name"`
+	Dir  string `json:"dir"`
+	Node string `json:"node"`
 	// Agent — агент (профиль) узла; пусто = профиль узла по умолчанию (qwen).
 	Agent       string   `json:"agent"`
 	Prio        string   `json:"prio"`
@@ -235,7 +235,7 @@ func (s *Server) handleSpawn(w http.ResponseWriter, r *http.Request) {
 	pane := proto.Pane{PaneID: rep.Detail, SID: newSID, State: "IDLE"}
 	s.hub.SetPane(nodeID, pane)
 	if s.sched != nil {
-		s.sched.PaneUpdate(model.PaneKeyOf(nodeID, rep.Detail), newSID, model.PaneIdle, 0, now, "")
+		s.sched.PaneUpdate(model.PaneKeyOf(nodeID, rep.Detail), newSID, model.PaneIdle, 0, now, "", false)
 	}
 	// Событие создания (SSE): открытое вебо узнаёт о сессии без перезагрузки
 	// (до этого список обновлялся только при RESYNC/релоаде).
@@ -384,7 +384,7 @@ func (s *Server) checkSessionModel(model, pin string) string {
 		}
 		return ""
 	}
-	return CheckModelAllowed(model, s.cfg.Servers)
+	return CheckModelAllowed(model, s.serversSnapshot())
 }
 
 // hostIP — IP узла из hub (для записи сессии).

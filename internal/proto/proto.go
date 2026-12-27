@@ -175,6 +175,11 @@ const (
 	// узел валидирует по локальному config.yaml, минуты autostop — диапазоном:
 	// аргументы не берутся с координатора как есть (раздел 10 ТЗ).
 	KindVllmControl Kind = "vllm_control"
+	// executor_rights (v0.3.71, ТЗ 2.2): права узла-исполнителя — узел с
+	// gpu_server проверяет доступ к docker, запись в каталог состояния vllm,
+	// sudo -n nvidia-smi и NOPASSWD-правило для vllm-autostop; результат
+	// уходит координатору (при подключении, раз в час и после отказа команды).
+	KindExecutorRights Kind = "executor_rights"
 
 	// Связь с оркестратором (ТЗ Relay, раздел 2). turn_report — разобранный
 	// последний ход; read_report_file — содержимое .md-файла сессии.
@@ -199,6 +204,7 @@ var AllKinds = map[Kind]bool{
 	KindUpdate: true, KindUninstall: true,
 	KindConfig: true, KindExecRoots: true, KindAdopt: true, KindRestore: true,
 	KindKillCoderPane: true, KindGPUPowerLimit: true, KindVllmControl: true,
+	KindExecutorRights: true,
 	KindTurnReport: true, KindReadReportFile: true, KindDialogAnswer: true,
 }
 
@@ -292,6 +298,21 @@ type Msg struct {
 	// docker). Механика сервера — m.Server (имя сервера узла).
 	VllmModelState string `json:"vllm_model_state,omitempty"`
 	VllmModelDetail string `json:"vllm_model_detail,omitempty"`
+
+	// executor_rights (v0.3.71, ТЗ 2.2): права узла-исполнителя.
+	// RightsMissing — имена недостающих прав (пусто — все на месте;
+	// имена — node.Right*); RightsDetail — пояснение (тексты ошибок проверок);
+	// RightsSudoers — готовая строка sudoers для недостающих sudo-прав
+	// (ТЗ 2.3: уведомление с готовой строкой; пусто — sudo-права на месте).
+	// Механика сервера — m.Server (gpu_server узла).
+	RightsMissing []string `json:"rights_missing,omitempty"`
+	RightsDetail  string   `json:"rights_detail,omitempty"`
+	RightsSudoers string   `json:"rights_sudoers,omitempty"`
+	// RightsReasons — причина отказа по каждому недостающему праву
+	// (v0.3.71 ТЗ 3.4: «права — по строке на каждое, с причиной отказа»):
+	// имя права (node.Right*) → текст ошибки проверки; у прав на месте
+	// ключа нет.
+	RightsReasons map[string]string `json:"rights_reasons,omitempty"`
 
 	// reply
 	CmdID  string `json:"cmd_id,omitempty"`
@@ -438,9 +459,13 @@ type Pane struct {
 	// Терминал (13.4 ТЗ): tmux-сессия и сокет панели — для pty_open.
 	Session string `json:"tmux_session,omitempty"`
 	Socket  string `json:"socket,omitempty"`
-	// CaptureFailed — capture-pane не удался N подряд (State=UNKNOWN): узел
-	// шлёт сигнал (v0.3.6), чтобы координатор записал событие capture_failed
-	// (KindNotify) и уведомил оператора. CaptureErr — текст ошибки tmux.
+	// CaptureFailed — «снимок не получен»: capture-pane не удался
+	// (State=UNKNOWN). ТЗ v0.3.71 4.1: причина несётся на КАЖДОМ
+	// снимке-сбое — координатор различает «снимок не получен» и
+	// «экран не распознан» (capture удался, состояние UNKNOWN без
+	// признака). Событие capture_failed (KindNotify) и уведомление
+	// CAPTURE_FAILED координатор пишет один раз на серию (N подряд).
+	// CaptureErr — текст ошибки tmux.
 	CaptureFailed bool   `json:"capture_failed,omitempty"`
 	CaptureErr    string `json:"capture_err,omitempty"`
 	// AgentExit — код завершения кодера в панели (@runpilot_exit, 7.3 C1);
@@ -456,6 +481,10 @@ type GPUCard struct {
 	UtilPercent int `json:"util_percent"`
 	TempC       int `json:"temp_c"`
 	PowerW      int `json:"power_w"`
+	// PowerLimitW — фактический лимит мощности карты (power.limit;
+	// v0.3.71 ТЗ 3.4 «Технические данные»: задано и фактически по каждой
+	// карте). 0 — нет данных (например, телеметрия rocm-smi без лимита).
+	PowerLimitW int `json:"power_limit_w"`
 }
 
 // ExternalProc — внешний кодер вне tmux/runpilot (8.2 ТЗ). Node шлёт source

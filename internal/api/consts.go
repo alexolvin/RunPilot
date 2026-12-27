@@ -69,6 +69,13 @@ const (
 	// nodeCmdTimeout — таймаут команды координатор→узел (8.2: kill_process).
 	nodeCmdTimeout = 5 * time.Second
 
+	// paneCaptureFailMax — N подряд сбоев capture-pane → событие
+	// capture_failed (уведомление CAPTURE_FAILED): ОДНО на серию, на
+	// N-м сбое. Зеркало узлового порога (internal/node/consts.go
+	// captureFailMax): с ТЗ v0.3.71 4.1 причина сбоя несётся на каждом
+	// снимке, а порог N остаётся за координатором (анти-спам).
+	paneCaptureFailMax = 3
+
 	// gpuPowerTimeout — таймаут команды nvidia-smi -pl (ограничение мощности GPU).
 	gpuPowerTimeout = 5 * time.Second
 

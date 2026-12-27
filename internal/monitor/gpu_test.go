@@ -19,12 +19,12 @@ func TestParseNvidiaReal(t *testing.T) {
 		t.Fatalf("карт = %d, хочу 2", len(cards))
 	}
 	c0, c1 := cards[0], cards[1]
-	// 0, 98, 65, 337.84
-	if c0.Index != 0 || c0.UtilPercent != 98 || c0.TempC != 65 || c0.PowerW != 337 {
+	// 0, 95, 76, 299.43, 300.00 (vzu5-big, 2026-12-27)
+	if c0.Index != 0 || c0.UtilPercent != 95 || c0.TempC != 76 || c0.PowerW != 299 || c0.PowerLimitW != 300 {
 		t.Errorf("card0 = %+v", c0)
 	}
-	// 1, 100, 63, 325.40
-	if c1.Index != 1 || c1.UtilPercent != 100 || c1.TempC != 63 || c1.PowerW != 325 {
+	// 1, 95, 75, 299.52, 300.00
+	if c1.Index != 1 || c1.UtilPercent != 95 || c1.TempC != 75 || c1.PowerW != 299 || c1.PowerLimitW != 300 {
 		t.Errorf("card1 = %+v", c1)
 	}
 }

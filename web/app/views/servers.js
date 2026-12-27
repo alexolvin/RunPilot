@@ -107,10 +107,10 @@ function ServerDetail({ name }) {
     <GateLog serverName=${name} />
     <div style=${{ marginTop: 'var(--space-5)' }} class="detail-actions">
       <${Button} variant="secondary" label=${T.servers.edit} onClick=${() => setEdit(true)} />
-      <${Button} variant="secondary"
+      ${server.state === 'MODEL_OFF' ? null : html`<${Button} variant="secondary"
         label=${server.state === 'PAUSED' ? T.servers.undrain : T.servers.drain}
         title=${server.state === 'PAUSED' ? '' : T.servers.drainTip}
-        onClick=${() => toggleDrain(name, server.state)} />
+        onClick=${() => toggleDrain(name, server.state)} />`}
       <${Button} variant="danger" label=${T.servers.delTitle} onClick=${() => setDel(true)} />
     </div>
     ${del ? html`<${ServerDelete} name=${name} used=${server.running} onClose=${() => setDel(false)} />` : null}
@@ -217,9 +217,11 @@ function VllmSection({ name, state }) {
   // либо юнит мёртв).
   const autostopMin = (st && st.autostop_minutes) || 0;
   const autostopSvc = (st && st.autostop_service) || '';
+  // v0.3.71 (ТЗ 3.1): два расхождения — минуты заданы, а служба на узле
+  // не работает; минуты выключены, а служба работает.
   const autostopWarn = autostopMin > 0
-    ? autostopSvc !== 'active'
-    : autostopSvc === 'active';
+    ? (autostopSvc !== 'active' ? T.servers.vllmAutostopWarnSet : '')
+    : (autostopSvc === 'active' ? T.servers.vllmAutostopWarnOff : '');
   // Предложение C: телеметрия autostop — unix-время последнего POST из
   // access.log гейта узла + обратный отсчёт до выключения по минутам
   // простоя. Значения — снимок на момент загрузки статуса (тика нет).
@@ -249,10 +251,10 @@ function VllmSection({ name, state }) {
   const active = (st && st.active) || '';
   const switching = profile !== '' && active !== '' && profile !== active;
   const modelOff = state === 'MODEL_OFF';
-  const primaryLabel = modelOff
-    ? (switching ? T.servers.vllmSwitch : T.servers.vllmLoad)
-    : T.servers.vllmSwitch;
-  const primaryBusy = switching ? 'switch' : 'start';
+  // v0.3.71 (ТЗ 3.3): в «Модель не загружена» основная кнопка ВСЕГДА
+  // «Загрузить модель» — даже при выбранном другом профиле.
+  const primaryLabel = modelOff ? T.servers.vllmLoad : T.servers.vllmSwitch;
+  const primaryBusy = modelOff || !switching ? 'start' : 'switch';
   const primaryDisabled = busy !== '' || profile === '' || loading
     || (!modelOff && !switching);
 
@@ -301,9 +303,10 @@ function VllmSection({ name, state }) {
               <div><dt>${T.servers.vllmMinutes}</dt><dd>
                 <input type="number" min="0" max=${VLLM.autostopMaxMin} value=${minutes}
                   onInput=${(e) => setMinutes(e.target.value)} />
+                <div class="field-err field-hint">${T.servers.vllmAutostopHint}</div>
                 ${minutesOk ? null : html`<div class="field-err">${T.servers.vllmMinutesErr}</div>`}
                 ${autostopWarn
-                  ? html`<div class="field-err">${T.servers.vllmAutostopWarn}</div>`
+                  ? html`<div class="field-err">${autostopWarn}</div>`
                   : null}
               </dd></div>
             </div>
@@ -314,14 +317,14 @@ function VllmSection({ name, state }) {
               disabled=${primaryDisabled}
               title=${loading ? T.servers.vllmLoading : ''}
               onClick=${() => act(primaryBusy,
-                switching ? { action: 'switch', profile } : { action: 'start', profile },
+                (!modelOff && switching) ? { action: 'switch', profile } : { action: 'start', profile },
                 primaryLabel)} />
             <${Button} variant="danger" label=${T.servers.vllmStop}
               loading=${busy === 'stop'} disabled=${busy !== '' || loading || modelOff}
               onClick=${() => setStopAsk(true)} />
             <${Button} variant="secondary" label=${T.servers.vllmAutostopApply}
               loading=${busy === 'autostop'} disabled=${busy !== '' || !minutesOk}
-              title=${minutesOk ? T.servers.vllmAutostopApplyHint : T.servers.vllmMinutesErr}
+              title=${minutesOk ? T.servers.vllmAutostopHint : T.servers.vllmMinutesErr}
               onClick=${() => act('autostop', { action: 'autostop', minutes: minutesNum }, T.servers.vllmAutostop)} />
           </div>
           ${stopAsk ? html`<${Dialog} title=${T.servers.vllmStop + ': ' + name}
@@ -330,7 +333,8 @@ function VllmSection({ name, state }) {
               <${Button} variant="secondary" label=${T.nodes.enClose} onClick=${() => setStopAsk(false)} />
               <${Button} variant="danger" label=${T.servers.vllmStop}
                 onClick=${() => { setStopAsk(false); act('stop', { action: 'stop' }, T.servers.vllmStop); }} />`}>
-            <p class="dialog-note">${T.servers.vllmStopNote}</p>
+            <p class="dialog-note">${T.servers.vllmStopNote}${state === 'PAUSED'
+              ? ' ' + T.servers.vllmStopNotePaused : ''}</p>
           </${Dialog}>` : null}
         </div>`}
     </div>
@@ -566,6 +570,30 @@ export function ServerWizard({ onClose, server }) {
                 ? (tech.model_state_detail || T.units.none)
                 : T.servers.vllmExecutorDockerOk)
               : ''}</p>
+            ${tech.tech_rights ? html`
+              <p class="dialog-note">${T.servers.wRights}:</p>
+              ${tech.tech_rights.lines && tech.tech_rights.lines.length
+                ? tech.tech_rights.lines.map((l, i) => html`<p class="dialog-note" key=${i}>— ${l.label}: ${l.reason || T.units.none}</p>`)
+                : html`<p class="dialog-note">— ${T.servers.wRightsOk}</p>`}
+              ${tech.tech_rights.sudoers
+                ? html`<p class="dialog-note">— sudoers: ${tech.tech_rights.sudoers}</p>`
+                : null}
+            ` : null}
+            ${tech.tech_power ? html`
+              <p class="dialog-note">${T.servers.wPower}: ${tech.tech_power.set_w
+                ? T.servers.wPowerSetOn(tech.tech_power.set_w)
+                : T.servers.wPowerSetOff}</p>
+              ${Array.isArray(tech.tech_power.cards)
+                ? tech.tech_power.cards.map((c, i) => html`<p class="dialog-note" key=${i}>— ${T.servers.wPowerCard(c)}</p>`)
+                : null}
+            ` : null}
+            <p class="dialog-note">${T.servers.wModelFact}: ${tech.model_state === 'LOADED' ? T.servers.wModelFactLoaded
+              : tech.model_state === 'LOADING' ? T.servers.wModelFactLoading
+              : tech.model_state === 'UNLOADED' ? T.servers.wModelFactUnloaded
+              : T.servers.wModelFactUnknown}${tech.model_state_at && !String(tech.model_state_at).startsWith('0001')
+              ? ' · ' + new Date(tech.model_state_at).toLocaleString() : ''}</p>
+            ${tech.model_state_detail
+              ? html`<p class="dialog-err">${tech.model_state_detail}</p>` : null}
             ${Array.isArray(tech.gpu_server_nodes) && tech.gpu_server_nodes.length > 1
               ? html`<p class="dialog-err">${T.servers.vllmExecutorDup(tech.gpu_server_nodes.join(', '))}</p>`
               : null}

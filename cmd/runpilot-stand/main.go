@@ -31,6 +31,7 @@ import (
 	"runpilot/internal/proto"
 	"runpilot/internal/scheduler"
 	"runpilot/internal/store"
+	"runpilot/internal/texts"
 	"runpilot/internal/web"
 )
 
@@ -249,11 +250,18 @@ func wireStandServerState(servers scheduler.Servers, srv *api.Server,
 		if changed {
 			sch.ServerState(name, state)
 		}
-		// Пауза переживает рестарт (ТЗ 2.2) — персист в обе стороны, как
-		// serverDrain в serve.go.
-		if !changed || (on && state != model.ServerPaused) || (!on && state == model.ServerPaused) {
-			return nil
+		// Контракт serverDrain — как в serve.go (v0.3.71 ТЗ 3.3):
+		// недостижимое состояние — DrainNotReached с причиной.
+		if state == "" {
+			return &api.DrainNotReached{Reason: "сервер не найден"}
 		}
+		reached := (on && state == model.ServerPaused) ||
+			(!on && state == model.ServerUp)
+		if !reached {
+			return &api.DrainNotReached{Reason: "запрошенное состояние не достигнуто: сервер в состоянии «" +
+				texts.ServerLabel(string(state)) + "»"}
+		}
+		// Пауза переживает рестарт (ТЗ 2.2) — персист в обе стороны.
 		return st.SetOperatorState(name, store.OperatorStateServerPaused, on)
 	})
 	srv.SetServerModelOff(func(name string, loaded bool) {

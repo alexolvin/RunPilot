@@ -141,6 +141,37 @@ type ModelStateInfo struct {
 	At     time.Time
 }
 
+// RightsInfo — права исполнителя, сообщённые узлом (v0.3.71, ТЗ 2.2):
+// Node — сообщивший узел, Missing — недостающие права (имена node.Right*),
+// Detail — пояснение по каждой проверке, Reasons — причина отказа по каждому
+// праву (ТЗ 3.4), Sudoers — готовая строка sudoers для недостающих sudo-прав
+// (ТЗ 2.3), At — время приёма координатором.
+//
+// Результат НЕ снимается при обрыве узла: узел-исполнитель проверит права
+// снова при переподключении; последний известный результат нужен doctor и
+// дедупликации уведомлений (одно уведомление — только при смене результата).
+type RightsInfo struct {
+	Node    string
+	Missing []string
+	Detail  string
+	Reasons map[string]string
+	Sudoers string
+	At      time.Time
+}
+
+// equalRights — два результата прав совпадают (для дедупликации уведомления).
+func equalRights(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
 // NodeHealthView — здоровье узла (N9/N10, 14.4): проблемы, расхождение часов
 // с координатором, место на диске, версия qwen — для страницы узла и [WARN].
 type NodeHealthView struct {
@@ -167,6 +198,7 @@ type Hub struct {
 	proxyLoads map[string]*ProxyLoadInfo       // server → нагрузка прокси (v0.3.0)
 	proxyNode  map[string]string               // server → nodeID (кто шлёт proxy_load)
 	modelStates map[string]*ModelStateInfo      // server → состояние модели по факту (v0.3.68)
+	rights      map[string]*RightsInfo          // node → права исполнителя (v0.3.71, ТЗ 2.2)
 	unmanaged map[model.PaneKey]*PaneInfo      // ключ панели → отцепленная панель (узел удалён, J7)
 	// unmanagedLive — живые UNMANAGED-панели по узлам (8.3 X1): полный
 	// список каждого цикла узла; в отличие от unmanaged (J7) узлы онлайн.
@@ -197,6 +229,7 @@ func NewHub(clk clock.Clock) *Hub {
 		proxyLoads:      map[string]*ProxyLoadInfo{},
 		proxyNode:       map[string]string{},
 		modelStates:     map[string]*ModelStateInfo{},
+		rights:          map[string]*RightsInfo{},
 		unmanaged:       map[model.PaneKey]*PaneInfo{},
 		unmanagedLive:   map[string][]proto.UnmanagedPane{},
 		healths:         map[string]*NodeHealthView{},
@@ -329,6 +362,40 @@ func (h *Hub) ModelState(server string) (ModelStateInfo, bool) {
 	v, ok := h.modelStates[server]
 	if !ok {
 		return ModelStateInfo{}, false
+	}
+	return *v, true
+}
+
+// SetExecutorRights — сообщение executor_rights узла (v0.3.71, ТЗ 2.2):
+// nodeID → результат проверки прав исполнителя. Возвращает ПРЕЖДНИЙ
+// результат (nil — координатор ещё не видел): по смене результата вызывающий
+// дедуплицирует уведомление (ТЗ 2.3: «повтор — только после изменения
+// результата»).
+func (h *Hub) SetExecutorRights(nodeID string, missing []string, detail, sudoers string, reasons map[string]string) *RightsInfo {
+	if nodeID == "" {
+		return nil
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var prev *RightsInfo
+	if old, ok := h.rights[nodeID]; ok {
+		prev = old
+	}
+	h.rights[nodeID] = &RightsInfo{
+		Node: nodeID, Missing: missing, Detail: detail,
+		Reasons: reasons, Sudoers: sudoers, At: h.clk.Now(),
+	}
+	return prev
+}
+
+// ExecutorRights — последний известный результат прав узла-исполнителя
+// (doctor, карточка сервера).
+func (h *Hub) ExecutorRights(nodeID string) (RightsInfo, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	v, ok := h.rights[nodeID]
+	if !ok {
+		return RightsInfo{}, false
 	}
 	return *v, true
 }

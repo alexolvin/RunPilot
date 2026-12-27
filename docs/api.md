@@ -59,8 +59,8 @@
 | POST | `/pause` | `{on}` | `204` | Пауза выдачи |
 | POST | `/resume` | — | `204` | Снять паузу |
 | POST | `/servers/{s}/drain` | `{on}` | `204` | Пауза сервера (с v0.3.68 — то же состояние PAUSED) |
-| GET | `/servers/{s}/vllm` | — | `200 vllmStatus` / `502` | Профили, активный профиль, состояние модели по факту: `model_state`, `model_state_at`, `model_state_detail`, `model_node`, `active_loaded`, `gpu_server_nodes` (v0.3.68, 2.3) |
-| POST | `/servers/{s}/vllm` | `{action,profile,minutes}` | `200 {result,detail}` / `409 SERVER_BUSY` / `502` | `start`\|`stop`\|`autostop`\|`switch`; исполнитель — подключённый узел с `gpu_server=<имя>` (v0.3.68, 2.2/3.2) |
+| GET | `/servers/{s}/vllm` | — | `200 vllmStatus` / `502` | Профили, активный профиль, состояние модели по факту: `model_state`, `model_state_at`, `model_state_detail`, `model_node`, `active_loaded`, `gpu_server_nodes` (v0.3.68, 2.3); «Технические данные» (v0.3.71, 3.4): `tech_rights` — права узла-исполнителя (`node`, `lines[{right,label,reason}]`, `sudoers` — готовая строка, `at`) и `tech_power` — мощность заданная (`set_w`) и фактическая по каждой карте (`cards`, `at`) |
+| POST | `/servers/{s}/vllm` | `{action,profile,minutes}` | `200 {result,detail}` / `409 SERVER_BUSY` / `502` | `start`\|`stop`\|`autostop`\|`switch`; исполнитель — подключённый узел с `gpu_server=<имя>` (v0.3.68, 2.2/3.2); узла нет или он объявлен дублями — 502 `NODE_UNREACHABLE`, ошибка называет причину и узлы (v0.3.71, 2.1) |
 | POST | `/nodes/{h}/drain` | `{on}` | `204` | Вывод узла |
 | POST | `/nodes/{h}/update` | `{downgrade?}` | `202 {id}` | Асинхронный update узла (W12) |
 | GET | `/nodes/{h}/update/{id}` | — | `{id,host,stage,result,version}` | Статус update |
@@ -162,7 +162,7 @@ gpu?, vram_used_gb?, vram_total_gb?, kv_pct?, gen_tok_s?, ext?, metrics_missing?
 | `SERVER_STATE` | server | `server, state` |
 | `NODE_STATE` | server | `host, state(UP\|DOWN)` · или `host, drain:bool, ts` |
 | `HOLD` | sid | `reason` |
-| `NOTIFY` | sid | `action` (напр. `cancel`) |
+| `NOTIFY` | sid | `action` (напр. `cancel`); `capture_failed` — одно на серию N подряд сбоев снимка панели (`node`, `pane`, `sid`, `detail`; v0.3.71, 4.1); `executor_rights` — одно на смену результата прав узла-исполнителя (`node`, недостающие права, `sudoers`; v0.3.71, 2.3) |
 
 Примечания:
 - `ts` — RFC3339Nano, часы **координатора**.

@@ -584,12 +584,47 @@ func (g *Gateway) serveAPIAttempt(w http.ResponseWriter, r *http.Request, ctx co
 			g.apiPrefail(w, sess.SID, client, decision, t0)
 			return
 		}
+		if st.copyError() != nil {
+			// Обрыв без стрима: тело ещё не отправлено — клиент получает
+			// 502 с Retry-After (при уходе клиента — учёт 499), неполное
+			// тело не отправляется (ТЗ v0.3.71 1.4).
+			u = usageFromBody(respBody)
+			g.recordAPIRequest(client, decision, st, t0, u, ctx)
+			g.afterAPIRequest(sess, client, decision, st, ctx)
+			g.writeAPI502WithRetry(w, "runpilot_server_down")
+			return
+		}
 		u = usageFromBody(respBody)
 	}
 	g.finishAttempt(w, st)
-	// Учёт: токены из usage (non-streaming — из тела, streaming — из usage-чанка).
-	g.recordAPIRequest(client, decision, st, t0, u)
-	g.apiSessionIdle(sess.SID)
+	// Учёт: токены из usage (non-streaming — из тела, streaming — из
+	// usage-чанка); обрыв — 502/499 (ТЗ v0.3.71 1.3).
+	g.recordAPIRequest(client, decision, st, t0, u, ctx)
+	g.afterAPIRequest(sess, client, decision, st, ctx)
+}
+
+// afterAPIRequest — пост-обработка запроса API-клиента (ТЗ v0.3.71 1.5):
+// псевдосессия — IDLE, если других запросов клиента в работе нет (свой
+// bump ещё держится: >1 означает чужой запрос). Аренда и липкая привязка:
+// потеря сервера — привязку удалить, аренду снять с причиной SERVER_DOWN
+// (сразу, если других запросов клиента нет, иначе последним из них);
+// уход клиента и обычный конец — прежний порядок.
+func (g *Gateway) afterAPIRequest(sess store.SessionRecord, client store.ApiClient,
+	decision *leaseDecision, st *attemptState, ctx context.Context) {
+	if g.sidInflight(sess.SID) <= 1 {
+		g.apiSessionIdle(sess.SID)
+	}
+	if st.copyError() != nil && g.resultError(st, ctx) != "CLIENT_GONE" {
+		g.dropSticky(client.Name)
+		g.pendingGoneSet(sess.SID, releaseReasonServerDown)
+		return
+	}
+	if g.hasPendingGone(sess.SID) {
+		// Потеря сервера уже отмечена: аренду снимет последний
+		// завершившийся запрос (unBumpInflight), липкая привязка не
+		// восстанавливается.
+		return
+	}
 	// Липкая аренда: сервер удерживается за клиентом sticky_idle_sec
 	// (аренда живёт, повторные запросы не идут в очередь). Если в очереди
 	// ждёт кодер — аренда снимается немедленно (сервер отдаётся кодеру).
@@ -688,14 +723,18 @@ func (g *Gateway) doAPIAttempt(w http.ResponseWriter, r *http.Request, ctx conte
 	req.Body = io.NopCloser(bytes.NewReader(body))
 	req.ContentLength = int64(len(body))
 	bw := &bufferingWriter{ResponseWriter: w, st: st, clk: g.clk}
-	g.proxyFor(decision.server).ServeHTTP(bw, req)
+	g.proxyServe(st, g.proxyFor(decision.server), bw, req)
 	if preFirstByteFail(st, ctx) {
 		return true, st, nil
 	}
 	// Тело для учёта — до flushToClient: WriteTo расходует буфер
-	// (сдвигает read-offset), и Bytes() после него пуст.
+	// (сдвигает read-offset), и Bytes() после него пуст. При обрыве
+	// буфер клиенту НЕ отправляется: неполное тело не отправляют,
+	// клиент получает 502 (ТЗ v0.3.71 1.4).
 	respBody := bw.buf.Bytes()
-	bw.flushToClient()
+	if st.copyError() == nil {
+		bw.flushToClient()
+	}
 	return false, st, respBody
 }
 
@@ -712,7 +751,7 @@ func (g *Gateway) doAPIStreamAttempt(w http.ResponseWriter, r *http.Request, ctx
 	req.Body = io.NopCloser(bytes.NewReader(body))
 	req.ContentLength = int64(len(body))
 	sw := &streamingWriter{ResponseWriter: w, st: st, clk: g.clk, hideUsageChunk: hideUsageChunk}
-	g.proxyFor(decision.server).ServeHTTP(sw, req)
+	g.proxyServe(st, g.proxyFor(decision.server), sw, req)
 	if preFirstByteFail(st, ctx) {
 		return true, st, nil
 	}
@@ -947,12 +986,19 @@ func (g *Gateway) writeAPI502WithRetry(w http.ResponseWriter, code string) {
 }
 
 // recordAPIRequest — строка api_request (токены из usage: non-streaming —
-// из тела ответа, streaming — из usage-чанка).
-func (g *Gateway) recordAPIRequest(client store.ApiClient, decision *leaseDecision, st *attemptState, t0 time.Time, u *apiUsage) {
+// из тела ответа, streaming — из usage-чанка; usage не пришёл — токены 0,
+// ТЗ v0.3.71 A.3.2). Обрыв: потеря сервера — 502, уход клиента — 499
+// (ТЗ v0.3.71 1.3).
+func (g *Gateway) recordAPIRequest(client store.ApiClient, decision *leaseDecision,
+	st *attemptState, t0 time.Time, u *apiUsage, ctx context.Context) {
 	tEnd := g.clk.Now()
 	result := "OK"
 	if st.copyError() != nil {
-		result = "502"
+		if g.resultError(st, ctx) == "CLIENT_GONE" {
+			result = "499"
+		} else {
+			result = "502"
+		}
 	}
 	var modelName string
 	var prompt, completion int
@@ -1006,6 +1052,19 @@ func (g *Gateway) releaseStickyLease(name string) {
 		_ = g.st.LeaseRelease(sid, model.ReleaseTurnDone, g.clk.Now())
 		g.wake()
 	}
+}
+
+// dropSticky — убрать липкую привязку клиента (запись и таймер), не
+// снимая аренду: аренда API-клиента снимается отдельно (pendingGone /
+// обычный порядок) — ТЗ v0.3.71 1.5.
+func (g *Gateway) dropSticky(name string) {
+	g.stickyMu.Lock()
+	delete(g.sticky, name)
+	if t, ok := g.stickyTimers[name]; ok {
+		t.Stop()
+		delete(g.stickyTimers, name)
+	}
+	g.stickyMu.Unlock()
 }
 
 // stickyOf — действующая липкая аренда клиента (sticky_idle_sec).

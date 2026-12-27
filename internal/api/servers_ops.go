@@ -258,18 +258,18 @@ func (s *Server) evictExcessLeases(server string, maxSlots int) {
 }
 
 // applyGpuPowerLimit — установить ограничение мощности GPU сервера
-// (v0.3.30). Карты живут на узле, который ходит к серверу (node.gpu_server),
-// а не на координаторе: до v0.3.30 nvidia-smi запускался локально на
-// координаторе и всегда падал (nvidia-smi там нет) — ограничение не
-// применялось. Команда KindGPUPowerLimit уходит узлу через hub. Ошибка —
-// WARN (не блокирует сохранение).
+// (v0.3.30). Карты живут на узле-исполнителе (node.gpu_server), а не на
+// координаторе: до v0.3.30 nvidia-smi запускался локально на координаторе
+// и всегда падал (nvidia-smi там нет) — ограничение не применялось.
+// Выбор узла — gpuExecNode (ТЗ v0.3.71 2.1). Команда KindGPUPowerLimit
+// уходит узлу через hub. Ошибка — WARN (не блокирует сохранение).
 func (s *Server) applyGpuPowerLimit(c config.Server) {
 	watts := c.GpuPowerLimitWatts
-	nodeID, ok := s.gpuNodeFor(c)
-	if !ok {
-		s.log.Warn("gpu: узел с картами не найден — ограничение не применено",
-			"server", c.Name, "watts", watts)
-		s.notify(fmt.Sprintf("runpilot: [WARN] %s: ограничение мощности GPU %d Вт не применено: узел с картами не найден", c.Name, watts))
+	nodeID, err := s.gpuExecNode(c.Name)
+	if err != nil {
+		s.log.Warn("gpu: узел-исполнитель не выбран — ограничение не применено",
+			"server", c.Name, "watts", watts, "err", err.Error())
+		s.notify(fmt.Sprintf("runpilot: [WARN] %s: ограничение мощности GPU %d Вт не применено: %s", c.Name, watts, err.Error()))
 		return
 	}
 	m := proto.New(proto.KindGPUPowerLimit)
@@ -291,28 +291,44 @@ func (s *Server) applyGpuPowerLimit(c config.Server) {
 		"server", c.Name, "node", nodeID, "watts", watts)
 }
 
-// gpuNodeFor — узел, на котором живут GPU-карты сервера (v0.3.30):
-// сначала телеметрия (узел сам объявил server через node.gpu_server),
-// иначе узел с HostIP, совпадающим с хостом апстрима сервера.
-func (s *Server) gpuNodeFor(c config.Server) (string, bool) {
-	if g, ok := s.hub.GPU(c.Name); ok && g.Host != "" {
-		return g.Host, true
-	}
-	u, err := url.Parse(c.Upstreams.OpenAI.URL)
-	if err != nil || u.Hostname() == "" {
-		return "", false
-	}
-	host := u.Hostname()
-	best := ""
-	for _, n := range s.hub.Nodes() {
-		if n.HostIP == host && (best == "" || n.ID() < best) {
-			best = n.ID()
+// gpuExecNode — узел-исполнитель сервера (ТЗ v0.3.71 2.1): подключённый
+// узел, у которого gpu_server равен имени сервера (hub.NodesWithGPUServer).
+// Единый выбор для applyGpuPowerLimit и dispatchVllm; подбор по HostIP и
+// наименьшему имени (gpuNodeFor) удалён — на машине с двумя узлами он
+// выбирал не исполнителя. Узла нет или их несколько — команда не
+// отправляется, ошибка называет причину и узлы.
+func (s *Server) gpuExecNode(name string) (string, error) {
+	nodes := s.hub.NodesWithGPUServer(name)
+	switch len(nodes) {
+	case 0:
+		return "", fmt.Errorf("узел-исполнитель %s не подключён", name)
+	case 1:
+		return nodes[0].ID(), nil
+	default:
+		ids := make([]string, 0, len(nodes))
+		for _, n := range nodes {
+			ids = append(ids, n.ID())
 		}
+		return "", fmt.Errorf("узел-исполнитель %s объявлен дублями (%s): уберите дубль gpu_server", name, strings.Join(ids, ", "))
 	}
-	if best == "" {
-		return "", false
+}
+
+// ReapplyGpuPower — ТЗ v0.3.71 2.5: после подключения узла-исполнителя
+// (и после перезагрузки машины — узел переподключается и снова проходит
+// подключение) заданное ограничение мощности применяется снова:
+// nvidia-smi -pl на узле сбрасывается перезагрузкой, факт сверяется
+// повторной командой. gpuServer — node.gpu_server узла; пусто — узел не
+// исполнитель. Вызывается асинхронно (go): dispatch ждёт ответ узла
+// через цикл чтения соединения.
+func (s *Server) ReapplyGpuPower(gpuServer string) {
+	if gpuServer == "" {
+		return
 	}
-	return best, true
+	srv, err := s.store.GetServer(gpuServer)
+	if err != nil || srv.GpuPowerLimitWatts <= 0 {
+		return
+	}
+	s.applyGpuPowerLimit(srv)
 }
 
 // handleServerDelete — DELETE /api/v1/servers/{name}?mode=now|after_turns
@@ -526,7 +542,7 @@ func (s *Server) serverOpUseModel(w http.ResponseWriter, r *http.Request, name s
 func (s *Server) serverOpDisable(w http.ResponseWriter, name string, off bool) {
 	if s.serverDrain != nil {
 		if err := s.serverDrain(name, off); err != nil {
-			httpError(w, http.StatusInternalServerError, "DRAIN", err.Error())
+			drainErr(w, err, http.StatusInternalServerError)
 			return
 		}
 	}
@@ -544,7 +560,7 @@ func (s *Server) serverOpDisable(w http.ResponseWriter, name string, off bool) {
 func (s *Server) serverOpDrain(w http.ResponseWriter, name string, on bool) {
 	if s.serverDrain != nil {
 		if err := s.serverDrain(name, on); err != nil {
-			httpError(w, http.StatusInternalServerError, "DRAIN", err.Error())
+			drainErr(w, err, http.StatusInternalServerError)
 			return
 		}
 	}
@@ -611,18 +627,39 @@ func (s *Server) handleServerProbe(w http.ResponseWriter, r *http.Request) {
 
 // --- cfg.Servers (in-memory) ---
 
+// serversSnapshot — заголовок среза серверов конфига под RLock. Запись
+// (setCfgServer/removeCfgServer) замещает срез новым (copy-on-write),
+// поэтому снимком читатель может пользоваться без мьютекса: писатель
+// старый срез не изменяет.
+func (s *Server) serversSnapshot() []config.Server {
+	s.cfgServersMu.RLock()
+	defer s.cfgServersMu.RUnlock()
+	return s.cfg.Servers
+}
+
 func (s *Server) setCfgServer(c config.Server) {
-	for i := range s.cfg.Servers {
-		if s.cfg.Servers[i].Name == c.Name {
-			s.cfg.Servers[i] = c
-			return
+	s.cfgServersMu.Lock()
+	defer s.cfgServersMu.Unlock()
+	out := make([]config.Server, 0, len(s.cfg.Servers)+1)
+	replaced := false
+	for _, sv := range s.cfg.Servers {
+		if sv.Name == c.Name {
+			out = append(out, c)
+			replaced = true
+			continue
 		}
+		out = append(out, sv)
 	}
-	s.cfg.Servers = append(s.cfg.Servers, c)
+	if !replaced {
+		out = append(out, c)
+	}
+	s.cfg.Servers = out
 }
 
 func (s *Server) removeCfgServer(name string) {
-	out := s.cfg.Servers[:0]
+	s.cfgServersMu.Lock()
+	defer s.cfgServersMu.Unlock()
+	out := make([]config.Server, 0, len(s.cfg.Servers))
 	for _, sv := range s.cfg.Servers {
 		if sv.Name != name {
 			out = append(out, sv)

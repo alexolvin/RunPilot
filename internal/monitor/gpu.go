@@ -11,9 +11,10 @@ import (
 )
 
 // ParseNvidia — вывод
-// nvidia-smi --query-gpu=index,utilization.gpu,temperature.gpu,power.draw
+// nvidia-smi --query-gpu=index,utilization.gpu,temperature.gpu,power.draw,power.limit
 // --format=csv,noheader,nounits.
-// Строка на карту: «index, util %, temp °C, power W».
+// Строка на карту: «index, util %, temp °C, power W, limit W» (limit —
+// v0.3.71 ТЗ 3.4: фактический лимит мощности карты).
 func ParseNvidia(out []byte) ([]proto.GPUCard, error) {
 	var cards []proto.GPUCard
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
@@ -23,7 +24,7 @@ func ParseNvidia(out []byte) ([]proto.GPUCard, error) {
 		}
 		f := strings.Split(line, ",")
 		if len(f) != nvidiaFieldCount {
-			return nil, fmt.Errorf("monitor: nvidia: ждём 6 полей, получено %d", len(f))
+			return nil, fmt.Errorf("monitor: nvidia: ждём %d полей, получено %d", nvidiaFieldCount, len(f))
 		}
 		card := proto.GPUCard{}
 		var err error
@@ -41,6 +42,11 @@ func ParseNvidia(out []byte) ([]proto.GPUCard, error) {
 			return nil, fmt.Errorf("monitor: nvidia: power.draw: %w", err)
 		}
 		card.PowerW = int(power)
+		limit, err := strconv.ParseFloat(strings.TrimSpace(f[gpuFieldPowerLimit]), floatBitSize)
+		if err != nil {
+			return nil, fmt.Errorf("monitor: nvidia: power.limit: %w", err)
+		}
+		card.PowerLimitW = int(limit)
 		cards = append(cards, card)
 	}
 	if len(cards) == 0 {

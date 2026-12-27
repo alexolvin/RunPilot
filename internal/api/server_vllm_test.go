@@ -817,12 +817,12 @@ func TestServerVllmExecutorNotDeclared(t *testing.T) {
 	}
 }
 
-// ТЗ v0.3.68 3.2: два узла с одним gpu_server — исполнитель детерминирован
-// (сортировка по ID, диспатч nodes[0]); второй узел команду не получает.
-// status отдаёт gpu_server_nodes — источник предупреждения веба.
+// ТЗ v0.3.71 2.1: два узла с одним gpu_server — команда не отправляется:
+// 502 NODE_UNREACHABLE с причиной и обоими узлами (порядок — сортировка
+// по ID, детерминизм). gpu_server_nodes для предупреждения веба —
+// /api/v1/nodes/gpu-servers (TestNodesGPUServersEndpoint).
 func TestServerVllmDuplicateExecutorDeterministic(t *testing.T) {
-	ts, _, hub := testServer(t)
-	hub.SetGPU("srv-vl", "h1", []proto.GPUCard{{Index: 0, PowerW: 10}})
+	ts, _, _ := testServer(t)
 	f2 := dialFakeVllmNodeAs(t, ts, "h2", "srv-vl")
 	f1 := dialFakeVllmNodeAs(t, ts, "h1", "srv-vl")
 	waitGPUServers(t, ts, 2)
@@ -830,22 +830,23 @@ func TestServerVllmDuplicateExecutorDeterministic(t *testing.T) {
 		map[string]any{"name": "srv-vl"}); code != http.StatusCreated {
 		t.Fatalf("POST /servers = %d %v, хочу 201", code, m)
 	}
-	var out map[string]any
-	getJSON(t, ts.URL+"/api/v1/servers/srv-vl/vllm", &out)
-	// Диспатч ушёл узлу с меньшим ID (h1): команда получена; h2 — тишина.
-	f1.wait(t)
-	select {
-	case extra := <-f2.got:
-		t.Fatalf("второй узел получил команду %v — выбор недетерминирован", extra.Type)
-	case <-time.After(300 * time.Millisecond):
+	code, m := doJSON(t, http.MethodPost, ts.URL+"/api/v1/servers/srv-vl/vllm",
+		map[string]any{"action": "stop"})
+	if code != http.StatusBadGateway || m["code"] != "NODE_UNREACHABLE" {
+		t.Fatalf("дубли: %d %v, хочу 502 NODE_UNREACHABLE", code, m)
 	}
-	nodes, _ := out["gpu_server_nodes"].([]any)
-	if len(nodes) != 2 {
-		t.Fatalf("gpu_server_nodes = %v, хочу 2 узла", out["gpu_server_nodes"])
+	if !strings.Contains(m["detail"], "h1") || !strings.Contains(m["detail"], "h2") {
+		t.Fatalf("detail = %q, хочу упоминание обоих узлов", m["detail"])
 	}
-	first, _ := nodes[0].(string)
-	if first != "h1" {
-		t.Fatalf("gpu_server_nodes[0] = %q, хочу h1", first)
+	if strings.Index(m["detail"], "h1") > strings.Index(m["detail"], "h2") {
+		t.Fatalf("порядок узлов в ошибке недетерминирован: %q", m["detail"])
+	}
+	for _, f := range []*fakeVllmNode{f1, f2} {
+		select {
+		case got := <-f.got:
+			t.Fatalf("узел получил команду при дублях: %v", got.Type)
+		case <-time.After(300 * time.Millisecond):
+		}
 	}
 }
 

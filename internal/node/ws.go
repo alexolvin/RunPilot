@@ -253,6 +253,14 @@ func (w *WSClient) session(ctx context.Context) (bool, error) {
 		go func() { ch <- w.node.RunModelFact(connCtx, send) }()
 		modelDone = ch
 	}
+	// executor_rights (v0.3.71, ТЗ 2.2): права узла-исполнителя — при
+	// подключении, раз в час и после отказа команды.
+	var rightsDone <-chan error
+	if w.node.RightsEnabled() {
+		ch := make(chan error, 1)
+		go func() { ch <- w.node.RunRights(connCtx, send) }()
+		rightsDone = ch
+	}
 
 	readErr := func(err error) (bool, error) {
 		cancelConn()
@@ -265,6 +273,9 @@ func (w *WSClient) session(ctx context.Context) (bool, error) {
 		}
 		if modelDone != nil {
 			<-modelDone
+		}
+		if rightsDone != nil {
+			<-rightsDone
 		}
 		<-writerDone
 		return established, err

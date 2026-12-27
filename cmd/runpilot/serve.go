@@ -30,6 +30,7 @@ import (
 	"runpilot/internal/notify"
 	"runpilot/internal/scheduler"
 	"runpilot/internal/store"
+	"runpilot/internal/texts"
 	"runpilot/internal/web"
 	"runpilot/profiles"
 )
@@ -300,15 +301,20 @@ func newServeCmd() *cobra.Command {
 			srv.SetServerDrain(func(name string, on bool) error {
 				state, found := mon.Pause(name, on)
 				if !found {
-					return nil
+					return &api.DrainNotReached{Reason: "сервер не найден"}
+				}
+				// Запрошенное состояние достигнуто только при переходе:
+				// on=true — сервер в «Пауза», on=false — сервер «Работает»
+				// (из MODEL_OFF/SLEEPING/QUARANTINED пауза — no-op).
+				// v0.3.71 ТЗ 3.3: недостижимое состояние — 409 с причиной.
+				reached := (on && state == model.ServerPaused) ||
+					(!on && state == model.ServerUp)
+				if !reached {
+					return &api.DrainNotReached{Reason: "запрошенное состояние не достигнуто: сервер в состоянии «" +
+						texts.ServerLabel(string(state)) + "»"}
 				}
 				// Персист в обе стороны (как pauseServer, v0.3.64): снятая
-				// пауза не должна возвращаться рестартом координатора; при
-				// отсутствии перехода (SLEEPING/MODEL_OFF — no-op) пишем
-				// только наложение паузы.
-				if (on && state != model.ServerPaused) || (!on && state == model.ServerPaused) {
-					return nil
-				}
+				// пауза не должна возвращаться рестартом координатора.
 				return st.SetOperatorState(name, store.OperatorStateServerPaused, on)
 			})
 			// v0.3.68 (ТЗ 2.2/2.3): MODEL_OFF/UP по факту модели — тоже через

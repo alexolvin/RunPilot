@@ -3,10 +3,11 @@ package monitor
 
 const (
 	// nvidiaFieldCount — число полей в строке nvidia-smi CSV.
-	nvidiaFieldCount = 4
+	nvidiaFieldCount = 5
 	// gpuField* — позиции полей nvidia-smi CSV (0=index, 1=util).
-	gpuFieldTemp  = 2
-	gpuFieldPower = 3
+	gpuFieldTemp       = 2
+	gpuFieldPower      = 3
+	gpuFieldPowerLimit = 4
 	// floatBitSize — разрядность strconv.ParseFloat.
 	floatBitSize = 64
 	// kibi — байт в кибибайте (конверсии памяти MiB/GB/B).

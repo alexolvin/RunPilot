@@ -30,6 +30,14 @@ type attemptState struct {
 	copyErr     error
 	firstByteAt time.Time
 	upConn      net.Conn
+
+	// resultCode — код обрыва, вычисленный один раз на попытку
+	// (мемоизация resultError): abortLog вызывает его в момент обрыва —
+	// до finishAttempt (Hijack+Close), пока контекст запроса ещё не
+	// отменён сервером. Повторный вызов после finishAttempt видел бы уже
+	// отменённый контекст и выдавал CLIENT_GONE вместо UPSTREAM_LOST.
+	resultCodeSet bool
+	resultCode    string
 }
 
 func newAttemptState() *attemptState { return &attemptState{} }
@@ -110,6 +118,18 @@ func (s *attemptState) closeUpConn() {
 	if c != nil {
 		c.Close()
 	}
+}
+
+func (s *attemptState) setResultCodeMemo(code string) {
+	s.mu.Lock()
+	s.resultCodeSet, s.resultCode = true, code
+	s.mu.Unlock()
+}
+
+func (s *attemptState) resultCodeMemo() (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.resultCode, s.resultCodeSet
 }
 
 type stateCtxKey struct{}
@@ -438,7 +458,57 @@ func (g *Gateway) proxyErrorHandler(w http.ResponseWriter, req *http.Request, er
 	}
 	st.noteCopyErr(err)
 	st.closeUpConn()
-	g.log.Warn("gateway: ошибка проксирования", "err", err)
+	g.abortLog(st, req)
+}
+
+// errCopyAbort — причина обрыва копирования тела ответа: ReverseProxy при
+// ошибке копирования паникует http.ErrAbortHandler (паника значения не
+// несёт); proxyServe перехватывает панику и сохраняет в attemptState эту
+// причину.
+var errCopyAbort = errors.New("reverseproxy: copy aborted")
+
+// proxyServe — единственный вызов ReverseProxy для всех трёх мест
+// (doAttempt, doAPIAttempt, doAPIStreamAttempt): перехватывает только
+// http.ErrAbortHandler — сохраняет причину обрыва в attemptState и
+// возвращает управление; любая другая паника идёт дальше без изменений
+// (ТЗ v0.3.71 1.1).
+func (g *Gateway) proxyServe(st *attemptState, p *httputil.ReverseProxy,
+	w http.ResponseWriter, req *http.Request) {
+	defer func() {
+		r := recover()
+		if r == nil {
+			return
+		}
+		if r != http.ErrAbortHandler {
+			panic(r)
+		}
+		if st != nil {
+			st.noteCopyErr(errCopyAbort)
+			st.closeUpConn()
+		}
+		g.abortLog(st, req)
+	}()
+	p.ServeHTTP(w, req)
+}
+
+// abortLog — одна строка на обрыв (ТЗ v0.3.71 A.3.3): потеря сервера —
+// WARN, уход клиента — INFO; без трассировки. Код решения — тот же
+// resultError (порядок проверок 1.2).
+func (g *Gateway) abortLog(st *attemptState, req *http.Request) {
+	if st == nil {
+		return
+	}
+	ctx := req.Context()
+	code := g.resultError(st, ctx)
+	switch {
+	case code == "":
+		return
+	case code == "CLIENT_GONE":
+		g.log.Info("gateway: клиент ушёл во время ответа", "sid", sidFromCtx(ctx))
+	default:
+		g.log.Warn("gateway: обрыв ответа апстрима", "sid", sidFromCtx(ctx),
+			"err", st.copyError(), "code", code)
+	}
 }
 
 // preFirstByteFail — отказ до первого байта (раздел 6 ТЗ): 502/503/504,
@@ -524,7 +594,7 @@ func (g *Gateway) doAttempt(w http.ResponseWriter, r *http.Request, ctx context.
 	// Ответ пишется через captureWriter: при миграции байты не доходят
 	// до клиента, первый байт фиксируется по часам шлюза.
 	cw := &captureWriter{ResponseWriter: w, st: st, clk: g.clk}
-	g.proxyFor(decision.server).ServeHTTP(cw, req)
+	g.proxyServe(st, g.proxyFor(decision.server), cw, req)
 	if preFirstByteFail(st, ctx) {
 		return true, st
 	}
@@ -547,25 +617,41 @@ func (g *Gateway) finishAttempt(w http.ResponseWriter, st *attemptState) {
 	}
 }
 
-// resultError — код ошибки строки request (пусто = успех).
-// CLIENT_GONE — только если первым завершился r.Context() (обрыв клиента).
-// Внутренняя отмена (CancelSID/CancelAll) — причина из context.Cause.
+// resultError — код ошибки строки request (пусто = успех). Код
+// вычисляется один раз на попытку (мемоизация в attemptState):
+// первый вызов — abortLog в момент обрыва, до finishAttempt; учёта
+// и afterAPIRequest получают тот же код (иначе гонка с отменой
+// контекста сервером после Hijack+Close превращает UPSTREAM_LOST в
+// CLIENT_GONE).
+//
+// Порядок проверок (ТЗ v0.3.71 1.2): сначала контекст — клиент ушёл
+// (CLIENT_GONE) или внутренняя отмена (CancelSID/CancelAll, причина из
+// context.Cause); затем запись клиенту — потеря сервера после первого
+// байта (UPSTREAM_LOST); остальное — UPSTREAM_FAILED.
 func (g *Gateway) resultError(st *attemptState, ctx context.Context) string {
-	if st.copyError() == nil {
-		return ""
+	if code, ok := st.resultCodeMemo(); ok {
+		return code
 	}
-	if st.wroteToClient() {
-		return "UPSTREAM_LOST"
-	}
-	if ctx.Err() != nil {
-		if cause := context.Cause(ctx); cause != nil {
-			if _, ok := cause.(*internalCancel); ok {
-				return cause.Error()
+	code := ""
+	if st.copyError() != nil {
+		if ctx.Err() != nil {
+			if cause := context.Cause(ctx); cause != nil {
+				if _, ok := cause.(*internalCancel); ok {
+					code = cause.Error()
+				} else {
+					code = "CLIENT_GONE"
+				}
+			} else {
+				code = "CLIENT_GONE"
 			}
+		} else if st.wroteToClient() {
+			code = "UPSTREAM_LOST"
+		} else {
+			code = "UPSTREAM_FAILED"
 		}
-		return "CLIENT_GONE"
 	}
-	return "UPSTREAM_FAILED"
+	st.setResultCodeMemo(code)
+	return code
 }
 
 // recordRequest — строка request без токенов (раздел 6 ТЗ): строка

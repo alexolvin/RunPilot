@@ -267,7 +267,7 @@ func TestNodeReturnApprovalTimeout(t *testing.T) {
 func TestNodeReturnAgentExited(t *testing.T) {
 	h := outageRunning(t, "s1")
 	h.sch.PaneUpdate(model.PaneKeyOf("node1", "p-s1"), "s1",
-		model.PaneUnknown, 0, h.clk.Now(), "137")
+		model.PaneUnknown, 0, h.clk.Now(), "137", false)
 	h.sch.NodeReturn("node1")
 	r := h.session("s1")
 	if r.State != model.SessionHold || r.HoldReason != model.HoldAgentExited ||

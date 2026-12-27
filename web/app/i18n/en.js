@@ -629,18 +629,26 @@ export const T = {
     vllmTitle: 'Server model',
     vllmProfile: 'Profile',
     vllmStatus: 'Status',
-    vllmStatusOn: 'Active',
-    vllmStatusOff: 'Off',
+    // v0.3.71 (ТЗ 3.3): status row — "Loaded"/"Not loaded" instead of
+    // "Active"/"Off".
+    vllmStatusOn: 'Loaded',
+    vllmStatusOff: 'Not loaded',
     vllmStart: 'Start',
     vllmStop: 'Unload model',
     // v0.3.69: unload goes through a confirmation dialog (owner 2026-12-26).
-    vllmStopNote: 'The model will be unloaded from GPU memory; the server goes on pause.',
+    // v0.3.71 (ТЗ 3.2): text — the server goes to "Not loaded"; on pause
+    // "The pause will be lifted" is added.
+    vllmStopNote: 'The model will be unloaded from GPU memory. The server will move to the "Not loaded" state and receive no assignments until you load the model',
+    vllmStopNotePaused: 'The pause will be lifted',
     // v0.3.69: the button applies idle minutes to the node (shutdown
     // watchdog) — the old "Autostop" label was unclear to the owner.
     vllmAutostop: 'Autostop',
     vllmAutostopApply: 'Apply',
-    vllmAutostopApplyHint: 'Apply idle minutes to the node (shutdown watchdog)',
-    vllmAutostopWarn: 'minutes and unit disagree: watchdog not disarmed or unit inactive',
+    // v0.3.71 (ТЗ 3.1): field and button hint; two minutes/unit mismatches
+    // instead of the single old warning.
+    vllmAutostopHint: 'The machine shuts down if there are no requests for this many minutes',
+    vllmAutostopWarnSet: 'Autostop is set, but the service on the node is not running',
+    vllmAutostopWarnOff: 'Autostop is off, but the service on the node is running',
     // Merge proposal C: autostop telemetry — last request and countdown.
     vllmLastRequest: 'Last request',
     // v0.3.69: idle minutes since the last request — in parentheses next
@@ -648,7 +656,8 @@ export const T = {
     vllmIdleMin: (n) => 'idle ' + n + ' min',
     vllmShutdownIn: (n) => 'shutdown in ≈ ' + n + ' min',
     vllmShutdownSoon: 'shutdown imminent',
-    vllmMinutes: 'Idle minutes (0 disables)',
+    // v0.3.71 (ТЗ 3.1): field label — "Autostop, min (0 — never)".
+    vllmMinutes: 'Autostop, min (0 — never)',
     vllmMinutesErr: 'range 0..1440',
     vllmLoadErr: 'Failed to load status',
     vllmRefresh: 'Refresh',
@@ -658,12 +667,28 @@ export const T = {
     // card (profile duplicate; technical data moved to "Edit server").
     vllmSwitch: 'Switch model',
     vllmLoad: 'Load model',
-    vllmLoading: 'loading',
+    // v0.3.71 (ТЗ 3.3): "Loading" status — capitalized (status badge).
+    vllmLoading: 'Loading',
     vllmExecutor: 'Executor',
     vllmExecutorDockerOk: 'docker available',
     // v0.3.68 (ТЗ 3.2): duplicate gpu_server — warning on the server page
     // (FAIL in doctor).
     vllmExecutorDup: (nodes) => 'several nodes declare the same gpu_server: ' + nodes + ' — executor is ambiguous',
+    // v0.3.71 (ТЗ 3.4): "Technical details" — executor rights per line with
+    // failure reason, power (set and actual per card), model state by node
+    // fact.
+    wRights: 'Executor rights',
+    wRightsOk: 'all rights in place',
+    wPower: 'GPU power',
+    wPowerSetOn: (w) => 'set: ' + w + ' W',
+    wPowerSetOff: 'set: no limit',
+    wPowerCard: (c) => 'card ' + c.index + ': draw ' + c.power_w + ' W' +
+      (c.power_limit_w ? ', limit ' + c.power_limit_w + ' W' : ', limit: no data'),
+    wModelFact: 'Model state',
+    wModelFactLoaded: 'loaded',
+    wModelFactLoading: 'loading',
+    wModelFactUnloaded: 'not loaded',
+    wModelFactUnknown: 'unknown',
   },
 
   // Nodes screen (11.7) + connect/delete (W6, 14/5.3).

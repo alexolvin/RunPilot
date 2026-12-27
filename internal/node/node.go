@@ -93,6 +93,10 @@ type Node struct {
 	// версии поле не шлёт; координатор по nil отсутствию панели не доверяет.
 	scansMu   sync.Mutex
 	lastScans map[string]string
+
+	// rightsKick (v0.3.71, ТЗ 2.2): сигнал немедленной повторной проверки
+	// прав исполнителя после отказа vllm/gpu-команды (RunRights). Буфер 1.
+	rightsKick chan struct{}
 }
 
 // New — сборка узла из конфига и встроенного/override-профиля qwen.
@@ -119,6 +123,7 @@ func New(cfg *config.Config, prof *profiles.Qwen, ex Execer, clk clock.Clock, lo
 		diskPath: defaultDiskPath(),
 		captureFailCount: map[string]int{},
 		lastScans:        map[string]string{},
+		rightsKick:       make(chan struct{}, rightsKickBuf),
 	}
 	n.snap = newSnapshotter(clk, n.agentVer, time.Duration(cfg.Node.PulseIntervalSec)*time.Second)
 	n.cmd = NewCommandRunner(ex, re, Profile{
@@ -465,9 +470,14 @@ func (n *Node) cycle(ctx context.Context, send func(proto.Msg) error) error {
 				"pane", p.PaneID, "sid", p.SID, "socket", p.Socket,
 				"err", err.Error(), "count", n.captureFailCount[p.PaneID])
 			if pane, ok := n.snap.captureFailed(p, now); ok {
+				// ТЗ v0.3.71 4.1: причина — на КАЖДОМ снимке-сбое
+				// («снимок не получен»): координатор различает его с
+				// «экраном не распознанным». Порог N подряд — только
+				// для ERROR-лога узла; событие/уведомление координатор
+				// считает сам (один раз на серию).
+				pane.CaptureFailed = true
+				pane.CaptureErr = err.Error()
 				if n.captureFailCount[p.PaneID] == captureFailMax {
-					pane.CaptureFailed = true
-					pane.CaptureErr = err.Error()
 					n.log.Error("node: capture_failed (N подряд) → координатору",
 						"pane", p.PaneID, "sid", p.SID, "node", n.cfg.Node.Host,
 						"err", err.Error())
@@ -717,9 +727,14 @@ func (n *Node) Handle(ctx context.Context, m proto.Msg) (*Reply, error) {
 	case proto.KindKillCoderPane:
 		return n.killCoderPane(ctx, m)
 	case proto.KindGPUPowerLimit:
-		return n.gpuPowerLimit(ctx, m)
+		// Отказ команды — немедленная повторная проверка прав (ТЗ v0.3.71 2.2).
+		rep, err := n.gpuPowerLimit(ctx, m)
+		n.rightsKickOnFailure(rep)
+		return rep, err
 	case proto.KindVllmControl:
-		return n.vllmControl(ctx, m)
+		rep, err := n.vllmControl(ctx, m)
+		n.rightsKickOnFailure(rep)
+		return rep, err
 	case proto.KindTurnReport:
 		return n.turnReport(ctx, m)
 	case proto.KindReadReportFile:

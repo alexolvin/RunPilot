@@ -44,6 +44,16 @@
    Скрипты выката (`deploy-coordinator.sh`, `upgrade-node.sh`) сверяют
    `vcs.revision` установленного бинарника с ожидаемым HEAD — FAIL при
    расхождении (v0.3.68, 5.1).
+9. Обрыв (v0.3.71, этап 1): один общий вызов прокси для всех трёх мест
+   (`doAttempt`, `doAPIAttempt`, `doAPIStreamAttempt`) перехватывает
+   только `http.ErrAbortHandler` — любая другая паника идёт дальше без
+   изменений; учёт (`request`/`api_request`) выполняется всегда и ровно
+   один раз. Причины: `CLIENT_GONE` (контекст клиента отменён),
+   внутренняя причина из `context.Cause`, остальное — `UPSTREAM_LOST`;
+   `api_request.result` — `499` при уходе клиента, `502` при потере
+   сервера. Исход хода (`closeTurn`/`turnFinishedOK`) определяется по
+   статусу **и** полю `error`: `UPSTREAM_LOST` — `ERROR_TRANSIENT` и
+   продолжение, `CLIENT_GONE` — без автоматического продолжения.
 
 ## Состояние и автоматы
 
@@ -60,6 +70,13 @@
   запускает первый успешный полный список панелей (NodeReturn) —
   переходы по таблице ТЗ 1.3; `resume_text` — не более одного раза
   на один обрыв.
+  PANE_UNKNOWN (v0.3.71, этап 4): `HOLD(PANE_UNKNOWN)` снимается
+  узлом сам, когда панель распознана и состояние стабильно
+  `turn.done_stable_sec`; «снимок не получен» (сбой capture) в HOLD
+  не ведёт — состояние ждёт следующего снимка, уведомление
+  `CAPTURE_FAILED` одно на серию подряд сбоев; узел пропал, когда
+  сессия была в `HOLD(PANE_UNKNOWN)` — после возврата действует то
+  же снятие; пауза владельца и другие причины HOLD не меняются.
 - **Сервер**: UP / DOWN / OVERLOADED / PAUSED / MODEL_OFF / SLEEPING /
   QUARANTINED / KEY_MISSING / MODEL_PROBLEM. Серии health — чистая
   функция `ServerHealth.Observe` (downAfter/upAfter из конфига).
@@ -98,7 +115,7 @@
 | `internal/clock` | Э0 | Real/Virtual часы |
 | `internal/doctor` | Э0+ | построчные PASS/WARN/FAIL |
 | `internal/detect` | Э1 | классификатор панелей, извлечение ввода |
-| `internal/node`, `internal/tmux` | Э2 | узловой демон, tmux-вызовы |
+| `internal/node`, `internal/tmux` | Э2 | узловой демон, tmux-вызовы; права исполнителя `gpu_server` (v0.3.71: `rights.go` — docker, state-dir, `sudo -n nvidia-smi`, NOPASSWD-правило `vllm-autostop`) |
 | `internal/gateway` | Э3 | прокси, удержание, миграция |
 | `internal/testutil/fakellm`, `cmd/runpilot-mockcoder` | Э1/Э3 | тестовые двойники |
 | `internal/scheduler` | Э4 | тик, ранги, допустимость, выбор сервера |

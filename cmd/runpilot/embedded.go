@@ -76,6 +76,9 @@ func embeddedNode(ctx context.Context, srv *api.Server, hub *api.Hub,
 		Sockets:     n.AllSockets(),
 		TestDirs:      cfg.Node.Tests.AllowedDirs,
 		Conn:        im,
+		// v0.3.68 (ТЗ 3.2): gpu_server узла — выбор исполнителя vllm-команд
+		// (как у WS-узла из hello); у узла без gpu_server поле пустое.
+		GpuServer: cfg.Node.GPUServer,
 	}
 	nodeID := info.ID()
 	hub.Register(info)
@@ -103,6 +106,9 @@ func embeddedNode(ctx context.Context, srv *api.Server, hub *api.Hub,
 	// ТЗ 1.3 (v0.3.68): стартовый полный список — возврат узла: сессии
 	// HOLD(NODE_LOST) хоста возвращаются по таблице 1.3.
 	srv.NodeReturn(nodeID)
+	// ТЗ v0.3.71 2.5: после подключения узла-исполнителя заданное
+	// ограничение мощности применяется снова (как и у WS-узла).
+	go srv.ReapplyGpuPower(cfg.Node.GPUServer)
 
 	// Координатор → узел: команды (dispatch/keys/…) → node.Handle → reply.
 	go func() {

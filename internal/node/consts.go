@@ -150,6 +150,19 @@ const (
 	// captureFailMax — N=3: после N подряд неудачных capture-pane → событие
 	// capture_failed (уведомление оператору).
 	captureFailMax = 3
+
+	// rights (v0.3.71, ТЗ 2.2): период проверки прав исполнителя — раз в
+	// час; таймаут одной проверки (четыре команды); проба записи в каталог
+	// состояния и универсальное sudoers-правило.
+	rightsCheckInterval = time.Hour
+	rightsProbeTimeout  = 15 * time.Second
+	rightsDirPerm       = 0o755
+	rightsProbePerm     = 0o644
+	rightsProbeName     = ".runpilot-rights-probe"
+	sudoAllRule         = "ALL"
+	// rightsKickBuf — буфер сигнала повторной проверки прав (несколько
+	// отказов подряд — одна повторная проверка).
+	rightsKickBuf = 1
 )
 
 // vllm (фаза 1 объединения RunPilot и скрипта vllm): таймауты команд

@@ -117,9 +117,10 @@ func (s *Scheduler) RecoverHeldOnStartup() (int, error) {
 	return n, nil
 }
 
-// turnFinishedOK — 6.5.3: последний запрос хода 2xx и завершился раньше
-// cutoff (last_alive_at − done_quiet_sec). Для kill -9 посреди хода запрос
-// не завершён → false → LOST.
+// turnFinishedOK — 6.5.3: последний запрос хода 2xx, без ошибки и
+// завершился раньше cutoff (last_alive_at − done_quiet_sec). Для kill -9
+// посреди хода запрос не завершён → false → LOST. Поле error — ТЗ
+// v0.3.71 1.6: 2xx оборванного запроса (UPSTREAM_LOST) — не успех.
 func (s *Scheduler) turnFinishedOK(sid string, cutoff time.Time) bool {
 	reqs, err := s.st.RequestList(sid, 1)
 	if err != nil || len(reqs) == 0 {
@@ -127,5 +128,5 @@ func (s *Scheduler) turnFinishedOK(sid string, cutoff time.Time) bool {
 	}
 	r := reqs[0]
 	return r.Status >= http.StatusOK && r.Status < http.StatusMultipleChoices &&
-		!r.TEnd.IsZero() && r.TEnd.Before(cutoff)
+		r.Error == "" && !r.TEnd.IsZero() && r.TEnd.Before(cutoff)
 }

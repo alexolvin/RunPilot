@@ -46,6 +46,7 @@ type activeNotif struct {
 	firstAt    time.Time
 	lastRemind time.Time
 	persistent bool // persistent → напоминания + «решено»; one-shot → без напоминаний
+	text       string // отправленный текст (правка EXECUTOR_RIGHTS без дублей)
 }
 
 // Forum — нотификатор Telegram-форума.
@@ -254,6 +255,15 @@ func (f *Forum) resolveFromEvent(ev model.Event, now time.Time) {
 			f.resolve("STALE_SNAPSHOT|" + ev.SID, now)
 			f.resolve("PROMPT|" + ev.SID, now)
 		}
+	case model.KindNotify:
+		// v0.3.71 (ТЗ 2.3): executor_rights с пустым missing —
+		// восстановление: активное уведомление разрешается (то же
+		// сообщение правится «✔ решено через N мин»).
+		if a, _ := p["action"].(string); a == "executor_rights" {
+			if node, _ := p["node"].(string); node != "" && len(payloadMissing(p)) == 0 {
+				f.resolve("EXECUTOR_RIGHTS|"+node, now)
+			}
+		}
 	}
 }
 
@@ -316,8 +326,21 @@ func (f *Forum) activate(ctx context.Context, c *msgCtx, persistent bool, now ti
 	}
 	key := c.notifKey()
 	f.mu.Lock()
-	if _, exists := f.active[key]; exists {
+	if a, exists := f.active[key]; exists {
+		// v0.3.71 (ТЗ 2.3): EXECUTOR_RIGHTS при смене результата — то же
+		// сообщение редактируется новым текстом (повтор без дублей).
+		if a.kind != "EXECUTOR_RIGHTS" || text == a.text {
+			f.mu.Unlock()
+			return
+		}
+		a.summary = summary
+		a.text = text
+		targets := f.targetsLocked()
+		token := f.token
 		f.mu.Unlock()
+		if token != "" && a.msgID > 0 {
+			_ = f.editOne(ctx, targets, a.msgID, text, a.openURL)
+		}
 		return
 	}
 	targets := f.targetsLocked()
@@ -337,7 +360,7 @@ func (f *Forum) activate(ctx context.Context, c *msgCtx, persistent bool, now ti
 	if _, exists := f.active[key]; !exists {
 		f.active[key] = &activeNotif{
 			kind: c.kind, key: key, msgID: msgID, summary: summary, openURL: open,
-			firstAt: now, lastRemind: now, persistent: persistent,
+			firstAt: now, lastRemind: now, persistent: persistent, text: text,
 		}
 	}
 	f.mu.Unlock()
@@ -437,10 +460,13 @@ func (f *Forum) targetsLocked() []config.Target {
 	return out
 }
 
-// isOneShotKind — виды без напоминаний (разовые события).
+// isOneShotKind — виды без напоминаний (разовые события). EXECUTOR_RIGHTS
+// (v0.3.71, ТЗ 2.3): условие может держаться долго, но «повтор — только
+// после изменения результата» — напоминания не шлются; при смене результата
+// сообщение редактируется (activate), при восстановлении разрешается.
 func isOneShotKind(kind string) bool {
 	switch kind {
-	case "CRIT", "CAPTURE_FAILED", "UPDATE_REFUSED":
+	case "CRIT", "CAPTURE_FAILED", "UPDATE_REFUSED", "EXECUTOR_RIGHTS":
 		return true
 	}
 	return false

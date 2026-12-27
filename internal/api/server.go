@@ -22,6 +22,7 @@ import (
 	"runpilot/internal/gateway"
 	"runpilot/internal/model"
 	"runpilot/internal/monitor"
+	"runpilot/internal/node"
 	"runpilot/internal/notify"
 	"runpilot/internal/proto"
 	"runpilot/internal/scheduler"
@@ -36,15 +37,23 @@ import (
 // Server — HTTP/WS-сервер координатора (Э2: канал узла, runpilot run, state;
 // Э4: планировщик, why, pause).
 type Server struct {
-	cfg   *config.Config
-	store *store.Store
-	hub   *Hub
-	clk   clock.Clock
-	log   *slog.Logger
-	token string
-	sched *scheduler.Scheduler
-	mon   *monitor.Monitor
-	prof  *profiles.Qwen
+	cfg *config.Config
+	// cfgServersMu — мьютекс среза cfg.Servers (единственного мутируемого
+	// поля конфига в работе): запись — setCfgServer/removeCfgServer из
+	// HTTP-обработчиков CRUD; чтение — MinContextWindow/IntersectionModalities
+	// (hello узла), spawn/externals/views. Гонку чтения с записью обнаружил
+	// -race (Т7, v0.3.71). Запись — copy-on-write: срез замещается новым,
+	// читатели получают заголовок среза под RLock (serversSnapshot) и
+	// работают со снимком без мьютекса — старый срез писатель не изменяет.
+	cfgServersMu sync.RWMutex
+	store        *store.Store
+	hub          *Hub
+	clk          clock.Clock
+	log          *slog.Logger
+	token        string
+	sched        *scheduler.Scheduler
+	mon          *monitor.Monitor
+	prof         *profiles.Qwen
 	// notify — уведомление оператора (Э7: Telegram); по умолчанию в лог.
 	notify func(text string)
 	// wolSend — v0.3.44 WoL: отправка magic packet (тесты подменяют;
@@ -129,6 +138,15 @@ type Server struct {
 	// applyExternals вызывается с разных узлов-горутин → extMu обязателен.
 	extMu          sync.Mutex
 	extFingerprint string
+
+	// captureFails — подряд сбоев capture-pane на панель (узел/pane)
+	// (ТЗ v0.3.71 4.1): причина сбоя несётся на каждом снимке-сбое,
+	// событие capture_failed (уведомление CAPTURE_FAILED) — одно на
+	// серию (на N-м сбое, paneCaptureFailMax); успешный снимок серию
+	// сбрасывает. WS-петля соединения и ApplyNodeMsg (встроенный узел)
+	// — разные горутины → мьютекс обязателен.
+	captureFailsMu sync.Mutex
+	captureFails   map[string]int
 
 	// pendingNodeRemoval — узлы, ожидающие удаления after_turns (W6).
 	removalMu      sync.Mutex
@@ -292,6 +310,7 @@ func NewServer(cfg *config.Config, st *store.Store, hub *Hub, clk clock.Clock, l
 		idemMaxAge:     idemCacheTTL,
 		warnedVer:      map[string]bool{},
 		modelCmd:       map[string]model.ModelFact{},
+		captureFails:   map[string]int{},
 		// enroll auto_install: hostname → tailscale-IP (MagicDNS может быть выкл).
 		resolveHost: resolveTailnetHost,
 	}
@@ -391,7 +410,7 @@ func (s *Server) SetMinContextWindow(fn func() int) { s.minContextFn = fn }
 // (monitor /v1/models) — фолбэк, если статический не задан.
 func (s *Server) MinContextWindow() int {
 	min := 0
-	for _, sv := range s.cfg.Servers {
+	for _, sv := range s.serversSnapshot() {
 		if sv.ContextTokens > 0 && (min == 0 || sv.ContextTokens < min) {
 			min = sv.ContextTokens
 		}
@@ -410,7 +429,7 @@ func (s *Server) MinContextWindow() int {
 // объявляются только модальности, поддерживаемые ВСЕМИ серверами. Порядок
 // фиксированный (image, video) для стабильного system-settings.json.
 func (s *Server) IntersectionModalities() []string {
-	servers := s.cfg.Servers
+	servers := s.serversSnapshot()
 	if len(servers) == 0 {
 		return nil
 	}
@@ -468,7 +487,18 @@ func (s *Server) maybePushPoolConfig() {
 
 // SetServerDrain — пауза/снятие с паузы сервера (Э5); состояние меняет
 // монитор, планировщик узнаёт через Servers.OnChange (v0.3.68 ТЗ 2.2).
+// Запрошенное состояние не достигнуто — замыкание возвращает
+// *DrainNotReached (v0.3.71 ТЗ 3.3: /drain отвечает 409 с причиной).
 func (s *Server) SetServerDrain(fn func(name string, on bool) error) { s.serverDrain = fn }
+
+// DrainNotReached — запрошенное состояние паузы не достигнуто (v0.3.71
+// ТЗ 3.3): сервер находится в другом состоянии (пауза no-op из
+// MODEL_OFF/SLEEPING/QUARANTINED) или сервер не найден. Reason —
+// человекочитаемая причина (фактическое состояние); маршрут /drain
+// отвечает 409 DRAIN_NOT_REACHED, CLI печатает причину.
+type DrainNotReached struct{ Reason string }
+
+func (e *DrainNotReached) Error() string { return e.Reason }
 
 // SetServerModelOff — переход MODEL_OFF ↔ UP по факту загрузки модели
 // (v0.3.68, ТЗ 2.3): ставится из serve.go (монитор — единственный источник
@@ -1318,6 +1348,11 @@ func (s *Server) handleNodeWS(w http.ResponseWriter, r *http.Request) {
 				// ТЗ 1.3 (v0.3.68): возврат узла запускает ПЕРВЫЙ успешный
 				// полный список панелей соединения (не само подключение).
 				s.NodeReturn(nodeID)
+				// ТЗ v0.3.71 2.5: после подключения узла-исполнителя (и
+				// после перезагрузки машины — узел переподключается)
+				// заданное ограничение мощности применяется снова.
+				// Асинхронно: dispatch ждёт ответ через цикл чтения.
+				go s.ReapplyGpuPower(hello.GpuServer)
 			}
 		case proto.KindPane:
 			if m.Pane != nil {
@@ -1325,11 +1360,9 @@ func (s *Server) handleNodeWS(w http.ResponseWriter, r *http.Request) {
 				if s.sched != nil {
 					s.sched.PaneUpdate(model.PaneKeyOf(nodeID, m.Pane.PaneID), m.Pane.SID,
 						model.PaneState(m.Pane.State), m.Pane.Hash, s.clk.Now(),
-						m.Pane.AgentExit)
+						m.Pane.AgentExit, m.Pane.CaptureFailed)
 				}
-				if m.Pane.CaptureFailed {
-					s.onPaneCaptureFailed(nodeID, *m.Pane)
-				}
+				s.onPaneCapture(nodeID, *m.Pane)
 			}
 		case proto.KindPaneGone:
 			s.onPaneGone(nodeID, m.PaneID, m.SID)
@@ -1348,6 +1381,9 @@ func (s *Server) handleNodeWS(w http.ResponseWriter, r *http.Request) {
 			// v0.3.68 (ТЗ 2.3): состояние модели сервера по факту — источник
 			// истины для MODEL_OFF ↔ UP.
 			s.onModelFact(m.Server, nodeID, model.ModelFact(m.VllmModelState), m.VllmModelDetail)
+		case proto.KindExecutorRights:
+			// v0.3.71 (ТЗ 2.2/2.3): права узла-исполнителя.
+			s.onRights(nodeID, m)
 		case proto.KindExternal:
 			// 8.2: внешние кодеры вне tmux/runpilot.
 			s.applyExternals(nodeID, m.Externals)
@@ -1485,8 +1521,10 @@ func (s *Server) applyPanes(nodeID string, panes []proto.Pane, scans map[string]
 			s.sched.PaneGone(model.PaneKey{}, sid)
 		}
 		for _, p := range panes {
+			// Полный список не несёт причину снимка по панелям — false
+			// (причина приходит дельтами KindPane каждый scan-цикл).
 			s.sched.PaneUpdate(model.PaneKeyOf(nodeID, p.PaneID), p.SID,
-				model.PaneState(p.State), p.Hash, s.clk.Now(), p.AgentExit)
+				model.PaneState(p.State), p.Hash, s.clk.Now(), p.AgentExit, false)
 		}
 	}
 	// v0.3.68 (ТЗ 1.7): причина завершения в записи сессии — после перехода
@@ -1622,10 +1660,27 @@ func (s *Server) releaseOrphanPanes(nodeID string, panes []proto.Pane) {
 	}()
 }
 
-// onPaneCaptureFailed — узел сообщил о capture_failed (N подряд): координатор
-// записывает событие KindNotify action=capture_failed (v0.3.6) — форум
-// превращает его в уведомление CAPTURE_FAILED.
-func (s *Server) onPaneCaptureFailed(nodeID string, p proto.Pane) {
+// onPaneCapture — снимок панели от узла (ТЗ v0.3.71 4.1): «снимок не
+// получен» (CaptureFailed) и «экран не распознан» (Capture=false,
+// State=UNKNOWN) различаются по признаку на КАЖДОМ снимке. Событие
+// KindNotify action=capture_failed (v0.3.6) — форум превращает его в
+// уведомление CAPTURE_FAILED — записывается ОДНО на серию: на N-м
+// подряд сбое (paneCaptureFailMax); успешный снимок серию сбрасывает.
+func (s *Server) onPaneCapture(nodeID string, p proto.Pane) {
+	s.captureFailsMu.Lock()
+	defer s.captureFailsMu.Unlock()
+	if s.captureFails == nil {
+		s.captureFails = map[string]int{}
+	}
+	key := nodeID + "/" + p.PaneID
+	if !p.CaptureFailed {
+		delete(s.captureFails, key) // успешный снимок — серия закончена
+		return
+	}
+	s.captureFails[key]++
+	if s.captureFails[key] != paneCaptureFailMax {
+		return // уведомление одно на серию (на N-м подряд сбое)
+	}
 	_ = s.store.EventRecord(model.Event{
 		TS:   s.clk.Now(),
 		Kind: model.KindNotify,
@@ -1636,6 +1691,34 @@ func (s *Server) onPaneCaptureFailed(nodeID string, p proto.Pane) {
 			"pane":   p.PaneID,
 			"sid":    p.SID,
 			"detail": p.CaptureErr,
+		}),
+	})
+}
+
+// onRights — executor_rights узла-исполнителя (v0.3.71, ТЗ 2.2/2.3):
+// результат в hub; при СМЕНЕ результата — одна строка WARN и одно событие
+// KindNotify action=executor_rights (форум превращает его в уведомление
+// EXECUTOR_RIGHTS: имя узла, недостающие права, готовая строка sudoers).
+// Повтор — только после изменения результата; восстановление (missing
+// пусто) — событие разрешения: форум правит то же сообщение.
+func (s *Server) onRights(nodeID string, m proto.Msg) {
+	prev := s.hub.SetExecutorRights(nodeID, m.RightsMissing, m.RightsDetail, m.RightsSudoers, m.RightsReasons)
+	if prev != nil && equalRights(prev.Missing, m.RightsMissing) && prev.Detail == m.RightsDetail {
+		return // результат не изменился — повтора нет (ТЗ 2.3)
+	}
+	labels := node.RightsLabelsList(m.RightsMissing)
+	if len(labels) > 0 {
+		s.log.Warn("api: права исполнителя: не хватает прав",
+			"node", nodeID, "missing", strings.Join(labels, ", "), "detail", m.RightsDetail)
+	}
+	_ = s.store.EventRecord(model.Event{
+		TS:   s.clk.Now(),
+		Kind: model.KindNotify,
+		Payload: mustJSON(map[string]any{
+			"action":  "executor_rights",
+			"node":    nodeID,
+			"missing": labels,
+			"sudoers": m.RightsSudoers,
 		}),
 	})
 }
@@ -1663,11 +1746,9 @@ func (s *Server) ApplyNodeMsg(nodeID string, m proto.Msg) {
 			if s.sched != nil {
 				s.sched.PaneUpdate(model.PaneKeyOf(nodeID, m.Pane.PaneID), m.Pane.SID,
 					model.PaneState(m.Pane.State), m.Pane.Hash, s.clk.Now(),
-					m.Pane.AgentExit)
+					m.Pane.AgentExit, m.Pane.CaptureFailed)
 			}
-			if m.Pane.CaptureFailed {
-				s.onPaneCaptureFailed(nodeID, *m.Pane)
-			}
+			s.onPaneCapture(nodeID, *m.Pane)
 		}
 	case proto.KindPaneGone:
 		s.onPaneGone(nodeID, m.PaneID, m.SID)
@@ -1681,6 +1762,8 @@ func (s *Server) ApplyNodeMsg(nodeID string, m proto.Msg) {
 		s.hub.SetProxyLoad(nodeID, m.Server, m.InFlight, m.External, m.Tenants)
 	case proto.KindModelFact:
 		s.onModelFact(m.Server, nodeID, model.ModelFact(m.VllmModelState), m.VllmModelDetail)
+	case proto.KindExecutorRights:
+		s.onRights(nodeID, m)
 	case proto.KindExternal:
 		s.applyExternals(nodeID, m.Externals)
 	case proto.KindAgentExit, proto.KindNodeHealth, proto.KindUpdateStatus,

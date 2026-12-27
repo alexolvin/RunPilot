@@ -146,24 +146,28 @@ func TestP5PreserveEnqueuedAt(t *testing.T) {
 }
 
 // resultError: CancelSID → причина (не CLIENT_GONE); клиентский обрыв → CLIENT_GONE.
+// Каждый случай — своя попытка (свой attemptState): код вычисляется
+// один раз на попытку и мемоизируется.
 func TestResultErrorCancelCause(t *testing.T) {
 	g := &Gateway{}
-	st := &attemptState{}
-	st.noteCopyErr(io.EOF)
 
 	// Внутренняя отмена (CancelSID): context.Cause = *internalCancel.
+	st1 := &attemptState{}
+	st1.noteCopyErr(io.EOF)
 	ctx1, cancel1 := context.WithCancelCause(context.Background())
 	cancel1(&internalCancel{reason: "CancelSID"})
-	if got := g.resultError(st, ctx1); got != "internal_cancel:CancelSID" {
+	if got := g.resultError(st1, ctx1); got != "internal_cancel:CancelSID" {
 		t.Errorf("CancelSID: resultError=%q, хочу internal_cancel:CancelSID", got)
 	}
 
 	// Клиентский обрыв: parent (r.Context()) завершается первым, cause = context.Canceled.
+	st2 := &attemptState{}
+	st2.noteCopyErr(io.EOF)
 	parentCtx, cancelParent := context.WithCancel(context.Background())
 	ctx2, cancelCtx2 := context.WithCancelCause(parentCtx)
 	defer cancelCtx2(context.Canceled)
 	cancelParent() // parent done → ctx2 done, cause = parent's cause (context.Canceled)
-	if got := g.resultError(st, ctx2); got != "CLIENT_GONE" {
+	if got := g.resultError(st2, ctx2); got != "CLIENT_GONE" {
 		t.Errorf("клиентский обрыв: resultError=%q, хочу CLIENT_GONE", got)
 	}
 }

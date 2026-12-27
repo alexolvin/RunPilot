@@ -15,12 +15,12 @@ package api
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"time"
 
 	"runpilot/internal/config"
 	"runpilot/internal/model"
+	"runpilot/internal/node"
 	"runpilot/internal/proto"
 	"runpilot/internal/store"
 )
@@ -63,6 +63,32 @@ func (s *Server) serverVllmStatus(w http.ResponseWriter, r *http.Request) {
 	for _, n := range execNodes {
 		gpuNodes = append(gpuNodes, n.ID())
 	}
+	// v0.3.71 (ТЗ 3.4): «Технические данные» — права исполнителя по строке
+	// на каждое с причиной отказа (2.2) и мощность: задано (config) и
+	// фактически (телеметрия узла) по каждой карте.
+	execNode, _ := s.gpuExecNode(name)
+	var techRights map[string]any
+	if ri, ok := s.hub.ExecutorRights(execNode); ok {
+		lines := make([]map[string]any, 0, len(ri.Missing))
+		for _, right := range ri.Missing {
+			label := right
+			if l, ok2 := node.RightsLabels[right]; ok2 {
+				label = l
+			}
+			lines = append(lines, map[string]any{
+				"right": right, "label": label, "reason": ri.Reasons[right],
+			})
+		}
+		techRights = map[string]any{
+			"node": ri.Node, "lines": lines,
+			"sudoers": ri.Sudoers, "at": ri.At,
+		}
+	}
+	techPower := map[string]any{"set_w": c.GpuPowerLimitWatts}
+	if gi, ok := s.hub.GPU(name); ok {
+		techPower["cards"] = gi.Cards
+		techPower["at"] = gi.At
+	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{
 		"server":            name,
@@ -78,6 +104,8 @@ func (s *Server) serverVllmStatus(w http.ResponseWriter, r *http.Request) {
 		"model_state_detail": modelStateDetail,
 		"model_node":        modelNode,
 		"gpu_server_nodes":  gpuNodes,
+		"tech_rights":       techRights,
+		"tech_power":        techPower,
 	})
 }
 
@@ -233,17 +261,16 @@ func (s *Server) waitMachineUp(name string, ctx context.Context) bool {
 
 
 // dispatchVllm — команда KindVllmControl узлу сервера. Разрешение узла —
-// hub.NodesWithGPUServer (ТЗ v0.3.68 3.2): подключённый узел, у которого gpu_server
-// равен имени сервера; подбор первого узла с тем же IP убран — на машине с
-// двумя узлами он выбирал не исполнителя. Узла нет — ошибка
-// «узел-исполнитель <имя> не подключён» (502 NODE_UNREACHABLE).
+// gpuExecNode (ТЗ v0.3.71 2.1): подключённый узел, у которого gpu_server
+// равен имени сервера; узла нет или он объявлен дублями — команда не
+// отправляется, ошибка называет причину и узлы (502 NODE_UNREACHABLE).
 // Таймаут: start/stop — перезагрузка модели (узел держит до 240 с),
 // status/autostop — быстрые.
 func (s *Server) dispatchVllm(ctx context.Context, c config.Server,
 	action, profile string, minutes int) (proto.Msg, error) {
-	nodes := s.hub.NodesWithGPUServer(c.Name)
-	if len(nodes) == 0 {
-		return proto.Msg{}, fmt.Errorf("узел-исполнитель %s не подключён", c.Name)
+	nodeID, err := s.gpuExecNode(c.Name)
+	if err != nil {
+		return proto.Msg{}, err
 	}
 	m := proto.New(proto.KindVllmControl)
 	m.VllmAction, m.VllmProfile, m.VllmMinutes = action, profile, minutes
@@ -251,5 +278,5 @@ func (s *Server) dispatchVllm(ctx context.Context, c config.Server,
 	if action == "status" || action == "autostop" {
 		d = vllmTimeoutShort
 	}
-	return s.dispatchToNodeTimeout(ctx, nodes[0].ID(), m, d)
+	return s.dispatchToNodeTimeout(ctx, nodeID, m, d)
 }
