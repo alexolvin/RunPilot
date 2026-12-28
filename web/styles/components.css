@@ -586,8 +586,13 @@ button.notif-main:hover .notif-title{color:var(--color-accent-text)}
    значений»). */
 .sc-dl--grid dd input[type=number]{width:120px;min-height:40px;align-self:flex-end}
 .sc-dl--grid dd input[type=number]:focus,.sc-dl--grid dd>.dropdown>.dropdown-btn:focus{outline:0;border-color:var(--color-accent)}
-.vllm-card .field-err{align-self:flex-start;text-align:left;color:var(--color-danger-text);font-size:var(--font-size-xs)}
-.vllm-card .field-hint{color:var(--color-text-muted)}
+/* v0.3.73 карточка сессии: кнопка в колонке значений — прижата к правой
+   границе колонки (кнопка «Сохранить» строки «Модель»). */
+.sc-dl--grid dd>.btn{align-self:flex-end}
+/* v0.3.73: подсказки и ошибки обобщены с .vllm-card на любую сетку
+   .sc-dl--grid — мелкий текст по левому краю контрола. */
+.sc-dl--grid .field-err{align-self:flex-start;text-align:left;color:var(--color-danger-text);font-size:var(--font-size-xs)}
+.sc-dl--grid .field-hint{color:var(--color-text-muted)}
 @media(max-width:767px){
   .sc-dl--grid dt{width:auto}
   .sc-dl--grid dd{width:auto;flex:1}

@@ -2,10 +2,10 @@
 
 // CONTROL W4 (e2e: go-rod + аqm-stand) — раздел 19.4 / CONTROL (строка 1412):
 //
-//   (1) событие → DOM ≤ 250 мс (p95 на 200 событиях, метки времени rod);
-//   (2) разрыв SSE → состояние клиента == GET /api/v1/state (пустой diff);
-//   (3) why.text — полнота в GET /api/v1/meta (дополнительно к unit
-//       internal/texts.TestWhyTextAllCodes).
+//	(1) событие → DOM ≤ 250 мс (p95 на 200 событиях, метки времени rod);
+//	(2) разрыв SSE → состояние клиента == GET /api/v1/state (пустой diff);
+//	(3) why.text — полнота в GET /api/v1/meta (дополнительно к unit
+//	    internal/texts.TestWhyTextAllCodes).
 //
 // Запуск (вне make check — build-тег e2e, нужен headless Chrome):
 //
@@ -23,7 +23,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -52,8 +51,6 @@ const (
 var (
 	chromeFlag = flag.String("chrome", "/usr/bin/google-chrome", "путь к Chrome/Chromium")
 	outFlag    = flag.String("out", "docs/evidence/W4/control", "каталог evidence (пусто — не писать)")
-	// timeRe — время ЧЧ:ММ(:СС) в DOM (fmtTime: локальное ЧЧ:ММ:SS).
-	timeRe = regexp.MustCompile(`\d{2}:\d{2}`)
 )
 
 var (
@@ -594,7 +591,7 @@ func TestControl3WhyTextMeta(t *testing.T) {
 	writeEvidence(t, "control3_why_meta.json", map[string]any{
 		"ineligible": len(meta.Ineligible), "hold_reasons": len(meta.HoldReasons),
 		"gone_reasons": len(meta.GoneReasons),
-		"bad": bad, "pass": bad == 0 && len(meta.Ineligible) > 0 &&
+		"bad":          bad, "pass": bad == 0 && len(meta.Ineligible) > 0 &&
 			len(meta.HoldReasons) > 0 && len(meta.GoneReasons) > 0,
 	})
 	checkConsole(t, pg)
@@ -1359,7 +1356,9 @@ func TestControl7NodeDownLabel(t *testing.T) {
 	dd := ""
 	deadline = time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
-		b := evalJSON(t, pg, `() => {const rows=Array.from(document.querySelectorAll('.sc-dl > div'));`+
+		// v0.3.73: строки свойств сессии — сетка .sc-dl--grid (группа →
+		// строка dt/dd); '.sc-dl > div' оставлен на случай дла без групп.
+		b := evalJSON(t, pg, `() => {const rows=Array.from(document.querySelectorAll('.sc-dl > div, .sc-dl-group > div'));`+
 			`const r=rows.find((x)=>{const d=x.querySelector('dt');return d&&d.textContent==='Узел';});`+
 			`if(!r)return 'NO_FIELD';const dd=r.querySelector('dd');return dd?dd.textContent:'';}`)
 		dd = string(b)
@@ -1483,6 +1482,7 @@ func startFakeModelNode(t *testing.T, webURL, host, server string) *fakeModelNod
 	hello := runpilotproto.New(runpilotproto.KindHello)
 	hello.Host = host
 	hello.HostIP = "127.0.0.1" // удалённый адрес соединения — петлевой стенд
+	hello.GpuServer = server   // v0.3.71 ТЗ 2.1: gpuExecNode выбирает исполнителя по hello
 	if err := conn.WriteJSON(hello); err != nil {
 		t.Fatalf("фейковый узел: hello: %v", err)
 	}
@@ -1539,9 +1539,10 @@ func startFakeModelNode(t *testing.T, webURL, host, server string) *fakeModelNod
 
 // TestControl8ServerModelStates — v0.3.68 ТЗ 2.1–2.6 (браузерная
 // верификация): три рабочих состояния сервера («Работает», «Пауза»,
-// «Модель не загружена»), переход по факту с узла, подпись «загружается»
-// со временем, кнопка «Загрузить модель», «Активный» только у загруженной
-// модели (иначе — «Последний профиль»), строка «Исполнитель».
+// «Модель не загружена»), переход по факту с узла, подпись «Загружается»
+// (v0.3.71: с заглавной, без времени), кнопка «Загрузить модель», профиль
+// в строке «Профиль», исполнитель в «Технических данных»
+// «Редактирования сервера» (v0.3.69: строки убраны с карточки).
 func TestControl8ServerModelStates(t *testing.T) {
 	webURL := startStand(t, "normal")
 	pg := openApp(t, webURL, "servers")
@@ -1598,6 +1599,16 @@ func TestControl8ServerModelStates(t *testing.T) {
 				`if(!e||e.disabled)return 'NO';e.click();return 'OK';}`, label))
 		return err == nil && v.Value.Str() == "OK"
 	}
+	// clickDlg — клик по кнопке ВНУТРИ открытого диалога (v0.3.69:
+	// «Выгрузить модель» дублирует подпись кнопки карточки в футере
+	// подтверждения — общий поиск кликнул бы кнопку карточки).
+	clickDlg := func(label string) bool {
+		v, err := pg.Eval(fmt.Sprintf(
+			`() => {const e=Array.from(document.querySelectorAll('.dialog button')).find(`+
+				`(x)=>x.textContent.trim()===%q);`+
+				`if(!e||e.disabled)return 'NO';e.click();return 'OK';}`, label))
+		return err == nil && v.Value.Str() == "OK"
+	}
 	// waitFor — опрос до 15 с (SSE + асинхронный факт узла).
 	waitFor := func(cond func() bool) bool {
 		deadline := time.Now().Add(15 * time.Second)
@@ -1618,20 +1629,33 @@ func TestControl8ServerModelStates(t *testing.T) {
 	}
 
 	// 1. UNLOADED — «Модель не загружена»: кнопки «Загрузить модель»
-	// активна, «Выгрузить модель» неактивна; профиль — «Последний
-	// профиль» (ТЗ 2.6); «Исполнитель» — имя узла.
+	// активна, «Выгрузить модель» неактивна. v0.3.69: строки «Активный/
+	// Последний профиль» и «Исполнитель» убраны с карточки — профиль виден
+	// в строке «Профиль», исполнитель — в «Редактировании сервера» (блок
+	// «Технические данные»; факт узла — отдельный запрос).
 	node.sendFact("UNLOADED", "")
 	waitState("MODEL_OFF", "Модель не загружена")
 	if !waitFor(func() bool {
-		return strings.Contains(rowDD("Исполнитель"), modelNode)
+		return strings.Contains(rowDD("Профиль"), "qwen4-35b-u")
 	}) {
-		t.Fatalf("строка «Исполнитель»: %q, хочу содержать %q", rowDD("Исполнитель"), modelNode)
-	}
-	if dd := rowDD("Последний профиль"); !strings.Contains(dd, "qwen4-35b-u") {
-		t.Fatalf("«Последний профиль» = %q, хочу содержать qwen4-35b-u", dd)
+		t.Fatalf("«Профиль» = %q, хочу содержать qwen4-35b-u", rowDD("Профиль"))
 	}
 	if rowDD("Активный") != "NO_FIELD" {
 		t.Fatalf("без загруженной модели строка «Активный» есть: %q", rowDD("Активный"))
+	}
+	if !clickBtn("Редактировать") {
+		t.Fatal("клик «Редактировать» не сработал")
+	}
+	note := ""
+	if !waitFor(func() bool {
+		b := evalJSON(t, pg, `() => {const e=Array.from(document.querySelectorAll('.dialog-note')).find((x)=>x.textContent.startsWith('Исполнитель'));return e?e.textContent:'NO_NOTE';}`)
+		note = string(b)
+		return strings.Contains(note, modelNode)
+	}) {
+		t.Fatalf("блок «Технические данные»: %q, хочу содержать %q", note, modelNode)
+	}
+	if !clickBtn("Закрыть") {
+		t.Fatal("клик «Закрыть» не сработал")
 	}
 	if found, disabled := btn("Загрузить модель"); !found || disabled {
 		t.Fatalf("кнопка «Загрузить модель»: найдена=%v неактивна=%v, хочу true/false; кнопки: %s",
@@ -1652,22 +1676,22 @@ func TestControl8ServerModelStates(t *testing.T) {
 		t.Fatalf("узлу нет команды start с профилем; журнал: %+v", node.cmdsSnapshot())
 	}
 	node.sendFact("LOADING", "апстрим http://127.0.0.1:8004 не отвечает")
-	if !waitFor(func() bool { return strings.Contains(rowDD("Статус"), "загружается") }) {
-		t.Fatalf("строка «Статус» = %q, хочу содержать «загружается»", rowDD("Статус"))
-	}
-	if dd := rowDD("Статус"); !timeRe.MatchString(dd) {
-		t.Fatalf("строка «Статус» = %q, хочу время ЧЧ:ММ:СС рядом с «загружается»", dd)
+	// v0.3.69/71: бейдж статуса — только подпись («Загружается», с
+	// заглавной); время под подписью убрано с карточки.
+	if !waitFor(func() bool { return strings.Contains(rowDD("Статус"), "Загружается") }) {
+		t.Fatalf("строка «Статус» = %q, хочу содержать «Загружается»", rowDD("Статус"))
 	}
 	if found, disabled := btn("Загрузить модель"); !found || !disabled {
 		t.Fatalf("во время загрузки «Загрузить модель»: найдена=%v неактивна=%v, хочу true/true", found, disabled)
 	}
 
 	// 3. LOADED — «Работает» (ТЗ 2.2: после загрузки сервер всегда
-	// работает), «Активный» — профиль загруженной модели.
+	// работает). v0.3.69: строка «Активный» убрана — загрузка видна по
+	// статусу «Загружена» (бейдж), профиль — в строке «Профиль».
 	node.sendFact("LOADED", "")
 	waitState("UP", "Работает")
-	if !waitFor(func() bool { return strings.Contains(rowDD("Активный"), "qwen4-35b-u") }) {
-		t.Fatalf("строка «Активный» = %q, хочу содержать qwen4-35b-u", rowDD("Активный"))
+	if !waitFor(func() bool { return strings.Contains(rowDD("Статус"), "Загружена") }) {
+		t.Fatalf("строка «Статус» = %q, хочу содержать «Загружена»", rowDD("Статус"))
 	}
 	if found, disabled := btn("Выгрузить модель"); !found || disabled {
 		t.Fatalf("кнопка «Выгрузить модель»: найдена=%v неактивна=%v, хочу true/false", found, disabled)
@@ -1685,8 +1709,20 @@ func TestControl8ServerModelStates(t *testing.T) {
 
 	// 5. Выгрузка на паузе (ТЗ 2.2): stop → UNLOADED → «Модель не
 	// загружена», пауза снята; загрузка возвращает «Работает».
+	// v0.3.69: выгрузка идёт через диалог подтверждения — кнопка с той
+	// же подписью живёт в футере диалога.
 	if !clickBtn("Выгрузить модель") {
 		t.Fatal("клик «Выгрузить модель» не сработал")
+	}
+	if !waitFor(func() bool {
+		b := evalJSON(t, pg, `() => {const e=document.querySelector('.dialog-note');return e?e.textContent:'NO';}`)
+		note = string(b)
+		return strings.Contains(note, "Пауза будет снята")
+	}) {
+		t.Fatalf("диалог подтверждения: %q, хочу содержать «Пауза будет снята»", note)
+	}
+	if !clickDlg("Выгрузить модель") {
+		t.Fatal("клик подтверждения «Выгрузить модель» не сработал")
 	}
 	if !waitFor(func() bool { return node.sawCmd("stop", "") }) {
 		t.Fatalf("узлу нет команды stop; журнал: %+v", node.cmdsSnapshot())
@@ -1699,8 +1735,8 @@ func TestControl8ServerModelStates(t *testing.T) {
 	checkConsole(t, pg)
 	writeEvidence(t, "control8_server_model_states.json", map[string]any{
 		"server": srv, "node": modelNode,
-		"cmds":     node.cmdsSnapshot(),
-		"states":   []string{"MODEL_OFF", "UP", "PAUSED", "MODEL_OFF", "UP"},
+		"cmds":        node.cmdsSnapshot(),
+		"states":      []string{"MODEL_OFF", "UP", "PAUSED", "MODEL_OFF", "UP"},
 		"final_state": srvState(), "final_badge": headBadge(),
 	})
 	t.Logf("CONTROL 8: сервер=%s узел=%s — MODEL_OFF/LOADING/UP/PAUSED OK", srv, modelNode)

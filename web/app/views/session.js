@@ -419,54 +419,50 @@ export function SessionPage() {
 
     <div class="sc-body">
       <div class="sc-right">
-        <dl class="sc-dl">
-          <div><dt>${T.session.node}</dt><dd>${sess.node_id || T.units.none}${nd ? ' · ' + nd : ''}</dd></div>
-          <div><dt>${T.session.model}</dt><dd>
-            <div class="field">
+        <dl class="sc-dl sc-dl--grid">
+          <div class="sc-dl-group">
+            <div><dt>${T.session.node}</dt><dd>${sess.node_id || T.units.none}${nd ? ' · ' + nd : ''}</dd></div>
+            <div><dt>${T.session.model}</dt><dd>
               <${OptionsDropdown} options=${modelOpts} selected=${modelSelected}
                 onSelect=${(o) => setModelDraft(o === T.session.modelDefault ? '' : o)} />
-              <span class="field-hint field-hint--wrap">${T.session.modelApplyHint}</span>
-              ${modelErr ? html`<span class="field-err">${modelErr}</span>` : null}
-            </div>
-            <${Button} variant="secondary" label=${T.dialog.save} onClick=${saveModel} />
-          </dd></div>
-          ${sess.agent_version ? html`<div><dt>${T.session.version}</dt><dd>${sess.agent_version}</dd></div>` : null}
-          ${paneCaptureWarn(pane) ? html`<div><dt>${T.session.version}</dt><dd class="sc-warn">${T.session.cantRecognize}</dd></div>` : null}
-          <div><dt>${T.session.sid}</dt><dd>${sess.sid}</dd></div>
-          <div><dt>${T.session.created}</dt><dd>${fmtTime(sess.created_at)}</dd></div>
+              <div class="field-err field-hint">${T.session.modelApplyHint}</div>
+              ${modelErr ? html`<div class="field-err">${modelErr}</div>` : null}
+              <${Button} variant="secondary" label=${T.dialog.save} onClick=${saveModel} />
+            </dd></div>
+            ${sess.agent_version ? html`<div><dt>${T.session.version}</dt><dd>${sess.agent_version}</dd></div>` : null}
+            ${paneCaptureWarn(pane) ? html`<div><dt>${T.session.version}</dt><dd class="sc-warn">${T.session.cantRecognize}</dd></div>` : null}
+            <div><dt>${T.session.sid}</dt><dd>${sess.sid}</dd></div>
+            <div><dt>${T.session.created}</dt><dd>${fmtTime(sess.created_at)}</dd></div>
+          </div>
+          <div class="sc-dl-group">
+            <div><dt>${T.session.priority}</dt><dd>
+              <${OptionsDropdown} options=${CLASSES} selected=${CLASSES[sess.class] || 'normal'}
+                onSelect=${(v) => setClass(sid, v)} />
+            </dd></div>
+            <div><dt>${T.session.serverPick}</dt><dd>
+              <${ServerDropdown} servers=${s.servers || []}
+                selected=${sess.constraint_kind === 'pin' ? (sess.constraint_server || '') : ''}
+                autoLabel=${T.session.serverAuto}
+                onSelect=${(v) => setServerPick(sid, v)} />
+            </dd></div>
+          </div>
+
+        ${sess.orch_url && relay ? html`<div class="sc-dl-group">
+            <div><dt>${T.session.relay}</dt><dd class="sc-relay-head">
+              <${Badge} tone=${relayTone(relay.state)} label=${relay.state || 'ARMED'} dot=${true} />
+              <a class="sc-relay-link" href=${sess.orch_url} target="_blank" rel="noopener">${sess.orch_url}</a>
+            </dd></div>
+            <div><dt>${T.session.relayCycle}</dt><dd>${relay.cycle_seq}</dd></div>
+            <div><dt>${T.session.relaySent}</dt><dd>${relay.sent_at || T.units.none}</dd></div>
+            <div><dt>${T.session.relayAnswer}</dt><dd>${relay.answer_at || T.units.none}</dd></div>
+            <div><dt>${T.session.relayDelivered}</dt><dd>${relay.delivered_at || T.units.none}</dd></div>
+          </div>` : null}
+
+        ${why || goneWhy ? html`<div class="sc-dl-group">
+            ${why ? html`<div><dt>${T.session.whyTitle}</dt><dd class="sc-why">${why}</dd></div>` : null}
+            ${goneWhy ? html`<div><dt>${T.session.goneTitle}</dt><dd class="sc-why">${goneWhy}</dd></div>` : null}
+          </div>` : null}
         </dl>
-
-        <dl class="sc-dl">
-          <div><dt>${T.session.priority}</dt><dd>
-            <${OptionsDropdown} options=${CLASSES} selected=${CLASSES[sess.class] || 'normal'}
-              onSelect=${(v) => setClass(sid, v)} />
-          </dd></div>
-          <div><dt>${T.session.serverPick}</dt><dd>
-            <${ServerDropdown} servers=${s.servers || []}
-              selected=${sess.constraint_kind === 'pin' ? (sess.constraint_server || '') : ''}
-              autoLabel=${T.session.serverAuto}
-              onSelect=${(v) => setServerPick(sid, v)} />
-          </dd></div>
-        </dl>
-
-        ${sess.orch_url && relay ? html`<dl class="sc-dl sc-relay-dl">
-          <div><dt>${T.session.relay}</dt><dd class="sc-relay-head">
-            <${Badge} tone=${relayTone(relay.state)} label=${relay.state || 'ARMED'} dot=${true} />
-            <a class="sc-relay-link" href=${sess.orch_url} target="_blank" rel="noopener">${sess.orch_url}</a>
-          </dd></div>
-          <div><dt>${T.session.relayCycle}</dt><dd>${relay.cycle_seq}</dd></div>
-          <div><dt>${T.session.relaySent}</dt><dd>${relay.sent_at || T.units.none}</dd></div>
-          <div><dt>${T.session.relayAnswer}</dt><dd>${relay.answer_at || T.units.none}</dd></div>
-          <div><dt>${T.session.relayDelivered}</dt><dd>${relay.delivered_at || T.units.none}</dd></div>
-        </dl>` : null}
-
-        ${why ? html`<dl class="sc-dl">
-          <div><dt>${T.session.whyTitle}</dt><dd class="sc-why">${why}</dd></div>
-        </dl>` : null}
-
-        ${goneWhy ? html`<dl class="sc-dl">
-          <div><dt>${T.session.goneTitle}</dt><dd class="sc-why">${goneWhy}</dd></div>
-        </dl>` : null}
 
         ${sess.state === 'HOLD' ? html`<p class="srow-hint">${T.session.pauseHint}</p>` : null}
 
