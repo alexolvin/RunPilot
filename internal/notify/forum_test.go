@@ -428,6 +428,137 @@ func TestForum_ResolveServerPaused(t *testing.T) {
 	}
 }
 
+// TestForum_ServerDownRemindCap — владелец 2026-12-29: «три сообщения
+// максимум. Дальше сообщать не нужно». DOWN держится часами (прод: 18,5 ч —
+// ~74 напоминания раньше): ровно первое + 2 «Всё ещё» = 3 sendMessage;
+// новые тики — молчание. Решение условия (UP) всё ещё даёт правку
+// «✔ решено», а новый DOWN-эпизод получает свежий кап.
+func TestForum_ServerDownRemindCap(t *testing.T) {
+	t0 := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+	f, tg, vclk := newTestForum(t, func(tc *config.Telegram) {
+		tc.Token = "test-token"
+		tc.RemindEveryMin = 15
+		tc.Kinds = []string{"SERVER_DOWN"}
+		tc.Targets = []config.Target{{Name: "RunPilot", ChatID: -1004292530645, ThreadID: 1}}
+	}, t0)
+	ctx := context.Background()
+	down := model.Event{Kind: model.KindServerState,
+		Server: "srv-gpu", Payload: []byte(`{"state":"DOWN","server":"srv-gpu"}`)}
+
+	// t0: DOWN → первое сообщение.
+	f.handleEvent(ctx, down, vclk.Now())
+	if got := tg.count("sendMessage"); got != 1 {
+		t.Fatalf("t0: sendMessage=%d, хочу 1", got)
+	}
+
+	// t0+15/30: два напоминания — кап не исчерпан.
+	for _, plus := range []time.Duration{15 * time.Minute, 30 * time.Minute} {
+		vclk.Set(t0.Add(plus))
+		f.tickReminders(ctx, vclk.Now())
+	}
+	if got := tg.count("sendMessage"); got != 3 {
+		t.Fatalf("t0+30: sendMessage=%d, хочу 3 (первое + 2 напоминания)", got)
+	}
+	calls := tg.callsCopy()
+	for i, want := range map[int]string{1: "уже 15 мин", 2: "уже 30 мин"} {
+		text, _ := calls[i].body["text"].(string)
+		if !strings.Contains(text, "Всё ещё") || !strings.Contains(text, want) {
+			t.Errorf("напоминание[%d]: text=%q (хочу «Всё ещё … %s»)", i, text, want)
+		}
+	}
+
+	// t0+45…+225: кап исчерпан — новые тики молчат (прод-сценарий:
+	// сервер DOWN часами; раньше здесь шло ~напоминание каждые 15 мин).
+	for i := 1; i <= 12; i++ {
+		vclk.Set(t0.Add(time.Duration(45+i*15) * time.Minute))
+		f.tickReminders(ctx, vclk.Now())
+	}
+	if got := tg.count("sendMessage"); got != 3 {
+		t.Fatalf("t0+225: sendMessage=%d, хочу 3 (кап: молчание после 3-го)", got)
+	}
+
+	// UP: условие снято → ОДНА правка «✔ решено» (кап её не блокирует).
+	vclk.Set(t0.Add(4 * time.Hour))
+	f.handleEvent(ctx, model.Event{Kind: model.KindServerState,
+		Server: "srv-gpu", Payload: []byte(`{"state":"UP","server":"srv-gpu"}`)}, vclk.Now())
+	if got := tg.count("sendMessage"); got != 3 {
+		t.Fatalf("UP: sendMessage=%d, хочу всё ещё 3", got)
+	}
+	if got := tg.count("editMessageText"); got != 1 {
+		t.Fatalf("UP: editMessageText=%d, хочу 1 (тема разрешена)", got)
+	}
+	calls = tg.callsCopy()
+	edit := calls[len(calls)-1]
+	if edit.method != "editMessageText" {
+		t.Fatalf("последний вызов=%s, хочу editMessageText", edit.method)
+	}
+	if !strings.Contains(edit.body["text"].(string), "✔ решено через 240 мин") {
+		t.Errorf("правка: text=%v", edit.body["text"])
+	}
+
+	// Новый DOWN-эпизод — свежий кап: первое сообщение снова шлётся.
+	vclk.Set(t0.Add(5 * time.Hour))
+	f.handleEvent(ctx, down, vclk.Now())
+	if got := tg.count("sendMessage"); got != 4 {
+		t.Fatalf("новый эпизод: sendMessage=%d, хочу 4 (свежий кап)", got)
+	}
+	vclk.Set(t0.Add(5*time.Hour + 15*time.Minute))
+	f.tickReminders(ctx, vclk.Now())
+	if got := tg.count("sendMessage"); got != 5 {
+		t.Fatalf("новый эпизод t+15: sendMessage=%d, хочу 5", got)
+	}
+}
+
+// TestForum_PausedSilent — владелец 2026-12-29: «если на сервере установлена
+// Пауза … вообще никаких сообщений слать не нужно». DOWN → PAUSED: одна
+// правка «✔ решено», дальше час тиков — ни одного нового сообщения; новый
+// DOWN-эпизод после PAUSED шлётся заново (свежий кап).
+func TestForum_PausedSilent(t *testing.T) {
+	t0 := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	f, tg, vclk := newTestForum(t, func(tc *config.Telegram) {
+		tc.Token = "test-token"
+		tc.RemindEveryMin = 15
+		tc.Kinds = []string{"SERVER_DOWN"}
+		tc.Targets = []config.Target{{Name: "RunPilot", ChatID: -1004292530645, ThreadID: 1}}
+	}, t0)
+	ctx := context.Background()
+
+	f.handleEvent(ctx, model.Event{Kind: model.KindServerState,
+		Server: "srv-gpu", Payload: []byte(`{"state":"DOWN","server":"srv-gpu"}`)}, vclk.Now())
+	if got := tg.count("sendMessage"); got != 1 {
+		t.Fatalf("t0: sendMessage=%d, хочу 1", got)
+	}
+
+	// PAUSED: тишина + одна правка.
+	vclk.Set(t0.Add(10 * time.Minute))
+	f.handleEvent(ctx, model.Event{Kind: model.KindServerState,
+		Server: "srv-gpu", Payload: []byte(`{"state":"PAUSED","server":"srv-gpu"}`)}, vclk.Now())
+	if got := tg.count("sendMessage"); got != 1 {
+		t.Fatalf("PAUSED: sendMessage=%d, хочу 1 (PAUSED не алертит)", got)
+	}
+	if got := tg.count("editMessageText"); got != 1 {
+		t.Fatalf("PAUSED: editMessageText=%d, хочу 1 (тема разрешена)", got)
+	}
+
+	// Час тиков на паузе — ни одного нового сообщения (машина выключена,
+	// пробы прилипают к PAUSED — событий нет; напоминаний тоже нет).
+	for i := 1; i <= 4; i++ {
+		vclk.Set(t0.Add(10 * time.Minute + time.Duration(i*15) * time.Minute))
+		f.tickReminders(ctx, vclk.Now())
+	}
+	if got := tg.count("sendMessage"); got != 1 {
+		t.Fatalf("пауза: sendMessage=%d, хочу 1 (тишина при PAUSED)", got)
+	}
+
+	// Сняли паузу, сервер снова DOWN — свежий эпизод шлётся.
+	vclk.Set(t0.Add(2 * time.Hour))
+	f.handleEvent(ctx, model.Event{Kind: model.KindServerState,
+		Server: "srv-gpu", Payload: []byte(`{"state":"DOWN","server":"srv-gpu"}`)}, vclk.Now())
+	if got := tg.count("sendMessage"); got != 2 {
+		t.Fatalf("после паузы: sendMessage=%d, хочу 2 (новый эпизод)", got)
+	}
+}
+
 // ---- п.3: настройка без рестарта (reload) --------------------------------
 
 // pollUntil — ожидание условия (EventRecord асинхронный: writeCh).

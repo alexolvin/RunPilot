@@ -45,7 +45,8 @@ type activeNotif struct {
 	openURL    string // кнопка «Открыть»
 	firstAt    time.Time
 	lastRemind time.Time
-	persistent bool // persistent → напоминания + «решено»; one-shot → без напоминаний
+	remindSent int    // сколько напоминаний отправлено (кап SERVER_DOWN)
+	persistent bool   // persistent → напоминания + «решено»; one-shot → без напоминаний
 	text       string // отправленный текст (правка EXECUTOR_RIGHTS без дублей)
 }
 
@@ -439,6 +440,16 @@ func (f *Forum) tickReminders(ctx context.Context, now time.Time) {
 		return
 	}
 	for _, a := range due {
+		if a.kind == "SERVER_DOWN" && a.remindSent >= serverDownRemindCap-1 {
+			// Кап эпизода (владелец 2026-12-29): первое сообщение +
+			// (cap-1) напоминаний — дальше молчание до решения условия.
+			// lastRemind сдвигается, чтобы эпизод не пересчитывался
+			// заново на каждом тике.
+			f.mu.Lock()
+			a.lastRemind = now
+			f.mu.Unlock()
+			continue
+		}
 		n := int(now.Sub(a.firstAt).Minutes())
 		text := fmt.Sprintf("Всё ещё: %s, уже %d мин.", a.summary, n)
 		if _, err := f.sendOne(ctx, targets, text, a.openURL, a.msgID); err != nil {
@@ -447,6 +458,7 @@ func (f *Forum) tickReminders(ctx context.Context, now time.Time) {
 		}
 		f.mu.Lock()
 		a.lastRemind = now
+		a.remindSent++
 		f.mu.Unlock()
 	}
 }
