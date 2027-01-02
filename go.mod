@@ -3,7 +3,7 @@ module runpilot
 go 1.26.0
 
 require (
-	github.com/creack/pty v1.1.24
+	github.com/creack/pty v1.1.25
 	github.com/go-rod/rod v0.116.2
 	github.com/gorilla/websocket v1.5.3
 	github.com/prometheus/client_model v0.6.2
