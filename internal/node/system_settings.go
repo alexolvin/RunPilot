@@ -5,7 +5,10 @@ package node
 // окно контекста (min по серверам), чтобы qwen разрешал read_file медиа
 // (image_url/video_url) и объявлял реальный контекст, а не гадание по имени.
 //
-// Файл — ТОЛЬКО override: model.generationConfig.modalities + contextWindowSize.
+// Файл — ТОЛЬКО override: model.generationConfig.modalities +
+// contextWindowSize + ui.enableFollowupSuggestions=false (строка-подсказка
+// «продолжение» в поле ввода; владелец 2027-01-02: «выключай подсказку в
+// командной строке при конфигурировании кодера при старте сессии»).
 // Базовые унаследованные настройки (~/.qwen/settings.json) — через
 // QWEN_CODE_SYSTEM_DEFAULTS_PATH; override — через QWEN_CODE_SYSTEM_SETTINGS_PATH
 // (высший приоритет; qwen мержит override поверх defaults). Файл mode 0600,
@@ -48,13 +51,18 @@ func modalitiesObject(modalities []string) map[string]bool {
 }
 
 // systemSettingsDoc — override-документ: model.generationConfig.modalities +
-// contextWindowSize (0 — не писать, оставить наследованный).
+// contextWindowSize (0 — не писать, оставить наследованный) +
+// ui.enableFollowupSuggestions=false (всегда: подсказка «продолжение»
+// выключена для управляемых сессий).
 func systemSettingsDoc(modalities []string, contextWindow int) map[string]any {
 	gc := map[string]any{"modalities": modalitiesObject(modalities)}
 	if contextWindow > 0 {
 		gc["contextWindowSize"] = contextWindow
 	}
-	return map[string]any{"model": map[string]any{"generationConfig": gc}}
+	return map[string]any{
+		"model": map[string]any{"generationConfig": gc},
+		"ui":    map[string]any{"enableFollowupSuggestions": false},
+	}
 }
 
 // writeSystemSettings — пишет per-сессии system-settings.json (mode 0600).

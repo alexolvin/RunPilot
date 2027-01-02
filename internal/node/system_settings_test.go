@@ -1,6 +1,7 @@
 package node
 
-// W15 этап 3: per-сессии system-settings.json (модальности пула + контекст).
+// W15 этап 3: per-сессии system-settings.json (модальности пула + контекст
+// + выключенная подсказка «продолжение»).
 // Тесты: генерация файла (intersection, min, merge, 0600), удаление на GONE.
 
 import (
@@ -38,7 +39,8 @@ func TestModalitiesObject(t *testing.T) {
 	}
 }
 
-// S2: systemSettingsDoc — modalities + contextWindowSize (0 — не писать).
+// S2: systemSettingsDoc — modalities + contextWindowSize (0 — не писать) +
+// ui.enableFollowupSuggestions=false (всегда).
 func TestSystemSettingsDoc(t *testing.T) {
 	doc := systemSettingsDoc([]string{"video"}, 262144)
 	model, _ := doc["model"].(map[string]any)
@@ -50,6 +52,11 @@ func TestSystemSettingsDoc(t *testing.T) {
 	if !mod["video"] || mod["image"] {
 		t.Fatalf("modalities = %v, хочу video=true image=false", mod)
 	}
+	// Подсказка «продолжение» выключена (владелец 2027-01-02).
+	ui, _ := doc["ui"].(map[string]any)
+	if ui["enableFollowupSuggestions"] != false {
+		t.Fatalf("ui.enableFollowupSuggestions = %v, хочу false", ui["enableFollowupSuggestions"])
+	}
 	// contextWindow=0 → не писать.
 	doc = systemSettingsDoc(nil, 0)
 	model, _ = doc["model"].(map[string]any)
@@ -57,10 +64,15 @@ func TestSystemSettingsDoc(t *testing.T) {
 	if _, ok := gc["contextWindowSize"]; ok {
 		t.Fatalf("contextWindowSize=0 не должен писаться: %v", gc)
 	}
+	// ui-ключ присутствует и при contextWindow=0.
+	ui, _ = doc["ui"].(map[string]any)
+	if ui["enableFollowupSuggestions"] != false {
+		t.Fatalf("ui.enableFollowupSuggestions = %v, хочу false", ui["enableFollowupSuggestions"])
+	}
 }
 
 // S3: writeSystemSettings — файл mode 0600, путь <state_dir>/qwen/<sid>/,
-// содержимое = override (modalities + contextWindowSize).
+// содержимое = override (modalities + contextWindowSize + ui-подсказка).
 func TestWriteSystemSettings(t *testing.T) {
 	n, dir := testNodeForSettings(t)
 	sid := "SS00000001"
@@ -89,6 +101,12 @@ func TestWriteSystemSettings(t *testing.T) {
 	gc, _ := model["generationConfig"].(map[string]any)
 	if v, _ := gc["contextWindowSize"].(float64); int(v) != 262144 {
 		t.Fatalf("contextWindowSize = %v, хочу 262144", gc["contextWindowSize"])
+	}
+	// Подсказка «продолжение» выключена и в файле.
+	ui, _ := doc["ui"].(map[string]any)
+	v, ok := ui["enableFollowupSuggestions"].(bool)
+	if !ok || v {
+		t.Fatalf("ui.enableFollowupSuggestions = %v (ok=%v), хочу false", v, ok)
 	}
 }
 
